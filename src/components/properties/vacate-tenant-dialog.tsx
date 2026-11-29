@@ -110,8 +110,9 @@ export function VacateTenantDialog({
                 duration: 10000,
               });
               setOpen(false);
+              // Refresh either way so the row moves to the other tab even when returnTo is this page.
               if (returnTo) router.push(returnTo);
-              else router.refresh();
+              router.refresh();
             })
           }
           className="flex flex-col gap-3"
