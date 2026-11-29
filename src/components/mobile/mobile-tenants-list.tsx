@@ -9,15 +9,15 @@ import { Badge } from "@/components/ui/badge";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
 import { StatusPill, isRentSettled, rentPillStatus } from "@/components/properties/status-pill";
-import { formatTaka } from "@/lib/format";
+import { formatTaka, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { PropertyDetail } from "@/lib/properties-data";
 
-type Filter = "all" | "paid" | "overdue" | "former";
+type Filter = "current" | "paid" | "overdue" | "former";
 
 export function MobileTenantsList({ tenants, directory = false }: { tenants: PropertyDetail["tenants"]; directory?: boolean }) {
   const t = useTranslations("Properties");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>("current");
   const [query, setQuery] = useState("");
 
   const rentStatusLabels = {
@@ -28,27 +28,30 @@ export function MobileTenantsList({ tenants, directory = false }: { tenants: Pro
     ADJUSTED_FROM_DOWNPAYMENT: t("paid"),
   };
 
-  const filtered = useMemo(() => {
-    const byStatus =
-      filter === "paid"
-        ? tenants.filter((tn) => tn.leaseStatus === "ACTIVE" && isRentSettled(tn.rentStatus, tn.overdueAmount))
-        : filter === "overdue"
-          ? tenants.filter((tn) => tn.leaseStatus === "ACTIVE" && tn.pastDueAmount > 0)
-          : filter === "former"
-            ? tenants.filter((tn) => tn.leaseStatus !== "ACTIVE")
-            : tenants;
+  // Search first, then the tab, so the tab counts match what the search finds.
+  const matching = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return byStatus;
-    return byStatus.filter((tn) =>
+    if (!q) return tenants;
+    return tenants.filter((tn) =>
       `${tn.tenantName} ${tn.contactInfo ?? ""} ${tn.propertyName} ${tn.unitLabel}`.toLowerCase().includes(q)
     );
-  }, [tenants, filter, query]);
+  }, [tenants, query]);
+  const current = matching.filter((tn) => tn.leaseStatus === "ACTIVE");
+  const former = matching.filter((tn) => tn.leaseStatus !== "ACTIVE");
+  const filtered =
+    filter === "paid"
+      ? current.filter((tn) => isRentSettled(tn.rentStatus, tn.overdueAmount))
+      : filter === "overdue"
+        ? current.filter((tn) => tn.pastDueAmount > 0)
+        : filter === "former"
+          ? former
+          : current;
 
   const filters: { key: Filter; label: string }[] = [
-    { key: "all", label: t("filterAll") },
+    { key: "current", label: t("tabCurrent", { count: current.length }) },
     { key: "paid", label: t("filterPaid") },
     { key: "overdue", label: t("filterOverdue") },
-    { key: "former", label: t("filterFormer") },
+    { key: "former", label: t("tabLeft", { count: former.length }) },
   ];
 
   if (tenants.length === 0) {
@@ -69,7 +72,7 @@ export function MobileTenantsList({ tenants, directory = false }: { tenants: Pro
       </InputGroup>
 
       <div className="flex flex-wrap gap-1.5">
-        {filters.filter(({ key }) => !directory || key === "all" || key === "former").map((f) => (
+        {filters.filter(({ key }) => !directory || key === "current" || key === "former").map((f) => (
           <button
             key={f.key}
             type="button"
@@ -94,7 +97,7 @@ export function MobileTenantsList({ tenants, directory = false }: { tenants: Pro
             {filtered.map((tn) => {
               const isFormer = tn.leaseStatus !== "ACTIVE";
               return (
-                <li key={tn.id} className={cn("flex items-stretch", isFormer ? "opacity-60" : undefined)}>
+                <li key={tn.id} className="flex items-stretch">
                   <Link
                     href={`/tenants/${tn.id}`}
                     className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 transition-colors active:bg-muted/60"
@@ -104,6 +107,7 @@ export function MobileTenantsList({ tenants, directory = false }: { tenants: Pro
                       <p className="truncate text-sm font-medium">{tn.tenantName}</p>
                       <p className="truncate text-xs text-muted-foreground">
                         {tn.propertyName} · {tn.unitLabel}
+                        {isFormer && tn.leftOn ? ` · ${t("vacatedOn")}: ${formatDate(tn.leftOn)}` : ""}
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
@@ -111,8 +115,8 @@ export function MobileTenantsList({ tenants, directory = false }: { tenants: Pro
                         {formatTaka(tn.monthlyRentAmount + tn.serviceChargeAmount)}
                       </p>
                       {isFormer ? (
-                        <Badge className="border-transparent bg-muted text-muted-foreground">
-                          {t("vacatedLabel")}
+                        <Badge className={cn("border-transparent", tn.formerDueAmount > 0 ? "bg-destructive/10 text-destructive" : "bg-success/15 text-success")}>
+                          {tn.formerDueAmount > 0 ? t("leftDue", { amount: formatTaka(tn.formerDueAmount) }) : t("leftNoDue")}
                         </Badge>
                       ) : directory ? (
                         <Badge variant="outline">{t("activeLeaseLabel")}</Badge>

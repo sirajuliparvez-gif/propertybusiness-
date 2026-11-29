@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
-import { Loader2, Plus, UserPlus, UserMinus } from "lucide-react";
+import { Loader2, Plus, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -28,7 +28,8 @@ import { DocumentUploadField } from "@/components/properties/document-upload-fie
 import { formatTaka, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { isHotelType } from "@/lib/property-types";
-import { updateUnitStatus, addTenantToUnit, vacateTenantLease } from "@/lib/actions/units";
+import { updateUnitStatus, addTenantToUnit } from "@/lib/actions/units";
+import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
 import type { PropertyDetail } from "@/lib/properties-data";
 
 type UnitShape = PropertyDetail["unitTypes"][number]["units"][number] & {
@@ -53,8 +54,6 @@ export function UnitDetailDialog({
   const t = useTranslations("Properties");
   const [open, setOpen] = useState(false);
   const [showAddTenant, setShowAddTenant] = useState(false);
-  const [showVacateConfirm, setShowVacateConfirm] = useState(false);
-  const [refundMethod, setRefundMethod] = useState("NONE");
   const [tenantMode, setTenantMode] = useState<"existing" | "new">("existing");
   const [newTenantType, setNewTenantType] = useState<"INDIVIDUAL" | "BUSINESS">("INDIVIDUAL");
   const [downpaymentMethod, setDownpaymentMethod] = useState("NONE");
@@ -72,8 +71,6 @@ export function UnitDetailDialog({
     setOpen(next);
     if (!next) {
       setShowAddTenant(false);
-      setShowVacateConfirm(false);
-      setRefundMethod("NONE");
       setTenantMode("existing");
     }
   }
@@ -216,88 +213,17 @@ export function UnitDetailDialog({
                 </div>
               </div>
 
-              {!showVacateConfirm ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="mt-3 text-destructive hover:text-destructive"
-                  onClick={() => setShowVacateConfirm(true)}
-                >
-                  <UserMinus className="size-3.5" />
-                  {t("vacateTenant")}
-                </Button>
-              ) : (
-                <form
-                  action={(formData: FormData) =>
-                    startTransition(() => vacateTenantLease(formData))
-                  }
-                  className="mt-3 flex flex-col gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3"
-                >
-                  <input type="hidden" name="leaseId" value={unit.currentTenant.leaseId} />
-                  <input type="hidden" name="propertyId" value={propertyId} />
-                  <input type="hidden" name="refundMethod" value={refundMethod} />
-                  <p className="text-xs font-medium text-destructive">
-                    {t("vacateTenantConfirm", { name: unit.currentTenant.name })}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{t("vacateTenantConfirmHint")}</p>
-
-                  {unit.currentTenant.currentDownpaymentBalance > 0 ? (
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      <FormField label={t("refundAmount")} htmlFor="refundAmount">
-                        <Input
-                          id="refundAmount"
-                          name="refundAmount"
-                          type="number"
-                          step="any"
-                          min={0}
-                          max={unit.currentTenant.currentDownpaymentBalance}
-                          defaultValue={unit.currentTenant.currentDownpaymentBalance}
-                        />
-                      </FormField>
-                      <FormField label={t("paymentMethod")} htmlFor="refundMethodSelect">
-                        <Select
-                          value={refundMethod}
-                          onValueChange={(v) => setRefundMethod(v ?? "NONE")}
-                          items={[
-                            { value: "NONE", label: t("noPaymentRecord") },
-                            { value: "CASH", label: t("paymentMethodCash") },
-                            { value: "BKASH", label: t("paymentMethodBkash") },
-                            { value: "NAGAD", label: t("paymentMethodNagad") },
-                            { value: "BANK", label: t("paymentMethodBank") },
-                            { value: "OTHER", label: t("paymentMethodOther") },
-                          ]}
-                        >
-                          <SelectTrigger id="refundMethodSelect" className="w-full">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="NONE">{t("noPaymentRecord")}</SelectItem>
-                            <SelectItem value="CASH">{t("paymentMethodCash")}</SelectItem>
-                            <SelectItem value="BKASH">{t("paymentMethodBkash")}</SelectItem>
-                            <SelectItem value="NAGAD">{t("paymentMethodNagad")}</SelectItem>
-                            <SelectItem value="BANK">{t("paymentMethodBank")}</SelectItem>
-                            <SelectItem value="OTHER">{t("paymentMethodOther")}</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </FormField>
-                      <p className="text-xs text-muted-foreground sm:col-span-2">
-                        {t("refundHint")}
-                      </p>
-                    </div>
-                  ) : null}
-
-                  <div className="flex justify-end gap-2">
-                    <Button type="button" variant="outline" size="sm" onClick={() => setShowVacateConfirm(false)}>
-                      {t("cancel")}
-                    </Button>
-                    <Button type="submit" variant="destructive" size="sm" disabled={isPending}>
-                      {isPending ? <Loader2 className="size-3.5 animate-spin" /> : <UserMinus className="size-3.5" />}
-                      {t("confirmVacate")}
-                    </Button>
-                  </div>
-                </form>
-              )}
+              <div className="mt-3">
+                <VacateTenantDialog
+                  leaseId={unit.currentTenant.leaseId}
+                  propertyId={propertyId}
+                  tenantName={unit.currentTenant.name}
+                  unitLabel={unit.label}
+                  currentDownpaymentBalance={unit.currentTenant.currentDownpaymentBalance}
+                  dueAmount={unit.currentTenant.overdueAmount}
+                  dueMonths={unit.currentTenant.overdueMonthsCount}
+                />
+              </div>
             </div>
           ) : (
             <div className="rounded-lg border border-warning/30 bg-warning/5 p-4">

@@ -48,7 +48,7 @@ export async function updateUnitStatus(formData: FormData) {
 // decrements the balance by exactly what was refunded — a partial refund
 // (e.g. after deducting damages) is legitimate, so the amount is editable in
 // the UI rather than always assumed to be the full balance.
-export async function vacateTenantLease(formData: FormData) {
+export async function vacateTenantLease(formData: FormData): Promise<{ ok: boolean }> {
   const user = await requireCurrentUser();
   const locale = await getLocale();
   const leaseId = formData.get("leaseId") as string;
@@ -114,9 +114,11 @@ export async function vacateTenantLease(formData: FormData) {
     });
   }
 
-  const returnTo = str(formData, "returnTo") ?? `/properties/${propertyId}`;
-  revalidatePath(returnTo);
-  redirect({ href: returnTo, locale });
+  for (const path of [...localizedMutationPaths(locale, `/properties/${propertyId}`), `/${locale}/tenants`, `/${locale}/tenants/${leaseId}`, `/${locale}/vacant-units`]) {
+    revalidatePath(path);
+  }
+  // ok is false when the lease was already vacated (stale page or double click).
+  return { ok: vacated !== null };
 }
 
 export async function addTenantToUnit(formData: FormData) {

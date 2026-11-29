@@ -326,7 +326,10 @@ export default async function TenantProfilePage({
                   leaseId={tenant.id}
                   propertyId={tenant.propertyId}
                   tenantName={tenant.tenantName}
+                  unitLabel={tenant.unitLabel}
                   currentDownpaymentBalance={tenant.currentDownpaymentBalance}
+                  dueAmount={tenant.remaining}
+                  dueMonths={tenant.overdueMonths.length}
                   returnTo="/tenants"
                 />
               </div>

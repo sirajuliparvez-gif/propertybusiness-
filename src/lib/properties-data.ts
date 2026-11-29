@@ -660,6 +660,8 @@ export async function getPropertyDetail(id: string) {
         const overdue = overdueEntries(ledger);
         const overdueAmount = tl.status === "ACTIVE" ? totalOverdue(ledger) : 0;
         const pastDueAmount = tl.status === "ACTIVE" ? totalPastDue(ledger) : 0;
+        // Same rule as the tenants directory: the ledger ends at the move-out month.
+        const formerDueAmount = tl.status === "ACTIVE" ? 0 : totalOverdue(ledger);
         const currentEntry = ledger[ledger.length - 1] ?? null;
         return {
           id: tl.id,
@@ -689,6 +691,7 @@ export async function getPropertyDetail(id: string) {
           paymentMethod: currentEntry?.method ?? null,
           startDate: tl.startDate,
           leftOn: tl.status !== "ACTIVE" ? (tl.movedOutAt ?? tl.endDate) : null,
+          formerDueAmount,
           utilityBillStatus: latestUtilityBillStatusByUnitId.get(u.id) ?? null,
         };
       })
