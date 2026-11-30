@@ -16,20 +16,25 @@ import {
 import { Link } from "@/i18n/navigation";
 import { prisma } from "@/lib/prisma";
 import { formatTaka } from "@/lib/format";
+import { dhakaTodayISO } from "@/lib/dhaka-time";
 import { getYearlyFinancials } from "@/lib/dashboard-data";
 import { Card, CardContent } from "@/components/ui/card";
 
 async function getMenuData() {
-  const [activeProperties, activeTenantLeases, yearly] = await Promise.all([
+  const yearStart = new Date(`${dhakaTodayISO().slice(0, 4)}-01-01`);
+  const [activeProperties, activeTenantLeases, yearly, ownerRentEntries] = await Promise.all([
     prisma.property.count({ where: { status: "ACTIVE" } }),
     prisma.tenantLease.count({ where: { status: "ACTIVE" } }),
     getYearlyFinancials(1),
+    // No owner rent written down this year means the "profit" is really just income.
+    prisma.transaction.count({ where: { type: "RENT_PAID_TO_OWNER", date: { gte: yearStart } } }),
   ]);
 
   return {
     activeProperties,
     activeTenantLeases,
     ytdNet: yearly[0]?.net ?? 0,
+    ownerRentMissing: ownerRentEntries === 0,
   };
 }
 
@@ -77,6 +82,9 @@ export default async function MenuPage() {
               >
                 {formatTaka(data.ytdNet)}
               </p>
+              {data.ownerRentMissing ? (
+                <p className="mt-1 text-xs text-warning">{t("menuProfitMissingCosts")}</p>
+              ) : null}
             </div>
           </CardContent>
         </Card>

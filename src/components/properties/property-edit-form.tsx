@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import { Building2, FileText as FileTextIcon, Home, Loader2, User } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -33,6 +33,7 @@ export function PropertyEditForm({
   owners: { id: string; name: string }[];
 }) {
   const t = useTranslations("Properties");
+  const locale = useLocale();
   const [isPending, startTransition] = useTransition();
   const [rentMode, setRentMode] = useState<"perUnit" | "fixed">(
     property.activeAgreement?.fixedMonthlyRentAmount != null ? "fixed" : "perUnit"
@@ -203,7 +204,7 @@ export function PropertyEditForm({
                           <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
                           {t("viewDocument")}
                           <span className="ml-auto text-xs font-normal text-muted-foreground">
-                            {formatDate(d.uploadedAt)}
+                            {formatDate(d.uploadedAt, locale)}
                           </span>
                         </a>
                       </li>

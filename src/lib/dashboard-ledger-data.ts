@@ -13,7 +13,7 @@ export const getDashboardLedgerData = cache(async function getDashboardLedgerDat
       select: {
         id: true, startDate: true, monthlyRentAmount: true, serviceChargeType: true, serviceChargeValue: true,
         tenant: { select: { name: true } },
-        unit: { select: { label: true, unitType: { select: { property: { select: { name: true } } } } } },
+        unit: { select: { label: true, unitType: { select: { propertyId: true, property: { select: { name: true } } } } } },
         rentRates: { orderBy: { effectiveMonth: "asc" } },
         rentPayments: { select: { id: true, month: true, dueDate: true, dueAmount: true, paidAmount: true, status: true, paidAt: true } },
       },
@@ -35,7 +35,7 @@ export const getDashboardLedgerData = cache(async function getDashboardLedgerDat
     }),
   ]);
   const leases: DashboardLease[] = leaseRows.map((lease) => ({
-    id: lease.id, startDate: lease.startDate, tenantName: lease.tenant.name,
+    id: lease.id, propertyId: lease.unit.unitType.propertyId, startDate: lease.startDate, tenantName: lease.tenant.name,
     propertyName: lease.unit.unitType.property.name, unitLabel: lease.unit.label,
     monthlyRentAmount: Number(lease.monthlyRentAmount), serviceChargeType: lease.serviceChargeType,
     serviceChargeValue: lease.serviceChargeValue == null ? null : Number(lease.serviceChargeValue),

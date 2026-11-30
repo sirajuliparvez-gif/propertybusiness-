@@ -3,9 +3,12 @@ import { Building2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatTaka } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { isMonthPastDue, RENT_DUE_DAY } from "@/lib/rent-ledger";
 import type { DashboardData } from "@/app/[locale]/(dashboard)/page";
 
 export async function MobileDashboard({ data }: { data: DashboardData }) {
+  // Before the 10th this month's rent is simply not due yet — shown in amber, not alarm red.
+  const pendingPastDue = isMonthPastDue(data.selectedMonth, RENT_DUE_DAY);
   const t = await getTranslations("Dashboard");
   const tp = await getTranslations("Properties");
 
@@ -66,10 +69,13 @@ export async function MobileDashboard({ data }: { data: DashboardData }) {
               <p className="text-[11px] text-muted-foreground">{tp("collectedForMonth")}</p>
             </div>
             <div>
-              <p className="font-mono text-base font-bold tabular-nums text-destructive">
+              <p className={cn("font-mono text-base font-bold tabular-nums", pendingPastDue ? "text-destructive" : "text-warning")}>
                 {formatTaka(data.rentCollection.totalRemaining)}
               </p>
-              <p className="text-[11px] text-muted-foreground">{tp("remaining")}</p>
+              <p className="text-[11px] text-muted-foreground">{tp("collectionPendingAmount")}</p>
+              {!pendingPastDue && data.rentCollection.totalRemaining > 0 ? (
+                <p className="text-[11px] text-muted-foreground">{tp("collectionDueBy", { day: RENT_DUE_DAY })}</p>
+              ) : null}
             </div>
           </div>
         </CardContent>

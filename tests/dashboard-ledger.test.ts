@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dashboardLedgerTotals, dashboardRentCollection, departedRentDue, type DashboardLease } from "@/lib/dashboard-ledger";
+import { dashboardLedgerTotals, dashboardRentCollection, dashboardRentDueRows, departedRentDue, type DashboardLease } from "@/lib/dashboard-ledger";
 
 const lease = (overrides: Partial<DashboardLease> = {}): DashboardLease => ({
-  id: "lease", tenantName: "Tenant", propertyName: "Property", unitLabel: "1",
+  id: "lease", propertyId: "property", tenantName: "Tenant", propertyName: "Property", unitLabel: "1",
   startDate: new Date(2026, 8, 1), monthlyRentAmount: 1000,
   serviceChargeType: "FLAT", serviceChargeValue: 50, rentRates: [], payments: [], ...overrides,
 });
@@ -66,4 +66,18 @@ test("dashboard collection rate is collected money over due money", () => {
   const unpaid = dashboardRentCollection([lease(), lease({ id: "free", monthlyRentAmount: 0, serviceChargeType: null, serviceChargeValue: null })], "2026-10", new Date(2026, 10, 4));
   assert.equal(unpaid.totalCollected, 0);
   assert.equal(unpaid.collectionRate, 0);
+});
+
+test("the rent-due list includes months nobody entered, past their deadline only", () => {
+  const now = new Date(2026, 11, 1); // 1 Dec: December is not late yet
+  const { rows, tenantCount } = dashboardRentDueRows([
+    lease({ id: "a", startDate: new Date(2026, 9, 1) }),
+    lease({ id: "b", startDate: new Date(2026, 9, 1), payments: [
+      { id: "oct", month: "2026-10", dueAmount: 1050, paidAmount: 1050, status: "PAID", dueDate: new Date(2026, 9, 10), paidAt: null },
+    ] }),
+  ], now);
+  assert.deepEqual(rows.map((row) => [row.tenantLeaseId, row.month, row.amount]), [
+    ["a", "2026-10", 1050], ["a", "2026-11", 1050], ["b", "2026-11", 1050],
+  ]);
+  assert.equal(tenantCount, 2);
 });

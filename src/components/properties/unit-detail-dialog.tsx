@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import { Loader2, Plus, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -55,6 +55,7 @@ export function UnitDetailDialog({
   children: React.ReactNode;
 }) {
   const t = useTranslations("Properties");
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [showAddTenant, setShowAddTenant] = useState(false);
   const [tenantMode, setTenantMode] = useState<"existing" | "new">("existing");
@@ -207,13 +208,13 @@ export function UnitDetailDialog({
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">{t("leaseStarted")}</span>
                   <span className="font-mono font-medium tabular-nums">
-                    {formatDate(unit.currentTenant.startDate)}
+                    {formatDate(unit.currentTenant.startDate, locale)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">{t("leaseEnds")}</span>
                   <span className="font-mono font-medium tabular-nums">
-                    {unit.currentTenant.endDate ? formatDate(unit.currentTenant.endDate) : t("noEndDateSet")}
+                    {unit.currentTenant.endDate ? formatDate(unit.currentTenant.endDate, locale) : t("noEndDateSet")}
                   </span>
                 </div>
               </div>
@@ -258,7 +259,7 @@ export function UnitDetailDialog({
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">{t("vacantSince")}</span>
                         <span className="font-mono font-medium tabular-nums">
-                          {formatDate(unit.lastTenant.leftOn)}
+                          {formatDate(unit.lastTenant.leftOn, locale)}
                         </span>
                       </div>
                     ) : null}

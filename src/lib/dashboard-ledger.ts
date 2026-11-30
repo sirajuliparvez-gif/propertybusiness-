@@ -1,10 +1,11 @@
 import { dhakaNow, dhakaMonthKey } from "@/lib/dhaka-time";
-import { buildRentLedger, totalOverdue, totalPastDue, isMonthPastDue, RENT_DUE_DAY, SALARY_DUE_DAY, LEDGER_START_MONTH, type ExistingRentPaymentRow } from "@/lib/rent-ledger";
+import { buildRentLedger, pastDueEntries, totalOverdue, totalPastDue, isMonthPastDue, RENT_DUE_DAY, SALARY_DUE_DAY, LEDGER_START_MONTH, type ExistingRentPaymentRow } from "@/lib/rent-ledger";
 import { collectionRatePercent } from "@/lib/collection-rate";
 import { rentTermsDueAmount, resolveRentTermsForMonth, type RentTerms, type EffectiveRentTerms } from "@/lib/rent-terms";
 
 export type DashboardLease = RentTerms & {
   id: string;
+  propertyId: string;
   tenantName: string;
   propertyName: string;
   unitLabel: string;
@@ -85,4 +86,28 @@ export function dashboardRentCollection(leases: DashboardLease[], month: string,
     totalRemaining: payments.reduce((sum, payment) => sum + payment.overdueAmount, 0),
     collectionRate: collectionRatePercent(totalCollected, totalDue),
   };
+}
+
+// The dashboard's "rent due" list from the same ledger as the arrears report: every month
+// past its deadline, including months nobody ever entered (those were missing before, so the
+// tab showed 4 when dozens owed). Oldest first; `tenantCount` is how many tenants owe.
+export function dashboardRentDueRows(leases: DashboardLease[], now = dhakaNow()) {
+  const rows = leases.flatMap((lease) => {
+    const ledger = buildRentLedger(lease.startDate, (month) => rentTermsDueAmount(resolveRentTermsForMonth(lease, lease.rentRates, month)), lease.payments, now, RENT_DUE_DAY);
+    return pastDueEntries(ledger).map((entry) => ({
+      id: entry.rentPaymentId ?? `due-${lease.id}-${entry.month}`,
+      tenantLeaseId: lease.id,
+      propertyId: lease.propertyId,
+      month: entry.month,
+      dueAmount: entry.dueAmount,
+      paidAmount: entry.paidAmount,
+      tenantName: lease.tenantName,
+      propertyName: lease.propertyName,
+      unitLabel: lease.unitLabel,
+      amount: entry.gap,
+      dueDate: entry.dueDate,
+      overdue: true,
+    }));
+  }).sort((a, b) => a.month.localeCompare(b.month) || b.amount - a.amount);
+  return { rows, tenantCount: new Set(rows.map((row) => row.tenantLeaseId)).size };
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { isMonthPastDue, RENT_DUE_DAY } from "@/lib/rent-ledger";
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Search } from "lucide-react";
@@ -101,7 +102,7 @@ export function MobileRentList({
               <p className="text-[10px] leading-tight text-muted-foreground">{t("collectedForMonth")}</p>
             </div>
             <div>
-              <p className="font-mono text-sm font-bold tabular-nums text-destructive">
+              <p className={cn("font-mono text-sm font-bold tabular-nums", isMonthPastDue(selectedMonth, RENT_DUE_DAY) ? "text-destructive" : "text-warning")}>
                 {formatTaka(totalRemaining)}
               </p>
               <p className="text-[10px] leading-tight text-muted-foreground">{t("collectionPendingAmount")}</p>

@@ -3,7 +3,7 @@
 import type { UtilityType } from "@/generated/prisma/client";
 
 import { useMemo, useState, useTransition } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import { Loader2, Printer, Search, Wallet } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import {
@@ -317,6 +317,7 @@ export function UtilityBillsTable({
   returnTo?: string;
 }) {
   const t = useTranslations("Properties");
+  const locale = useLocale();
   const [filter, setFilter] = useState<Filter>("all");
   const [propertyFilter, setPropertyFilter] = useState(ALL_PROPERTIES);
   const [dateFrom, setDateFrom] = useState("");
@@ -501,7 +502,7 @@ export function UtilityBillsTable({
                 {showPropertyColumn ? (
                   <TableCell className="font-medium">{b.propertyName ?? "—"}</TableCell>
                 ) : null}
-                <TableCell className="font-mono text-muted-foreground">{formatDate(b.dueDate)}</TableCell>
+                <TableCell className="font-mono text-muted-foreground">{formatDate(b.dueDate, locale)}</TableCell>
                 <TableCell>
                   <div className="flex items-center gap-1.5">
                     {t(UTILITY_TYPE_LABEL_KEYS[b.type] ?? "utilityTypeOther")}
@@ -557,8 +558,8 @@ export function UtilityBillsTable({
                     {b.status === "PAID" ? t("paid") : b.status === "PARTIAL" ? t("pending") : t("billStatusUnpaid")}
                   </Badge>
                 </TableCell>
-                <TableCell className="font-mono text-muted-foreground">{b.printedAt ? formatDate(b.printedAt) : "—"}</TableCell>
-                <TableCell className="font-mono text-muted-foreground">{b.receivedAt ? formatDate(b.receivedAt) : "—"}</TableCell>
+                <TableCell className="font-mono text-muted-foreground">{b.printedAt ? formatDate(b.printedAt, locale) : "—"}</TableCell>
+                <TableCell className="font-mono text-muted-foreground">{b.receivedAt ? formatDate(b.receivedAt, locale) : "—"}</TableCell>
                 <TableCell className="text-right">
                   <div className="flex items-center justify-end gap-1.5">
                     <Button

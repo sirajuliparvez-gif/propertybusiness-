@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Link } from "@/i18n/navigation";
 import { Input } from "@/components/ui/input";
@@ -49,6 +49,7 @@ const TYPE_LABEL_KEYS: Record<string, string> = {
 
 export function TransactionsTable({ transactions, canReverse = false }: { transactions: AllTransactionsData["transactions"]; canReverse?: boolean }) {
   const t = useTranslations("Properties");
+  const locale = useLocale();
   const [direction, setDirection] = useState<Direction>("ALL");
   const [typeFilter, setTypeFilter] = useState(ALL_TYPES);
   const [propertyFilter, setPropertyFilter] = useState(ALL_PROPERTIES);
@@ -214,7 +215,7 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
           <TableBody>
             {filtered.map((tx) => (
               <TableRow key={tx.id}>
-                <TableCell className="font-mono text-muted-foreground">{formatDate(tx.date)}</TableCell>
+                <TableCell className="font-mono text-muted-foreground">{formatDate(tx.date, locale)}</TableCell>
                 <TableCell>
                   {tx.propertyId ? (
                     <Link

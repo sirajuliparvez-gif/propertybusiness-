@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { createElement } from "react";
-import { getTranslations, getFormatter } from "next-intl/server";
+import { getTranslations, getFormatter, getLocale } from "next-intl/server";
 import {
   ArrowLeft,
   Building2,
@@ -63,6 +63,7 @@ export default async function PropertyDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const locale = await getLocale();
   const { id } = await params;
   const [t, format, property, allTenants] = await Promise.all([
     getTranslations("Properties"),
@@ -303,7 +304,7 @@ export default async function PropertyDetailPage({
                         <FileText className="size-4 shrink-0 text-muted-foreground" />
                         {t("viewDocument")}
                         <span className="ml-auto text-xs font-normal text-muted-foreground">
-                          {formatDate(d.uploadedAt)}
+                          {formatDate(d.uploadedAt, locale)}
                         </span>
                       </a>
                     ))}
@@ -325,7 +326,7 @@ export default async function PropertyDetailPage({
                           key={p.id}
                           className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-xs"
                         >
-                          <span className="font-mono text-muted-foreground">{formatDate(p.dueDate)}</span>
+                          <span className="font-mono text-muted-foreground">{formatDate(p.dueDate, locale)}</span>
                           <span className="text-muted-foreground">{p.unitLabel ?? t("wholeProperty")}</span>
                           <span className="text-muted-foreground">{paymentMethodLabel(t, p.paymentMethod)}</span>
                           <span className="font-mono font-medium tabular-nums">{formatTaka(p.paidAmount)}</span>
@@ -459,7 +460,7 @@ export default async function PropertyDetailPage({
                           {t(EXPENSE_TYPE_LABEL_KEYS[e.type] ?? "expenseTypeOther")}
                         </p>
                         <p className="truncate text-xs text-muted-foreground">
-                          {formatDate(e.date)}
+                          {formatDate(e.date, locale)}
                           {e.unitLabel ? ` · ${e.unitLabel}` : ""}
                           {e.notes ? ` · ${e.notes}` : ""}
                         </p>
@@ -491,7 +492,7 @@ export default async function PropertyDetailPage({
               <TableBody>
                 {property.expenses.map((e) => (
                   <TableRow key={e.id}>
-                    <TableCell className="font-mono text-muted-foreground">{formatDate(e.date)}</TableCell>
+                    <TableCell className="font-mono text-muted-foreground">{formatDate(e.date, locale)}</TableCell>
                     <TableCell>{t(EXPENSE_TYPE_LABEL_KEYS[e.type] ?? "expenseTypeOther")}</TableCell>
                     <TableCell className="font-mono text-muted-foreground">{e.unitLabel ?? "—"}</TableCell>
                     <TableCell className="text-muted-foreground">{e.notes ?? "—"}</TableCell>

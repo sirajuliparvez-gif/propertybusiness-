@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import { ArrowUpRight, ArrowDownRight, SquareArrowOutUpRight } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { Card } from "@/components/ui/card";
@@ -42,6 +42,7 @@ export function MobileTransactionsList({
   canReverse?: boolean;
 }) {
   const t = useTranslations("Properties");
+  const locale = useLocale();
   const [direction, setDirection] = useState<Direction>("ALL");
 
   const filtered = useMemo(
@@ -111,7 +112,7 @@ export function MobileTransactionsList({
                       tx.propertyName
                     )}
                     {" · "}
-                    {formatDate(tx.date)}
+                    {formatDate(tx.date, locale)}
                     {tx.notes ? ` · ${tx.notes}` : ""}
                   </p>
                 </div>

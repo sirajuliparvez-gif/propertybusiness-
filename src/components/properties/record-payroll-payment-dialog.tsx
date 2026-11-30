@@ -144,7 +144,7 @@ export function RecordPayrollPaymentDialog({
               <ul className="flex max-h-32 flex-col gap-1 overflow-y-auto rounded-lg border p-2">
                 {overdueMonths.map((m) => (
                   <li key={m.month} className="flex items-center justify-between text-xs">
-                    <span className="font-mono text-muted-foreground">{formatDate(new Date(`${m.month}-01`))}</span>
+                    <span className="font-mono text-muted-foreground">{formatDate(new Date(`${m.month}-01`), locale)}</span>
                     <span className="font-mono font-medium tabular-nums text-destructive">
                       {formatTaka(m.gap)}
                     </span>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Link } from "@/i18n/navigation";
 import { Input } from "@/components/ui/input";
@@ -62,6 +62,7 @@ export function GuestStaysTable({
   showPropertyColumn?: boolean;
 }) {
   const t = useTranslations("Properties");
+  const locale = useLocale();
   const [filter, setFilter] = useState<Filter>("ALL");
   const [propertyFilter, setPropertyFilter] = useState(ALL_PROPERTIES);
   const [dateFrom, setDateFrom] = useState("");
@@ -234,9 +235,9 @@ export function GuestStaysTable({
                     </TableCell>
                   ) : null}
                   <TableCell className="font-mono text-muted-foreground">{b.unitLabel}</TableCell>
-                  <TableCell className="font-mono text-muted-foreground">{formatDate(b.checkInDate)}</TableCell>
+                  <TableCell className="font-mono text-muted-foreground">{formatDate(b.checkInDate, locale)}</TableCell>
                   <TableCell className="font-mono text-muted-foreground">
-                    {b.checkOutDate ? formatDate(b.checkOutDate) : "—"}
+                    {b.checkOutDate ? formatDate(b.checkOutDate, locale) : "—"}
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex flex-col items-end">

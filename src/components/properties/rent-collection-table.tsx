@@ -255,7 +255,7 @@ export function RentCollectionTable({
                   <TableCell className="text-right font-mono tabular-nums">
                     {formatTaka(p.selectedPaidAmount, 2)}
                   </TableCell>
-                  <TableCell className={cn("text-right font-mono tabular-nums", p.overdueAmount > 0 && "font-semibold text-destructive")}>
+                  <TableCell className={cn("text-right font-mono tabular-nums", p.overdueAmount > 0 && "font-semibold", p.pastDueAmount > 0 ? "text-destructive" : p.overdueAmount > 0 && "text-warning")}>
                     {formatTaka(p.overdueAmount, 2)}
                   </TableCell>
                   <TableCell>

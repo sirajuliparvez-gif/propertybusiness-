@@ -57,7 +57,7 @@ export function NotificationBell({ items, pending = false }: { items: Notificati
                 />
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{n.title}</p>
-                  <p className="truncate text-xs text-muted-foreground">{n.subtitle}</p>
+                  <p className="truncate text-xs text-muted-foreground">{t(n.subtitle as Parameters<typeof t>[0])}</p>
                 </div>
               </Link>
             ))
