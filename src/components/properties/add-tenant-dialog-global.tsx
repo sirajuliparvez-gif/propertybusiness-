@@ -1,7 +1,7 @@
 "use client";
 
 import { dhakaTodayISO } from "@/lib/dhaka-time";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "@/i18n/navigation";
 import { Loader2, Plus } from "lucide-react";
@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
 import { DocumentUploadField } from "@/components/properties/document-upload-field";
-import { addTenantToUnit } from "@/lib/actions/units";
+import { AddTenantWarningPanel, useAddTenantSubmit } from "@/components/properties/add-tenant-warning";
 import type { AllTenantsData } from "@/lib/tenants-data";
 
 export function AddTenantDialogGlobal({
@@ -35,6 +35,8 @@ export function AddTenantDialogGlobal({
   existingTenants,
   initialPropertyId,
   initialUnitId,
+  initialTenantId,
+  initialStartDate,
   returnTo,
   triggerClassName,
   dismissTo,
@@ -45,6 +47,10 @@ export function AddTenantDialogGlobal({
   // "Add Tenant" button) instead of always defaulting to the first one.
   initialPropertyId?: string;
   initialUnitId?: string;
+  // Pre-selects a tenant already on record and a start date — the "seat in another shop" link
+  // shown after a move-out.
+  initialTenantId?: string;
+  initialStartDate?: string;
   returnTo?: string;
   triggerClassName?: string;
   // When set, the dialog opens straight away (a "+" shortcut link) and goes back here on close.
@@ -52,12 +58,14 @@ export function AddTenantDialogGlobal({
 }) {
   const t = useTranslations("Properties");
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const { onSubmit, resubmit, warning, isPending, clearWarning } = useAddTenantSubmit();
   const initialProperty = properties.find((p) => p.id === initialPropertyId) ?? properties[0];
   const initialUnit = initialProperty?.units.find((u) => u.id === initialUnitId) ?? initialProperty?.units[0];
   const [propertyId, setPropertyId] = useState(initialProperty?.id ?? "");
   const [unitId, setUnitId] = useState(initialUnit?.id ?? "");
-  const [tenantMode, setTenantMode] = useState<"existing" | "new">("new");
+  const knownInitialTenant = existingTenants.some((tn) => tn.id === initialTenantId);
+  const [tenantMode, setTenantMode] = useState<"existing" | "new">(knownInitialTenant ? "existing" : "new");
+  const [tenantId, setTenantId] = useState(knownInitialTenant ? initialTenantId! : "");
   const [newTenantType, setNewTenantType] = useState<"INDIVIDUAL" | "BUSINESS">("INDIVIDUAL");
   const [downpaymentMethod, setDownpaymentMethod] = useState("NONE");
   const [serviceChargeType, setServiceChargeType] = useState("NONE");
@@ -86,6 +94,7 @@ export function AddTenantDialogGlobal({
   function handlePropertyChange(v: string | null) {
     const next = v ?? "";
     setPropertyId(next);
+    clearWarning();
     const units = properties.find((p) => p.id === next)?.units ?? [];
     const nextUnitId = units[0]?.id ?? "";
     setUnitId(nextUnitId);
@@ -95,6 +104,7 @@ export function AddTenantDialogGlobal({
   function handleUnitChange(v: string | null) {
     const next = v ?? "";
     setUnitId(next);
+    clearWarning();
     applyUnitDefaults(unitsForProperty, next);
   }
 
@@ -114,7 +124,8 @@ export function AddTenantDialogGlobal({
           <DialogTitle>{t("addTenant")}</DialogTitle>
         </DialogHeader>
         <form
-          action={(formData: FormData) => startTransition(() => addTenantToUnit(formData))}
+          onSubmit={onSubmit}
+          onChange={clearWarning}
           className="grid gap-3 sm:grid-cols-2"
         >
           <input type="hidden" name="propertyId" value={propertyId} />
@@ -176,7 +187,15 @@ export function AddTenantDialogGlobal({
 
           {tenantMode === "existing" ? (
             <FormField label={t("tenant")} htmlFor="addTenantExistingId" required className="sm:col-span-2">
-              <Select name="tenantId" items={existingTenants.map((tn) => ({ value: tn.id, label: tn.name }))}>
+              <input type="hidden" name="tenantId" value={tenantId} />
+              <Select
+                value={tenantId}
+                onValueChange={(v) => {
+                  setTenantId(v ?? "");
+                  clearWarning();
+                }}
+                items={existingTenants.map((tn) => ({ value: tn.id, label: tn.name }))}
+              >
                 <SelectTrigger id="addTenantExistingId" className="w-full">
                   <SelectValue placeholder={t("selectTenant")} />
                 </SelectTrigger>
@@ -340,7 +359,7 @@ export function AddTenantDialogGlobal({
           )}
 
           <FormField label={t("leaseStartDate")} htmlFor="addTenantStartDate" required>
-            <Input id="addTenantStartDate" name="startDate" type="date" required defaultValue={todayValue} />
+            <Input id="addTenantStartDate" name="startDate" type="date" required defaultValue={initialStartDate ?? todayValue} />
           </FormField>
           <FormField label={t("leaseEndDateOptional")} htmlFor="addTenantEndDate">
             <Input id="addTenantEndDate" name="endDate" type="date" />
@@ -351,6 +370,16 @@ export function AddTenantDialogGlobal({
           <FormField label={t("uploadAgreementCopy")} htmlFor="addTenantAgreementUpload" className="sm:col-span-2">
             <DocumentUploadField urlFieldName="agreementDocumentUrl" typeFieldName="agreementDocumentFileType" />
           </FormField>
+
+          {warning ? <AddTenantWarningPanel
+              warning={warning}
+              isPending={isPending}
+              resubmit={resubmit}
+              onUseExisting={(id) => {
+                setTenantMode("existing");
+                setTenantId(id);
+              }}
+            /> : null}
 
           <DialogFooter className="sm:col-span-2">
             <DialogClose render={<Button type="button" variant="outline" />}>

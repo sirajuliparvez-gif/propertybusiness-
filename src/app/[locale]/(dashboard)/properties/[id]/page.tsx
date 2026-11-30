@@ -383,7 +383,8 @@ export default async function PropertyDetailPage({
             <span className="flex size-7 items-center justify-center rounded-lg bg-linear-to-br from-blue-500/25 to-blue-500/5 text-blue-600 dark:text-blue-400">
               <Users2 className="size-3.5" />
             </span>
-            {t("tenants")} ({property.tenants.length})
+            {/* Current tenants only: people who moved out are counted on their own tab below. */}
+            {t("tenants")} ({property.tenants.filter((tenant) => tenant.leaseStatus === "ACTIVE").length})
           </CardTitle>
         </CardHeader>
         <CardContent>

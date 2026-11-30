@@ -24,7 +24,8 @@ import { paymentMethodLabel } from "@/lib/payment-method";
 import { cn } from "@/lib/utils";
 import type { PropertyDetail } from "@/lib/properties-data";
 
-type Filter = "all" | "paid" | "overdue" | "former";
+// "current" is everyone still renting; people who moved out are only under "former".
+type Filter = "current" | "paid" | "overdue" | "former";
 const ALL_PROPERTIES = "ALL";
 
 export function TenantsTable({
@@ -35,7 +36,7 @@ export function TenantsTable({
   showPropertyColumn?: boolean;
 }) {
   const t = useTranslations("Properties");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>("current");
   const [propertyFilter, setPropertyFilter] = useState(ALL_PROPERTIES);
   const [query, setQuery] = useState("");
   const [dateFrom, setDateFrom] = useState("");
@@ -63,53 +64,50 @@ export function TenantsTable({
   // that range at all — an ongoing lease (leftOn === null) has no upper
   // bound, so it always overlaps any range that isn't entirely before its
   // start. Either side of the range can be left open (only one date picked).
-  const filtered = useMemo(() => {
+  // Search, property and dates apply first, so the tab counts match what is found.
+  const matching = useMemo(() => {
     const search = query.trim().toLowerCase();
-    const byProperty = tenants.filter((tn) =>
-      (propertyFilter === ALL_PROPERTIES || tn.propertyId === propertyFilter) &&
-      (!search || `${tn.tenantName} ${tn.contactInfo ?? ""} ${tn.propertyName} ${tn.unitLabel}`.toLowerCase().includes(search))
-    );
-
-    const byStatus =
-      filter === "paid"
-        ? byProperty.filter((tn) => tn.leaseStatus === "ACTIVE" && isRentSettled(tn.rentStatus, tn.overdueAmount))
-        : filter === "overdue"
-          ? byProperty.filter((tn) => tn.leaseStatus === "ACTIVE" && tn.pastDueAmount > 0)
-          : filter === "former"
-            ? byProperty.filter((tn) => tn.leaseStatus !== "ACTIVE")
-            : byProperty;
-
-    if (!dateFrom && !dateTo) return byStatus;
-
     const rangeStart = dateFrom ? new Date(dateFrom) : null;
     const rangeEnd = dateTo ? new Date(dateTo) : null;
     if (rangeEnd) rangeEnd.setDate(rangeEnd.getDate() + 1); // inclusive of the "to" day
 
-    return byStatus.filter((tn) => {
-      const leaseStart = new Date(tn.startDate);
+    return tenants.filter((tn) => {
+      if (propertyFilter !== ALL_PROPERTIES && tn.propertyId !== propertyFilter) return false;
+      if (search && !`${tn.tenantName} ${tn.contactInfo ?? ""} ${tn.propertyName} ${tn.unitLabel}`.toLowerCase().includes(search)) return false;
       const leaseEnd = tn.leftOn ? new Date(tn.leftOn) : null;
-      const startsBeforeRangeEnds = !rangeEnd || leaseStart < rangeEnd;
+      const startsBeforeRangeEnds = !rangeEnd || new Date(tn.startDate) < rangeEnd;
       const endsAfterRangeStarts = !rangeStart || !leaseEnd || leaseEnd >= rangeStart;
       return startsBeforeRangeEnds && endsAfterRangeStarts;
     });
-  }, [tenants, filter, propertyFilter, query, dateFrom, dateTo]);
+  }, [tenants, propertyFilter, query, dateFrom, dateTo]);
+
+  const current = matching.filter((tn) => tn.leaseStatus === "ACTIVE");
+  const former = matching.filter((tn) => tn.leaseStatus !== "ACTIVE");
+  const filtered =
+    filter === "paid"
+      ? current.filter((tn) => isRentSettled(tn.rentStatus, tn.overdueAmount))
+      : filter === "overdue"
+        ? current.filter((tn) => tn.pastDueAmount > 0)
+        : filter === "former"
+          ? former
+          : current;
 
   if (tenants.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">{t("noTenants")}</p>;
   }
 
   const filters: { key: Filter; label: string }[] = [
-    { key: "all", label: t("filterAll") },
+    { key: "current", label: t("tabCurrent", { count: current.length }) },
     { key: "paid", label: t("filterPaid") },
     { key: "overdue", label: t("filterOverdue") },
-    { key: "former", label: t("filterFormer") },
+    { key: "former", label: t("tabLeft", { count: former.length }) },
   ];
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
-          {filters.filter(({ key }) => !showPropertyColumn || key === "all" || key === "former").map((f) => (
+          {filters.filter(({ key }) => !showPropertyColumn || key === "current" || key === "former").map((f) => (
             <button
               key={f.key}
               type="button"
@@ -207,7 +205,7 @@ export function TenantsTable({
             {filtered.map((tn) => {
               const isFormer = tn.leaseStatus !== "ACTIVE";
               return (
-                <TableRow key={tn.id} className={isFormer ? "opacity-60" : undefined}>
+                <TableRow key={tn.id}>
                   <TableCell>
                     <Link href={`/tenants/${tn.id}`} className="flex items-center gap-2 hover:underline">
                       <InitialAvatar name={tn.tenantName} />
@@ -263,8 +261,8 @@ export function TenantsTable({
                   <TableCell>
                     {isFormer ? (
                       <div className="flex flex-col gap-0.5">
-                        <Badge className="w-fit border-transparent bg-muted text-muted-foreground">
-                          {t("vacatedLabel")}
+                        <Badge className={cn("w-fit border-transparent", tn.formerDueAmount > 0 ? "bg-destructive/10 text-destructive" : "bg-success/15 text-success")}>
+                          {tn.formerDueAmount > 0 ? t("leftDue", { amount: formatTaka(tn.formerDueAmount) }) : t("leftNoDue")}
                         </Badge>
                         {tn.leftOn ? (
                           <span className="text-xs text-muted-foreground">
@@ -333,7 +331,10 @@ export function TenantsTable({
                             leaseId={tn.id}
                             propertyId={tn.propertyId}
                             tenantName={tn.tenantName}
+                            unitLabel={tn.unitLabel}
                             currentDownpaymentBalance={tn.currentDownpaymentBalance}
+                            dues={tn.overdueMonths}
+                            startDate={tn.startDate}
                             returnTo={showPropertyColumn ? "/tenants" : undefined}
                             iconOnly
                           />

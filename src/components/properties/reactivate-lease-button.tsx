@@ -29,6 +29,7 @@ export function ReactivateLeaseButton({ leaseId, propertyId, tenantName }: { lea
     missingFields: t("reactivateLeaseErrMissing"),
     notFound: t("reactivateLeaseErrNotFound"),
     unitOccupied: t("reactivateLeaseErrOccupied"),
+    unitInactive: t("reactivateLeaseErrInactive"),
   };
 
   return (

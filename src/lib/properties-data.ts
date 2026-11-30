@@ -90,6 +90,7 @@ export async function getPropertiesList() {
           units: {
             select: {
               ownerRentAmount: true,
+              status: true,
               tenantLeases: {
                 where: { status: "ACTIVE" },
                 select: {
@@ -131,7 +132,8 @@ export async function getPropertiesList() {
     // Real Unit rows, not UnitType.unitCount — that field is a manually-set
     // "how many to add" target for the Unit Type form, not a live count, so
     // it drifts the moment units are merged/split/deleted directly.
-    const allUnits = p.unitTypes.flatMap((ut) => ut.units);
+    // Units switched off (out of service, or split into new units) are not counted as lettable.
+    const allUnits = p.unitTypes.flatMap((ut) => ut.units).filter((u) => u.status === "ACTIVE");
     const totalUnits = allUnits.length;
     const occupiedUnits = allUnits.filter(
       (u) => u.tenantLeases.length > 0 || u.guestStays.some((g) => g.status === "CHECKED_IN")
@@ -496,6 +498,7 @@ export async function getPropertyDetail(id: string) {
               // months nobody ever recorded) — not just the latest month.
               overdueAmount: totalOverdue(activeLeaseLedger!),
               overdueMonthsCount: overdueEntries(activeLeaseLedger!).length,
+              overdueMonths: overdueEntries(activeLeaseLedger!).map(({ month, gap }) => ({ month, gap })),
               pastDueAmount: totalPastDue(activeLeaseLedger!),
               pastDueMonthsCount: pastDueEntries(activeLeaseLedger!).length,
             }
@@ -577,9 +580,10 @@ export async function getPropertyDetail(id: string) {
 
   // Real Unit rows, not UnitType.unitCount — see the matching note in
   // getPropertiesList above for why that field can drift from reality.
-  const totalUnits = unitTypes.reduce((sum, ut) => sum + ut.units.length, 0);
+  // Units switched off (out of service, or split into new units) are not counted as lettable.
+  const totalUnits = unitTypes.reduce((sum, ut) => sum + ut.units.filter((u) => u.status === "ACTIVE").length, 0);
   const occupiedUnits = unitTypes.reduce(
-    (sum, ut) => sum + ut.units.filter((u) => u.occupied).length,
+    (sum, ut) => sum + ut.units.filter((u) => u.status === "ACTIVE" && u.occupied).length,
     0
   );
   const monthlyOwnerRent =
@@ -660,6 +664,8 @@ export async function getPropertyDetail(id: string) {
         const overdue = overdueEntries(ledger);
         const overdueAmount = tl.status === "ACTIVE" ? totalOverdue(ledger) : 0;
         const pastDueAmount = tl.status === "ACTIVE" ? totalPastDue(ledger) : 0;
+        // Same rule as the tenants directory: the ledger ends at the move-out month.
+        const formerDueAmount = tl.status === "ACTIVE" ? 0 : totalOverdue(ledger);
         const currentEntry = ledger[ledger.length - 1] ?? null;
         return {
           id: tl.id,
@@ -689,6 +695,7 @@ export async function getPropertyDetail(id: string) {
           paymentMethod: currentEntry?.method ?? null,
           startDate: tl.startDate,
           leftOn: tl.status !== "ACTIVE" ? (tl.movedOutAt ?? tl.endDate) : null,
+          formerDueAmount,
           utilityBillStatus: latestUtilityBillStatusByUnitId.get(u.id) ?? null,
         };
       })
