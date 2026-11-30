@@ -1,4 +1,5 @@
 import { meterNames } from "@/lib/meter-names";
+import { sortByUnitLabel } from "@/lib/unit-label-key";
 import { dhakaISO, dhakaNow, dhakaMonthKey } from "@/lib/dhaka-time";
 import { prisma } from "@/lib/prisma";
 import { isExpenseType, isIncomeType } from "@/lib/finance-types";
@@ -407,6 +408,8 @@ export async function getPropertyDetail(id: string) {
   ]);
 
   if (!property) return null;
+  // Unit-number order (১, ২ … ১২), which the database's text sort gets wrong.
+  for (const unitType of property.unitTypes) unitType.units = sortByUnitLabel(unitType.units, (unit) => unit.label);
 
   const displayId = `P-${String(idOrder.findIndex((p) => p.id === id) + 1).padStart(3, "0")}`;
 
@@ -619,7 +622,7 @@ export async function getPropertyDetail(id: string) {
   // Includes every lease (not just active) so a vacated tenant's record stays
   // visible for history — the table's "former tenant" filter distinguishes
   // them from currently-active ones instead of just dropping them silently.
-  const tenants = property.unitTypes.flatMap((ut) =>
+  const tenants = sortByUnitLabel(property.unitTypes.flatMap((ut) =>
     ut.units.flatMap((u) =>
       u.tenantLeases.map((tl) => {
         const asOf = tl.status === "ACTIVE" ? dhakaNow() : (tl.movedOutAt ?? tl.endDate ?? dhakaNow());
@@ -700,7 +703,7 @@ export async function getPropertyDetail(id: string) {
         };
       })
     )
-  );
+  ), (row) => row.unitLabel);
   const activeTenants = tenants.filter((t) => t.leaseStatus === "ACTIVE");
   const totalOverdueRent = activeTenants.reduce((sum, t) => sum + t.overdueAmount, 0);
   const totalPastDueRent = activeTenants.reduce((sum, t) => sum + t.pastDueAmount, 0);

@@ -1,4 +1,5 @@
 import { dhakaNow } from "@/lib/dhaka-time";
+import { sortByUnitLabel } from "@/lib/unit-label-key";
 import { prisma } from "@/lib/prisma";
 
 function monthRange(now: Date) {
@@ -113,7 +114,7 @@ export async function getAllGuestStaysData() {
     .map((p) => ({
       id: p.id,
       name: p.name,
-      units: p.unitTypes.flatMap((ut) =>
+      units: sortByUnitLabel(p.unitTypes.flatMap((ut) =>
         ut.units.map((u) => ({
           id: u.id,
           label: u.label,
@@ -125,7 +126,7 @@ export async function getAllGuestStaysData() {
                 ? Number(ut.tenantDefaultNightlyRateAmount)
                 : null,
         }))
-      ),
+      ), (unit) => unit.label),
     }))
     .filter((p) => p.units.length > 0);
 
