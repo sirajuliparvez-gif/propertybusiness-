@@ -496,6 +496,7 @@ export async function getPropertyDetail(id: string) {
               // months nobody ever recorded) — not just the latest month.
               overdueAmount: totalOverdue(activeLeaseLedger!),
               overdueMonthsCount: overdueEntries(activeLeaseLedger!).length,
+              overdueMonths: overdueEntries(activeLeaseLedger!).map(({ month, gap }) => ({ month, gap })),
               pastDueAmount: totalPastDue(activeLeaseLedger!),
               pastDueMonthsCount: pastDueEntries(activeLeaseLedger!).length,
             }

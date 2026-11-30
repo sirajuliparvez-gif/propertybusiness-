@@ -1,6 +1,6 @@
 "use server";
 
-import { dhakaISO, dhakaToday, dhakaTodayISO } from "@/lib/dhaka-time";
+import { dhakaISO, dhakaTodayISO } from "@/lib/dhaka-time";
 import type { Prisma } from "@/generated/prisma/client";
 import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
@@ -10,6 +10,10 @@ import { redirect } from "@/i18n/navigation";
 import { requireAdmin, requireCurrentUser } from "@/lib/auth/session";
 import { checkMoveOutDate, isISODate, lastRentMonth, type MoveOutDateError } from "@/lib/move-out-date";
 import { findSimilarTenants, nextMonthStartISO } from "@/lib/tenant-match";
+import { isMoveOutSettleMode, planMoveOutSettlement, type MoveOutSettleMode } from "@/lib/move-out-settlement";
+import { buildRentLedger, overdueEntries, RENT_DUE_DAY } from "@/lib/rent-ledger";
+import { numericRentRates, rentTermsDueAmount, resolveRentTermsForMonth } from "@/lib/rent-terms";
+import { paymentMonthDueDate } from "@/lib/payment-month";
 import { recordAudit } from "@/lib/audit";
 import { parseMoneyAmount } from "@/lib/money-input";
 import { localizedMutationPaths } from "@/lib/localized-revalidation";
@@ -51,7 +55,7 @@ export async function updateUnitStatus(formData: FormData) {
 // decrements the balance by exactly what was refunded — a partial refund
 // (e.g. after deducting damages) is legitimate, so the amount is editable in
 // the UI rather than always assumed to be the full balance.
-export type VacateLeaseErrorCode = "alreadyDone" | MoveOutDateError;
+export type VacateLeaseErrorCode = "alreadyDone" | "invalidPaymentDate" | MoveOutDateError;
 // nextStart: first day of the month after the move-out, for seating the same tenant elsewhere.
 export type VacateLeaseResult = { ok: true; tenantId: string; nextStart: string } | { ok: false; error: VacateLeaseErrorCode };
 
@@ -84,6 +88,10 @@ export async function vacateTenantLease(formData: FormData): Promise<VacateLease
   if (!leaseId || !propertyId) throw new Error("Missing lease or property id");
   // The day the tenant actually left; older forms without the field mean today.
   const moveOutISO = str(formData, "moveOutDate") ?? dhakaTodayISO();
+  // The day money changed hands (dues taken in cash, deposit returned); defaults to today.
+  const paymentISO = str(formData, "paymentDate") ?? dhakaTodayISO();
+  const settleRaw = formData.get("settleMode");
+  const settleMode: MoveOutSettleMode = isMoveOutSettleMode(settleRaw) ? settleRaw : "leave";
 
   const refundAmountRaw = str(formData, "refundAmount");
   const methodRaw = formData.get("refundMethod");
@@ -97,14 +105,31 @@ export async function vacateTenantLease(formData: FormData): Promise<VacateLease
       : null;
 
   // Set inside the transaction below; the cast stops TypeScript from narrowing it to null.
-  let vacated = null as { refunded: number; depositBefore: number; movedOutOn: string } | null;
+  let vacated = null as {
+    refunded: number;
+    depositBefore: number;
+    movedOutOn: string;
+    settleMode: MoveOutSettleMode;
+    duesSettled: number;
+    duesLeft: number;
+  } | null;
   const result = await prisma.$transaction(async (tx): Promise<VacateLeaseResult> => {
     const lease = await tx.tenantLease.findFirst({
       where: { id: leaseId, status: "ACTIVE", unit: { unitType: { propertyId } } },
-      select: { currentDownpaymentBalance: true, startDate: true, tenantId: true },
+      select: {
+        currentDownpaymentBalance: true,
+        startDate: true,
+        tenantId: true,
+        monthlyRentAmount: true,
+        serviceChargeType: true,
+        serviceChargeValue: true,
+        rentRates: { orderBy: { effectiveMonth: "asc" } },
+        rentPayments: true,
+      },
     });
     // Already vacated / stale reference — nothing is changed.
     if (!lease) return { ok: false, error: "alreadyDone" };
+    if (!isISODate(paymentISO) || paymentISO > dhakaTodayISO()) return { ok: false, error: "invalidPaymentDate" };
 
     const lastMonth = lastRentMonth(moveOutISO);
     const later = isISODate(moveOutISO) ? await rentRowsAfter(tx, leaseId, lastMonth) : null;
@@ -122,8 +147,70 @@ export async function vacateTenantLease(formData: FormData): Promise<VacateLease
       data: { status: "VACATED", movedOutAt: new Date(moveOutISO) },
     });
 
+    // Rent owed up to the move-out month, worked out the same way as everywhere else.
+    const fallback = {
+      monthlyRentAmount: Number(lease.monthlyRentAmount),
+      serviceChargeType: lease.serviceChargeType,
+      serviceChargeValue: lease.serviceChargeValue == null ? null : Number(lease.serviceChargeValue),
+    };
+    const rates = numericRentRates(lease.rentRates);
+    const payments = lease.rentPayments
+      .filter((payment) => payment.month <= lastMonth)
+      .map((payment) => ({ ...payment, dueAmount: Number(payment.dueAmount), paidAmount: Number(payment.paidAmount) }));
+    const dues = overdueEntries(buildRentLedger(
+      lease.startDate,
+      (month) => rentTermsDueAmount(resolveRentTermsForMonth(fallback, rates, month)),
+      payments,
+      new Date(moveOutISO),
+      RENT_DUE_DAY,
+    ));
+    const plan = planMoveOutSettlement({ dues, deposit: Number(lease.currentDownpaymentBalance ?? 0), mode: settleMode });
+    const paidDate = new Date(paymentISO);
+    const duesByMonth = new Map(dues.map((due) => [due.month, due]));
+    for (const allocation of plan.allocations) {
+      const due = duesByMonth.get(allocation.month)!;
+      const settled = Math.round(allocation.amount * 100) === Math.round(due.gap * 100);
+      const paidAmount = settled ? due.dueAmount : due.paidAmount + allocation.amount;
+      const status = settled ? "PAID" : "PARTIAL";
+      const rentPayment = due.rentPaymentId
+        ? await tx.rentPayment.update({ where: { id: due.rentPaymentId }, data: { paidAmount, status, paidAt: paidDate } })
+        : await tx.rentPayment.create({
+            data: {
+              tenantLeaseId: leaseId,
+              month: due.month,
+              dueDate: paymentMonthDueDate(due.month, RENT_DUE_DAY),
+              dueAmount: due.dueAmount,
+              paidAmount,
+              status,
+              paidAt: paidDate,
+            },
+          });
+      if (settleMode === "deposit") {
+        await tx.downpaymentAdjustment.create({
+          data: { tenantLeaseId: leaseId, rentPaymentId: rentPayment.id, amountAdjusted: allocation.amount, reason: "Move-out" },
+        });
+      } else {
+        await tx.transaction.create({
+          data: {
+            propertyId,
+            type: "RENT_RECEIVED_FROM_TENANT",
+            direction: "INCOMING",
+            amount: allocation.amount,
+            method,
+            tenantLeaseId: leaseId,
+            rentPaymentId: rentPayment.id,
+            date: paidDate,
+            recordedByUserId: user.id,
+          },
+        });
+      }
+    }
+    if (settleMode === "deposit" && plan.applied > 0) {
+      await tx.tenantLease.update({ where: { id: leaseId }, data: { currentDownpaymentBalance: { decrement: plan.applied } } });
+    }
+
     const requested = refundAmountRaw ? Number(refundAmountRaw) : 0;
-    const refundAmount = Math.min(Math.max(0, requested), Number(lease.currentDownpaymentBalance));
+    const refundAmount = Math.min(Math.max(0, requested), plan.depositLeft);
     if (refundAmount > 0) {
       await tx.transaction.create({
         data: {
@@ -133,7 +220,7 @@ export async function vacateTenantLease(formData: FormData): Promise<VacateLease
           amount: refundAmount,
           method,
           tenantLeaseId: leaseId,
-          date: dhakaToday(),
+          date: paidDate,
           recordedByUserId: user.id,
         },
       });
@@ -142,7 +229,14 @@ export async function vacateTenantLease(formData: FormData): Promise<VacateLease
         data: { currentDownpaymentBalance: { decrement: refundAmount } },
       });
     }
-    vacated = { refunded: refundAmount, depositBefore: Number(lease.currentDownpaymentBalance), movedOutOn: moveOutISO };
+    vacated = {
+      refunded: refundAmount,
+      depositBefore: Number(lease.currentDownpaymentBalance),
+      movedOutOn: moveOutISO,
+      settleMode,
+      duesSettled: plan.applied,
+      duesLeft: plan.stillDue,
+    };
     return { ok: true, tenantId: lease.tenantId, nextStart: nextMonthStartISO(moveOutISO) };
   });
   if (vacated) {
@@ -151,7 +245,7 @@ export async function vacateTenantLease(formData: FormData): Promise<VacateLease
       entity: "TenantLease",
       entityId: leaseId,
       propertyId,
-      summary: `Move-out on ${vacated.movedOutOn}, deposit refunded ৳${vacated.refunded} of ৳${vacated.depositBefore}`,
+      summary: `Move-out on ${vacated.movedOutOn}, dues ${vacated.settleMode} ৳${vacated.duesSettled} (৳${vacated.duesLeft} left), deposit refunded ৳${vacated.refunded} of ৳${vacated.depositBefore}`,
       details: vacated,
     });
   }

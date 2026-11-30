@@ -1,8 +1,10 @@
 import type { MoveOutDateError } from "@/lib/move-out-date";
 
 // Message key (Properties namespace) for each reason a move-out date is refused.
-export function moveOutErrorKey(error: MoveOutDateError | "alreadyDone" | "notFound") {
+export function moveOutErrorKey(error: MoveOutDateError | "alreadyDone" | "notFound" | "invalidPaymentDate") {
   switch (error) {
+    case "invalidPaymentDate":
+      return "moveOutErrorPaymentDate";
     case "alreadyDone":
       return "moveOutAlreadyDone";
     case "notFound":

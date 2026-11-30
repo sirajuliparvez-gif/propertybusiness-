@@ -339,8 +339,7 @@ export default async function TenantProfilePage({
                   tenantName={tenant.tenantName}
                   unitLabel={tenant.unitLabel}
                   currentDownpaymentBalance={tenant.currentDownpaymentBalance}
-                  dueAmount={tenant.remaining}
-                  dueMonths={tenant.overdueMonths.length}
+                  dues={tenant.overdueMonths}
                   startDate={tenant.startDate}
                   returnTo="/tenants"
                 />
