@@ -21,7 +21,10 @@ import { InitialAvatar } from "@/components/properties/initial-avatar";
 import { StatusPill, isRentSettled, rentPillStatus } from "@/components/properties/status-pill";
 import { StatTile } from "@/components/stat-tile";
 import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
+import { ShiftTenantDialog } from "@/components/properties/shift-tenant-dialog";
 import { ReactivateLeaseButton } from "@/components/properties/reactivate-lease-button";
+import { EditMoveOutDateDialog } from "@/components/properties/edit-move-out-date-dialog";
+import { getCurrentUser } from "@/lib/auth/session";
 import { ChangeTenantRentDialog } from "@/components/properties/change-tenant-rent-dialog";
 import { EditTenantDialog } from "@/components/properties/edit-tenant-dialog";
 import { EditRentPaymentDialog } from "@/components/properties/edit-rent-payment-dialog";
@@ -47,7 +50,7 @@ export default async function TenantProfilePage({
   const t = await getTranslations("Properties");
   const history = await getTranslations("TenantHistory");
   const locale = await getLocale();
-  const tenant = await getTenantProfile(id);
+  const [tenant, currentUser] = await Promise.all([getTenantProfile(id), getCurrentUser()]);
   if (!tenant) notFound();
 
   const isFormer = tenant.leaseStatus !== "ACTIVE";
@@ -316,17 +319,37 @@ export default async function TenantProfilePage({
               </div>
             ) : null}
             {isFormer && tenant.leaseStatus === "VACATED" ? (
-              <div className="mt-3 border-t pt-3">
+              <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
+                {currentUser?.role === "ADMIN" ? (
+                  <EditMoveOutDateDialog
+                    leaseId={tenant.id}
+                    propertyId={tenant.propertyId}
+                    tenantName={tenant.tenantName}
+                    startDate={tenant.startDate}
+                    movedOutAt={tenant.movedOutAt}
+                  />
+                ) : null}
                 <ReactivateLeaseButton leaseId={tenant.id} propertyId={tenant.propertyId} tenantName={tenant.tenantName} />
               </div>
             ) : null}
             {!isFormer ? (
-              <div className="mt-3 border-t pt-3">
-                <VacateTenantDialog
+              <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
+                <ShiftTenantDialog
                   leaseId={tenant.id}
                   propertyId={tenant.propertyId}
                   tenantName={tenant.tenantName}
                   currentDownpaymentBalance={tenant.currentDownpaymentBalance}
+                  dues={tenant.overdueMonths}
+                  startDate={tenant.startDate}
+                />
+                <VacateTenantDialog
+                  leaseId={tenant.id}
+                  propertyId={tenant.propertyId}
+                  tenantName={tenant.tenantName}
+                  unitLabel={tenant.unitLabel}
+                  currentDownpaymentBalance={tenant.currentDownpaymentBalance}
+                  dues={tenant.overdueMonths}
+                  startDate={tenant.startDate}
                   returnTo="/tenants"
                 />
               </div>

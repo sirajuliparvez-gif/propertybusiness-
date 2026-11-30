@@ -164,6 +164,9 @@ export const getAllTenantsData = cache(async function getAllTenantsData() {
           const overdue = overdueEntries(ledger);
           const overdueAmount = tl.status === "ACTIVE" ? totalOverdue(ledger) : 0;
           const pastDueAmount = tl.status === "ACTIVE" ? totalPastDue(ledger) : 0;
+          // Rent still not recorded as received for someone who has left. The ledger above already
+          // ends at the move-out month, which is how the Rent arrears report counts it too.
+          const formerDueAmount = tl.status === "ACTIVE" ? 0 : totalOverdue(ledger);
           // The current month's own entry (real row or synthesized) — still
           // what the status pill/date columns show, now guaranteed to exist
           // instead of silently falling back to a stale older row.
@@ -199,6 +202,7 @@ export const getAllTenantsData = cache(async function getAllTenantsData() {
             currentPaidAt: currentEntry?.paidAt ?? null,
             startDate: tl.startDate,
             leftOn: tl.status !== "ACTIVE" ? (tl.movedOutAt ?? tl.endDate) : null,
+            formerDueAmount,
           };
         })
       )

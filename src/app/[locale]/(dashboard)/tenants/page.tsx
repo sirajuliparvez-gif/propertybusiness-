@@ -4,9 +4,10 @@ import { getAllTenants } from "@/lib/properties-data";
 import { TenantsTable } from "@/components/properties/tenants-table";
 import { MobileTenantsList } from "@/components/mobile/mobile-tenants-list";
 import { AddTenantDialogGlobal } from "@/components/properties/add-tenant-dialog-global";
+import { isISODate } from "@/lib/move-out-date";
 
-export default async function TenantsPage({ searchParams }: { searchParams: Promise<{ add?: string }> }) {
-  const { add } = await searchParams;
+export default async function TenantsPage({ searchParams }: { searchParams: Promise<{ add?: string; tenant?: string; start?: string }> }) {
+  const { add, tenant, start } = await searchParams;
   const openAddForm = add === "tenant";
   const t = await getTranslations("Properties");
   const [
@@ -26,10 +27,12 @@ export default async function TenantsPage({ searchParams }: { searchParams: Prom
         </div>
         {propertiesWithVacantUnits.length > 0 ? (
           <AddTenantDialogGlobal
-            key={String(openAddForm)}
+            key={`${openAddForm}-${tenant ?? ""}-${start ?? ""}`}
             properties={propertiesWithVacantUnits}
             existingTenants={existingTenants}
             dismissTo={openAddForm ? "/tenants" : undefined}
+            initialTenantId={openAddForm ? tenant : undefined}
+            initialStartDate={openAddForm && isISODate(start) ? start : undefined}
           />
         ) : null}
       </div>
