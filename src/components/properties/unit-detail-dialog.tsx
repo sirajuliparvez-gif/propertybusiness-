@@ -222,6 +222,7 @@ export function UnitDetailDialog({
                   currentDownpaymentBalance={unit.currentTenant.currentDownpaymentBalance}
                   dueAmount={unit.currentTenant.overdueAmount}
                   dueMonths={unit.currentTenant.overdueMonthsCount}
+                  startDate={unit.currentTenant.startDate}
                 />
               </div>
             </div>

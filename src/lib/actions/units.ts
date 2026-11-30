@@ -1,12 +1,14 @@
 "use server";
 
-import { dhakaToday } from "@/lib/dhaka-time";
+import { dhakaISO, dhakaToday, dhakaTodayISO } from "@/lib/dhaka-time";
+import type { Prisma } from "@/generated/prisma/client";
 import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "@/i18n/navigation";
 
-import { requireCurrentUser } from "@/lib/auth/session";
+import { requireAdmin, requireCurrentUser } from "@/lib/auth/session";
+import { checkMoveOutDate, isISODate, lastRentMonth, type MoveOutDateError } from "@/lib/move-out-date";
 import { recordAudit } from "@/lib/audit";
 import { parseMoneyAmount } from "@/lib/money-input";
 import { localizedMutationPaths } from "@/lib/localized-revalidation";
@@ -48,12 +50,38 @@ export async function updateUnitStatus(formData: FormData) {
 // decrements the balance by exactly what was refunded — a partial refund
 // (e.g. after deducting damages) is legitimate, so the amount is editable in
 // the UI rather than always assumed to be the full balance.
-export async function vacateTenantLease(formData: FormData): Promise<{ ok: boolean }> {
+export type VacateLeaseErrorCode = "alreadyDone" | MoveOutDateError;
+export type VacateLeaseResult = { ok: true } | { ok: false; error: VacateLeaseErrorCode };
+
+// Rent rows for months after the tenant's last month. A row with money on it blocks the change
+// (that rent would vanish from the ledger); empty rows are removed so they are not counted as
+// dues of a tenant who had already gone.
+async function rentRowsAfter(tx: Prisma.TransactionClient, leaseId: string, lastMonth: string) {
+  const rows = await tx.rentPayment.findMany({
+    where: { tenantLeaseId: leaseId, month: { gt: lastMonth } },
+    select: {
+      id: true,
+      month: true,
+      paidAmount: true,
+      _count: { select: { transactions: true, downpaymentAdjustments: true } },
+    },
+    orderBy: { month: "desc" },
+  });
+  const paid = rows.filter((row) => Number(row.paidAmount) > 0 || row._count.transactions > 0 || row._count.downpaymentAdjustments > 0);
+  return {
+    latestPaidMonth: paid[0]?.month ?? null,
+    emptyRowIds: rows.filter((row) => !paid.includes(row)).map((row) => row.id),
+  };
+}
+
+export async function vacateTenantLease(formData: FormData): Promise<VacateLeaseResult> {
   const user = await requireCurrentUser();
   const locale = await getLocale();
   const leaseId = formData.get("leaseId") as string;
   const propertyId = formData.get("propertyId") as string;
   if (!leaseId || !propertyId) throw new Error("Missing lease or property id");
+  // The day the tenant actually left; older forms without the field mean today.
+  const moveOutISO = str(formData, "moveOutDate") ?? dhakaTodayISO();
 
   const refundAmountRaw = str(formData, "refundAmount");
   const methodRaw = formData.get("refundMethod");
@@ -67,19 +95,29 @@ export async function vacateTenantLease(formData: FormData): Promise<{ ok: boole
       : null;
 
   // Set inside the transaction below; the cast stops TypeScript from narrowing it to null.
-  let vacated = null as { refunded: number; depositBefore: number } | null;
-  await prisma.$transaction(async (tx) => {
+  let vacated = null as { refunded: number; depositBefore: number; movedOutOn: string } | null;
+  const result = await prisma.$transaction(async (tx): Promise<VacateLeaseResult> => {
     const lease = await tx.tenantLease.findFirst({
-      where: { id: leaseId, status: "ACTIVE" },
-      select: { currentDownpaymentBalance: true },
+      where: { id: leaseId, status: "ACTIVE", unit: { unitType: { propertyId } } },
+      select: { currentDownpaymentBalance: true, startDate: true },
     });
-    // Already vacated / stale reference — silent no-op, the redirect below
-    // still refreshes the page to whatever the current true state is.
-    if (!lease) return;
+    // Already vacated / stale reference — nothing is changed.
+    if (!lease) return { ok: false, error: "alreadyDone" };
+
+    const lastMonth = lastRentMonth(moveOutISO);
+    const later = isISODate(moveOutISO) ? await rentRowsAfter(tx, leaseId, lastMonth) : null;
+    const dateError = checkMoveOutDate({
+      moveOutISO,
+      todayISO: dhakaTodayISO(),
+      leaseStartISO: dhakaISO(lease.startDate),
+      latestPaidMonth: later?.latestPaidMonth,
+    });
+    if (dateError) return { ok: false, error: dateError };
+    if (later?.emptyRowIds.length) await tx.rentPayment.deleteMany({ where: { id: { in: later.emptyRowIds } } });
 
     await tx.tenantLease.updateMany({
       where: { id: leaseId, status: "ACTIVE" },
-      data: { status: "VACATED", movedOutAt: dhakaToday() },
+      data: { status: "VACATED", movedOutAt: new Date(moveOutISO) },
     });
 
     const requested = refundAmountRaw ? Number(refundAmountRaw) : 0;
@@ -94,6 +132,7 @@ export async function vacateTenantLease(formData: FormData): Promise<{ ok: boole
           method,
           tenantLeaseId: leaseId,
           date: dhakaToday(),
+          recordedByUserId: user.id,
         },
       });
       await tx.tenantLease.update({
@@ -101,7 +140,8 @@ export async function vacateTenantLease(formData: FormData): Promise<{ ok: boole
         data: { currentDownpaymentBalance: { decrement: refundAmount } },
       });
     }
-    vacated = { refunded: refundAmount, depositBefore: Number(lease.currentDownpaymentBalance) };
+    vacated = { refunded: refundAmount, depositBefore: Number(lease.currentDownpaymentBalance), movedOutOn: moveOutISO };
+    return { ok: true };
   });
   if (vacated) {
     await recordAudit(user, {
@@ -109,7 +149,7 @@ export async function vacateTenantLease(formData: FormData): Promise<{ ok: boole
       entity: "TenantLease",
       entityId: leaseId,
       propertyId,
-      summary: `Move-out, deposit refunded ৳${vacated.refunded} of ৳${vacated.depositBefore}`,
+      summary: `Move-out on ${vacated.movedOutOn}, deposit refunded ৳${vacated.refunded} of ৳${vacated.depositBefore}`,
       details: vacated,
     });
   }
@@ -117,8 +157,63 @@ export async function vacateTenantLease(formData: FormData): Promise<{ ok: boole
   for (const path of [...localizedMutationPaths(locale, `/properties/${propertyId}`), `/${locale}/tenants`, `/${locale}/tenants/${leaseId}`, `/${locale}/vacant-units`]) {
     revalidatePath(path);
   }
-  // ok is false when the lease was already vacated (stale page or double click).
-  return { ok: vacated !== null };
+  return result;
+}
+
+export type MoveOutDateResult = { ok: true } | { ok: false; error: "notFound" | MoveOutDateError };
+
+// Corrects the day a former tenant left — for a move-out that was entered late, which charged
+// rent for months the tenant was no longer there. Admin-only because it changes what is owed.
+export async function updateMoveOutDate(formData: FormData): Promise<MoveOutDateResult> {
+  const user = await requireAdmin();
+  const locale = await getLocale();
+  const leaseId = str(formData, "leaseId");
+  const propertyId = str(formData, "propertyId");
+  const moveOutISO = str(formData, "moveOutDate");
+  if (!leaseId || !propertyId) return { ok: false, error: "notFound" };
+
+  let change = null as { from: string | null; to: string } | null;
+  const result = await prisma.$transaction(async (tx): Promise<MoveOutDateResult> => {
+    const lease = await tx.tenantLease.findFirst({
+      where: { id: leaseId, status: { not: "ACTIVE" }, unit: { unitType: { propertyId } } },
+      select: { unitId: true, startDate: true, movedOutAt: true },
+    });
+    if (!lease) return { ok: false, error: "notFound" };
+    const next = await tx.tenantLease.findFirst({
+      where: { unitId: lease.unitId, id: { not: leaseId }, startDate: { gt: lease.startDate } },
+      orderBy: { startDate: "asc" },
+      select: { startDate: true },
+    });
+    const later = isISODate(moveOutISO) ? await rentRowsAfter(tx, leaseId, lastRentMonth(moveOutISO)) : null;
+    const dateError = checkMoveOutDate({
+      moveOutISO,
+      todayISO: dhakaTodayISO(),
+      leaseStartISO: dhakaISO(lease.startDate),
+      nextLeaseStartISO: next ? dhakaISO(next.startDate) : null,
+      latestPaidMonth: later?.latestPaidMonth,
+    });
+    if (dateError || !moveOutISO) return { ok: false, error: dateError ?? "invalidDate" };
+    if (later?.emptyRowIds.length) await tx.rentPayment.deleteMany({ where: { id: { in: later.emptyRowIds } } });
+
+    await tx.tenantLease.update({ where: { id: leaseId }, data: { movedOutAt: new Date(moveOutISO) } });
+    change = { from: lease.movedOutAt ? dhakaISO(lease.movedOutAt) : null, to: moveOutISO };
+    return { ok: true };
+  });
+  if (!result.ok || !change) return result;
+  const { from, to } = change;
+
+  await recordAudit(user, {
+    action: "lease.moveOutDate",
+    entity: "TenantLease",
+    entityId: leaseId,
+    propertyId,
+    summary: `Move-out date changed from ${from ?? "none"} to ${to}`,
+    details: change,
+  });
+  for (const path of [...localizedMutationPaths(locale, `/properties/${propertyId}`), `/${locale}/tenants`, `/${locale}/tenants/${leaseId}`, `/${locale}/vacant-units`, `/${locale}/rent/arrears`]) {
+    revalidatePath(path);
+  }
+  return { ok: true };
 }
 
 export async function addTenantToUnit(formData: FormData) {

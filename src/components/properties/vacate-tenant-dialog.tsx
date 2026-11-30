@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Check, Loader2, UserMinus } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,8 +24,11 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
-import { vacateTenantLease } from "@/lib/actions/units";
-import { formatTaka } from "@/lib/format";
+import { vacateTenantLease, type VacateLeaseErrorCode } from "@/lib/actions/units";
+import { formatTaka, monthLabel } from "@/lib/format";
+import { dhakaISO, dhakaTodayISO } from "@/lib/dhaka-time";
+import { isISODate, lastRentMonth } from "@/lib/move-out-date";
+import { moveOutErrorKey } from "@/components/properties/move-out-error";
 import { cn } from "@/lib/utils";
 
 // The one "tenant has left" dialog, used by the tenant lists, the tenant page and the unit
@@ -38,6 +41,7 @@ export function VacateTenantDialog({
   currentDownpaymentBalance,
   dueAmount,
   dueMonths,
+  startDate,
   returnTo,
   iconOnly = false,
 }: {
@@ -48,6 +52,8 @@ export function VacateTenantDialog({
   currentDownpaymentBalance: number;
   dueAmount: number;
   dueMonths: number;
+  // Lease start, so the date picker can't go before it (the server checks it too).
+  startDate?: Date | string;
   returnTo?: string;
   iconOnly?: boolean;
 }) {
@@ -56,7 +62,10 @@ export function VacateTenantDialog({
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [refundMethod, setRefundMethod] = useState("NONE");
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<VacateLeaseErrorCode | null>(null);
+  const locale = useLocale();
+  const today = dhakaTodayISO();
+  const [moveOutDate, setMoveOutDate] = useState(today);
   const methods = [
     { value: "NONE", label: t("noPaymentRecord") },
     { value: "CASH", label: t("paymentMethodCash") },
@@ -72,8 +81,9 @@ export function VacateTenantDialog({
       onOpenChange={(next) => {
         setOpen(next);
         if (next) {
-          setFailed(false);
+          setError(null);
           setRefundMethod("NONE");
+          setMoveOutDate(dhakaTodayISO());
         }
       }}
     >
@@ -98,11 +108,11 @@ export function VacateTenantDialog({
         <form
           action={(formData: FormData) =>
             startTransition(async () => {
-              setFailed(false);
+              setError(null);
               const result = await vacateTenantLease(formData);
               if (!result.ok) {
-                setFailed(true);
-                router.refresh();
+                setError(result.error);
+                if (result.error === "alreadyDone") router.refresh();
                 return;
               }
               toast.success(t("moveOutDone", { name: tenantName, unit: unitLabel }), {
@@ -121,6 +131,24 @@ export function VacateTenantDialog({
           <input type="hidden" name="propertyId" value={propertyId} />
           <input type="hidden" name="refundMethod" value={refundMethod} />
 
+          <FormField label={t("moveOutDate")} htmlFor={`vacateDate-${leaseId}`} required>
+            <Input
+              id={`vacateDate-${leaseId}`}
+              name="moveOutDate"
+              type="date"
+              required
+              value={moveOutDate}
+              min={startDate ? dhakaISO(startDate) : undefined}
+              max={today}
+              onChange={(event) => setMoveOutDate(event.target.value)}
+            />
+          </FormField>
+          {isISODate(moveOutDate) ? (
+            <p className="-mt-1 text-xs text-muted-foreground">
+              {t("moveOutLastMonth", { month: monthLabel(lastRentMonth(moveOutDate), locale) })}
+            </p>
+          ) : null}
+
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-lg border px-3 py-2 text-sm">
             <dt className="text-muted-foreground">{t("moveOutDueRent")}</dt>
             <dd className={cn("text-right font-mono font-semibold tabular-nums", dueAmount > 0 ? "text-destructive" : "text-success")}>
@@ -130,6 +158,9 @@ export function VacateTenantDialog({
             <dd className="text-right font-mono font-semibold tabular-nums">{formatTaka(currentDownpaymentBalance)}</dd>
           </dl>
 
+          {dueAmount > 0 && moveOutDate < today ? (
+            <p className="text-xs text-muted-foreground">{t("moveOutDuesAsOfToday")}</p>
+          ) : null}
           {dueAmount > 0 ? (
             <p className="rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">{t("moveOutDuesNote")}</p>
           ) : null}
@@ -172,7 +203,7 @@ export function VacateTenantDialog({
             ))}
           </ul>
 
-          {failed ? <p role="alert" className="text-sm text-destructive">{t("moveOutAlreadyDone")}</p> : null}
+          {error ? <p role="alert" className="text-sm text-destructive">{t(moveOutErrorKey(error))}</p> : null}
 
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" disabled={isPending} />}>

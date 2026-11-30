@@ -335,6 +335,7 @@ export function TenantsTable({
                             currentDownpaymentBalance={tn.currentDownpaymentBalance}
                             dueAmount={tn.overdueAmount}
                             dueMonths={tn.overdueMonths.length}
+                            startDate={tn.startDate}
                             returnTo={showPropertyColumn ? "/tenants" : undefined}
                             iconOnly
                           />

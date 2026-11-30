@@ -22,6 +22,8 @@ import { StatusPill, isRentSettled, rentPillStatus } from "@/components/properti
 import { StatTile } from "@/components/stat-tile";
 import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
 import { ReactivateLeaseButton } from "@/components/properties/reactivate-lease-button";
+import { EditMoveOutDateDialog } from "@/components/properties/edit-move-out-date-dialog";
+import { getCurrentUser } from "@/lib/auth/session";
 import { ChangeTenantRentDialog } from "@/components/properties/change-tenant-rent-dialog";
 import { EditTenantDialog } from "@/components/properties/edit-tenant-dialog";
 import { EditRentPaymentDialog } from "@/components/properties/edit-rent-payment-dialog";
@@ -47,7 +49,7 @@ export default async function TenantProfilePage({
   const t = await getTranslations("Properties");
   const history = await getTranslations("TenantHistory");
   const locale = await getLocale();
-  const tenant = await getTenantProfile(id);
+  const [tenant, currentUser] = await Promise.all([getTenantProfile(id), getCurrentUser()]);
   if (!tenant) notFound();
 
   const isFormer = tenant.leaseStatus !== "ACTIVE";
@@ -316,7 +318,16 @@ export default async function TenantProfilePage({
               </div>
             ) : null}
             {isFormer && tenant.leaseStatus === "VACATED" ? (
-              <div className="mt-3 border-t pt-3">
+              <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
+                {currentUser?.role === "ADMIN" ? (
+                  <EditMoveOutDateDialog
+                    leaseId={tenant.id}
+                    propertyId={tenant.propertyId}
+                    tenantName={tenant.tenantName}
+                    startDate={tenant.startDate}
+                    movedOutAt={tenant.movedOutAt}
+                  />
+                ) : null}
                 <ReactivateLeaseButton leaseId={tenant.id} propertyId={tenant.propertyId} tenantName={tenant.tenantName} />
               </div>
             ) : null}
@@ -330,6 +341,7 @@ export default async function TenantProfilePage({
                   currentDownpaymentBalance={tenant.currentDownpaymentBalance}
                   dueAmount={tenant.remaining}
                   dueMonths={tenant.overdueMonths.length}
+                  startDate={tenant.startDate}
                   returnTo="/tenants"
                 />
               </div>
