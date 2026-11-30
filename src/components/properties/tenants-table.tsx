@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import { Printer } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Link } from "@/i18n/navigation";
@@ -36,6 +36,7 @@ export function TenantsTable({
   showPropertyColumn?: boolean;
 }) {
   const t = useTranslations("Properties");
+  const locale = useLocale();
   const [filter, setFilter] = useState<Filter>("current");
   const [propertyFilter, setPropertyFilter] = useState(ALL_PROPERTIES);
   const [query, setQuery] = useState("");
@@ -266,7 +267,7 @@ export function TenantsTable({
                         </Badge>
                         {tn.leftOn ? (
                           <span className="text-xs text-muted-foreground">
-                            {t("vacatedOn")}: {formatDate(tn.leftOn)}
+                            {t("vacatedOn")}: {formatDate(tn.leftOn, locale)}
                           </span>
                         ) : null}
                       </div>

@@ -1,6 +1,19 @@
+// Grouped the way amounts are read in Bangladesh — lakh and crore: ৳20,51,076, not ৳2,051,076.
 export function formatTaka(amount: number | string, maximumFractionDigits = 0): string {
   const n = typeof amount === "string" ? Number(amount) : amount;
-  return "৳" + n.toLocaleString("en-US", { maximumFractionDigits });
+  return "৳" + n.toLocaleString("en-IN", { maximumFractionDigits });
+}
+
+// Short amounts for chart axes: ৳4.5 লাখ / ৳1.2 কোটি (৳4.5 lakh / ৳1.2 crore in English).
+export function formatTakaShort(amount: number, locale = "en"): string {
+  const bn = locale === "bn";
+  const sign = amount < 0 ? "-" : "";
+  const value = Math.abs(amount);
+  const short = (n: number) => String(Math.round(n * 10) / 10);
+  if (value >= 10_000_000) return `${sign}৳${short(value / 10_000_000)} ${bn ? "কোটি" : "crore"}`;
+  if (value >= 100_000) return `${sign}৳${short(value / 100_000)} ${bn ? "লাখ" : "lakh"}`;
+  if (value >= 1_000) return `${sign}৳${short(value / 1_000)} ${bn ? "হাজার" : "k"}`;
+  return `${sign}৳${Math.round(value)}`;
 }
 
 // A fixed timeZone is required here, not optional — without one,

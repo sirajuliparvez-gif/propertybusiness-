@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import { Printer } from "lucide-react";
 import {
   Table,
@@ -51,6 +51,7 @@ export function StaffTable({
   showPropertyColumn?: boolean;
 }) {
   const t = useTranslations("Properties");
+  const locale = useLocale();
   const [filter, setFilter] = useState<Filter>("all");
   const [propertyFilter, setPropertyFilter] = useState(ALL_PROPERTIES);
   const [dateFrom, setDateFrom] = useState("");
@@ -258,7 +259,7 @@ export function StaffTable({
                     {s.contactInfo ?? "—"}
                   </TableCell>
                   <TableCell className="font-mono text-muted-foreground">
-                    {formatDate(s.joinedAt)}
+                    {formatDate(s.joinedAt, locale)}
                   </TableCell>
                   <TableCell className="text-right font-mono tabular-nums">
                     {formatTaka(s.salaryAmount)}
@@ -274,7 +275,7 @@ export function StaffTable({
                         </Badge>
                         {s.terminatedAt ? (
                           <span className="text-xs text-muted-foreground">
-                            {formatDate(s.terminatedAt)}
+                            {formatDate(s.terminatedAt, locale)}
                           </span>
                         ) : null}
                       </div>

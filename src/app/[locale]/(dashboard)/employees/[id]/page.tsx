@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getTranslations, getLocale } from "next-intl/server";
 import { ArrowLeft, Phone, Building2, Wallet, CheckCircle2, Clock, Printer } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,7 @@ export default async function EmployeeProfilePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  const locale = await getLocale();
   const t = await getTranslations("Properties");
   const [employee, properties] = await Promise.all([getEmployeeProfile(id), getActiveProperties()]);
   if (!employee) notFound();
@@ -181,13 +182,13 @@ export default async function EmployeeProfilePage({
             </div>
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">{t("joined")}</span>
-              <span className="font-mono font-medium tabular-nums">{formatDate(employee.joinedAt)}</span>
+              <span className="font-mono font-medium tabular-nums">{formatDate(employee.joinedAt, locale)}</span>
             </div>
             {isTerminated && employee.terminatedAt ? (
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">{t("terminatedOn")}</span>
                 <span className="font-mono font-medium tabular-nums">
-                  {formatDate(employee.terminatedAt)}
+                  {formatDate(employee.terminatedAt, locale)}
                 </span>
               </div>
             ) : null}
@@ -264,7 +265,7 @@ export default async function EmployeeProfilePage({
                       <p className="font-mono text-sm font-medium">{p.month}</p>
                       <p className="truncate text-xs text-muted-foreground">
                         {p.isVirtual ? t("noRecordYet") : paymentMethodLabel(t, p.method)}
-                        {p.paidAt ? ` · ${formatDate(p.paidAt)}` : ""}
+                        {p.paidAt ? ` · ${formatDate(p.paidAt, locale)}` : ""}
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
@@ -299,7 +300,7 @@ export default async function EmployeeProfilePage({
                       {p.isVirtual ? <span className="text-xs italic">{t("noRecordYet")}</span> : paymentMethodLabel(t, p.method)}
                     </TableCell>
                     <TableCell className="font-mono text-muted-foreground">
-                      {p.paidAt ? formatDate(p.paidAt) : "—"}
+                      {p.paidAt ? formatDate(p.paidAt, locale) : "—"}
                     </TableCell>
                     <TableCell>
                       <StatusPill status={payrollPillStatus(p.status, p.pastDue)} labels={payrollStatusLabels} />

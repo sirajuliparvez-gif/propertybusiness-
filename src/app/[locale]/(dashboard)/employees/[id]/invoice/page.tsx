@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getTranslations, getLocale } from "next-intl/server";
 import { ArrowLeft, Building2 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ export default async function EmployeeSalarySlipPage({
 }) {
   const { id } = await params;
   const { month: requestedMonth } = await searchParams;
+  const locale = await getLocale();
   const t = await getTranslations("Properties");
   const tNav = await getTranslations("Nav");
 
@@ -102,7 +103,7 @@ export default async function EmployeeSalarySlipPage({
           </div>
           <div className="sm:text-right">
             <p className="text-xs font-semibold text-muted-foreground">{t("invoiceGeneratedOn")}</p>
-            <p className="font-mono font-medium tabular-nums">{formatDate(dhakaNow())}</p>
+            <p className="font-mono font-medium tabular-nums">{formatDate(dhakaNow(), locale)}</p>
           </div>
         </div>
 
@@ -127,7 +128,7 @@ export default async function EmployeeSalarySlipPage({
             </div>
             <div>
               <p className="text-xs text-muted-foreground">{t("invoiceDueDateLabel")}</p>
-              <p className="font-mono font-medium tabular-nums">{formatDate(salaryDeadline)}</p>
+              <p className="font-mono font-medium tabular-nums">{formatDate(salaryDeadline, locale)}</p>
             </div>
             <div>
               <p className="text-xs text-muted-foreground">{t("status")}</p>
@@ -138,7 +139,7 @@ export default async function EmployeeSalarySlipPage({
             <div>
               <p className="text-xs text-muted-foreground">{t("paidDate")}</p>
               <p className="font-mono font-medium tabular-nums">
-                {payment?.paidAt ? formatDate(payment.paidAt) : t("notYetPaid")}
+                {payment?.paidAt ? formatDate(payment.paidAt, locale) : t("notYetPaid")}
               </p>
             </div>
           </div>

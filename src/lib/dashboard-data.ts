@@ -1,4 +1,5 @@
 import { resolveListMonth } from "@/lib/list-month";
+import { dashboardRentDueRows } from "@/lib/dashboard-ledger";
 import { toLatinDigits } from "@/lib/latin-digits";
 import { dashboardMonthKeys, dashboardFinancialBuckets, dashboardYearlyBuckets } from "@/lib/dashboard-period";
 import { dhakaNow } from "@/lib/dhaka-time";
@@ -7,13 +8,8 @@ import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { isIncomeType, isExpenseType } from "@/lib/finance-types";
 import { getDashboardLedgerData } from "@/lib/dashboard-ledger-data";
-import { isMonthPastDue, RENT_DUE_DAY, SALARY_DUE_DAY } from "@/lib/rent-ledger";
+import { isMonthPastDue, SALARY_DUE_DAY } from "@/lib/rent-ledger";
 import { reportingMonthKey } from "@/lib/reporting-period";
-import {
-  numericRentRates,
-  rentTermsDueAmount,
-  resolveRentTermsForMonth,
-} from "@/lib/rent-terms";
 
 const DAYS_AHEAD = 7; // "expiring/due soon" window
 
@@ -42,32 +38,12 @@ export const getActionRequiredData = cache(async function getActionRequiredData(
   const now = dhakaNow();
   const today = dhakaNow();
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  const rentPastDueNow = isMonthPastDue(currentMonth, RENT_DUE_DAY, now);
   const salaryPastDueNow = isMonthPastDue(currentMonth, SALARY_DUE_DAY, now);
   const todayStart = startOfDay(now);
 
   const lists = Promise.all([
-    // Recorded rent months still owing something and already past the 10th
-    // (months nobody recorded at all come from the lease-based query below).
-    prisma.rentPayment.findMany({
-      where: {
-        status: { in: ["UNPAID", "PARTIAL"] },
-        month: rentPastDueNow ? { lte: currentMonth } : { lt: currentMonth },
-        tenantLease: { unit: { unitType: { property: { deletedAt: null } } } },
-      },
-      orderBy: { dueDate: "asc" },
-      take: 20,
-      include: {
-        tenantLease: {
-          include: {
-            tenant: { select: { name: true } },
-            unit: {
-              include: { unitType: { include: { property: { select: { name: true } } } } },
-            },
-          },
-        },
-      },
-    }),
+    // Rent months past their deadline come from the same ledger as the arrears report.
+    getDashboardLedgerData(),
     // Utility bills due soon or overdue (partly paid ones still owe the rest)
     prisma.utilityBill.findMany({
       where: {
@@ -182,39 +158,11 @@ export const getActionRequiredData = cache(async function getActionRequiredData(
   // Second batch: what the first queries cannot see (rent months with no row at
   // all, staff nobody has paid yet) plus true totals, because each list above is
   // capped at 20 rows and the tab badges must show the real number.
-  // A lease that starts next month, or sits in a deleted property, owes nothing this month.
-  const nextMonthStart = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-  const unrecordedRentWhere = {
-    status: "ACTIVE" as const,
-    monthlyRentAmount: { gt: 0 },
-    startDate: { lt: nextMonthStart },
-    unit: { unitType: { property: { deletedAt: null } } },
-    rentPayments: { none: { month: currentMonth } },
-  };
   const utilityWhere = {
     status: { in: ["UNPAID" as const, "PARTIAL" as const] },
     dueDate: { lte: daysFromNow(DAYS_AHEAD) },
   };
   const totals = Promise.all([
-    rentPastDueNow
-      ? prisma.tenantLease.findMany({
-          where: unrecordedRentWhere,
-          take: 20,
-          include: {
-            tenant: { select: { name: true } },
-            unit: { include: { unitType: { include: { property: { select: { name: true } } } } } },
-            rentRates: { orderBy: { effectiveMonth: "asc" } },
-          },
-        })
-      : Promise.resolve([]),
-    rentPastDueNow ? prisma.tenantLease.count({ where: unrecordedRentWhere }) : Promise.resolve(0),
-    prisma.rentPayment.count({
-      where: {
-        status: { in: ["UNPAID", "PARTIAL"] },
-        month: rentPastDueNow ? { lte: currentMonth } : { lt: currentMonth },
-        tenantLease: { unit: { unitType: { property: { deletedAt: null } } } },
-      },
-    }),
     salaryPastDueNow
       ? prisma.employee.findMany({
           where: { status: "ACTIVE", payrollRecords: { none: { month: currentMonth } } },
@@ -235,9 +183,6 @@ export const getActionRequiredData = cache(async function getActionRequiredData(
 
   const [listResults, totalResults] = await Promise.all([lists, totals]);
   const [
-    unrecordedRent,
-    unrecordedRentCount,
-    rowRentCount,
     unpaidEmployees,
     utilityCount,
     vacantCount,
@@ -249,7 +194,7 @@ export const getActionRequiredData = cache(async function getActionRequiredData(
   ] = totalResults;
 
   const [
-    rentDue,
+    ledgerData,
     utilityDue,
     downpaymentExhausted,
     payrollDue,
@@ -263,9 +208,10 @@ export const getActionRequiredData = cache(async function getActionRequiredData(
     guestCheckOuts,
   ] = listResults;
 
+  const rentDueRows = dashboardRentDueRows(ledgerData.leases, now);
   return {
     counts: {
-      rentDue: rowRentCount + unrecordedRentCount,
+      rentDue: rentDueRows.tenantCount,
       utilityDue: utilityCount,
       payrollDue: payrollDue.filter((p) => Number(p.dueAmount ?? p.amountPaid) > Number(p.amountPaid)).length + unpaidEmployees.length,
       vacantUnits: vacantCount,
@@ -273,49 +219,8 @@ export const getActionRequiredData = cache(async function getActionRequiredData(
       tenantLeaseExpiring: tenantExpiringCount,
       missingDocuments: nidCount + tenantDocCount + ownerDocCount,
     },
-    rentDue: [
-      ...rentDue.map((r) => ({
-      id: r.id,
-      tenantLeaseId: r.tenantLeaseId,
-      propertyId: r.tenantLease.unit.unitType.propertyId,
-      month: r.month,
-      dueAmount: Number(r.dueAmount),
-      paidAmount: Number(r.paidAmount),
-      tenantName: r.tenantLease.tenant.name,
-      propertyName: r.tenantLease.unit.unitType.property.name,
-      unitLabel: r.tenantLease.unit.label,
-      amount: Number(r.dueAmount) - Number(r.paidAmount),
-      dueDate: r.dueDate,
-      overdue: isMonthPastDue(r.month, RENT_DUE_DAY, now),
-    })),
-      ...unrecordedRent.map((l) => {
-        const terms = resolveRentTermsForMonth(
-          {
-            monthlyRentAmount: Number(l.monthlyRentAmount),
-            serviceChargeType: l.serviceChargeType,
-            serviceChargeValue:
-              l.serviceChargeValue != null ? Number(l.serviceChargeValue) : null,
-          },
-          numericRentRates(l.rentRates),
-          currentMonth
-        );
-        const dueAmount = rentTermsDueAmount(terms);
-        return {
-          id: `lease-${l.id}`,
-          tenantLeaseId: l.id,
-          propertyId: l.unit.unitType.propertyId,
-          month: currentMonth,
-          dueAmount,
-          paidAmount: 0,
-          tenantName: l.tenant.name,
-          propertyName: l.unit.unitType.property.name,
-          unitLabel: l.unit.label,
-          amount: dueAmount,
-          dueDate: new Date(now.getFullYear(), now.getMonth(), RENT_DUE_DAY),
-          overdue: true,
-        };
-      }),
-    ],
+    // Oldest first, capped so the dashboard stays quick; the badge counts every tenant who owes.
+    rentDue: rentDueRows.rows.slice(0, 30),
     utilityDue: utilityDue.map((u) => ({
       id: u.id,
       propertyId: u.propertyId,
@@ -689,6 +594,7 @@ export async function searchEverything(query: string) {
 export type NotificationItem = {
   id: string;
   title: string;
+  // A key in the Dashboard messages; the bell translates it.
   subtitle: string;
   tone: "destructive" | "warning";
   href: string;
@@ -701,7 +607,7 @@ export function toNotificationList(data: ActionRequiredData): NotificationItem[]
     items.push({
       id: `rent-${r.id}`,
       title: `${r.tenantName} · ${r.propertyName}`,
-      subtitle: r.overdue ? "Rent overdue" : "Rent due soon",
+      subtitle: r.overdue ? "bellRentOverdue" : "bellRentDueSoon",
       tone: r.overdue ? "destructive" : "warning",
       href: "/rent",
     });
@@ -710,7 +616,7 @@ export function toNotificationList(data: ActionRequiredData): NotificationItem[]
     items.push({
       id: `utility-${u.id}`,
       title: u.propertyName,
-      subtitle: u.overdue ? "Utility bill overdue" : "Utility bill due soon",
+      subtitle: u.overdue ? "bellUtilityOverdue" : "bellUtilityDueSoon",
       tone: u.overdue ? "destructive" : "warning",
       href: "/utility-bills",
     });
@@ -719,7 +625,7 @@ export function toNotificationList(data: ActionRequiredData): NotificationItem[]
     items.push({
       id: `dp-${d.id}`,
       title: `${d.tenantName} · ${d.propertyName}`,
-      subtitle: "Advance balance exhausted",
+      subtitle: "bellAdvanceExhausted",
       tone: "destructive",
       href: "/tenants",
     });
@@ -728,7 +634,7 @@ export function toNotificationList(data: ActionRequiredData): NotificationItem[]
     items.push({
       id: `payroll-${p.id}`,
       title: `${p.employeeName} · ${p.propertyName}`,
-      subtitle: p.overdue ? "Payroll overdue" : "Payroll due soon",
+      subtitle: p.overdue ? "bellPayrollOverdue" : "bellPayrollDueSoon",
       tone: p.overdue ? "destructive" : "warning",
       href: "/employees",
     });
@@ -737,7 +643,7 @@ export function toNotificationList(data: ActionRequiredData): NotificationItem[]
     items.push({
       id: `oa-${a.id}`,
       title: a.propertyName,
-      subtitle: "Owner agreement expiring",
+      subtitle: "bellOwnerAgreementExpiring",
       tone: "warning",
       href: "/properties",
     });
@@ -746,7 +652,7 @@ export function toNotificationList(data: ActionRequiredData): NotificationItem[]
     items.push({
       id: `tl-${l.id}`,
       title: `${l.tenantName} · ${l.propertyName}`,
-      subtitle: "Tenant lease ending",
+      subtitle: "bellTenantLeaseEnding",
       tone: "warning",
       href: "/tenants",
     });
@@ -755,7 +661,7 @@ export function toNotificationList(data: ActionRequiredData): NotificationItem[]
     items.push({
       id: m.id,
       title: m.label,
-      subtitle: "Missing document",
+      subtitle: "bellMissingDocument",
       tone: "destructive",
       href: "/tenants",
     });
@@ -764,7 +670,7 @@ export function toNotificationList(data: ActionRequiredData): NotificationItem[]
     items.push({
       id: `in-${g.id}`,
       title: `${g.guestName} · ${g.propertyName}`,
-      subtitle: "Checking in today",
+      subtitle: "bellCheckingIn",
       tone: "warning",
       href: "/guest-stays",
     });
@@ -773,7 +679,7 @@ export function toNotificationList(data: ActionRequiredData): NotificationItem[]
     items.push({
       id: `out-${g.id}`,
       title: `${g.guestName} · ${g.propertyName}`,
-      subtitle: "Checking out today",
+      subtitle: "bellCheckingOut",
       tone: "warning",
       href: "/guest-stays",
     });

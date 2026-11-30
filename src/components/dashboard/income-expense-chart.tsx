@@ -15,7 +15,7 @@ import {
 import { BarChart3 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatTaka, shortMonthLabel } from "@/lib/format";
+import { formatTaka, formatTakaShort, shortMonthLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Point = { month?: string; year?: string; income: number; expense: number; net: number };
@@ -134,7 +134,7 @@ export function IncomeExpenseChart({
                 axisLine={false}
                 fontSize={11}
                 stroke="var(--muted-foreground)"
-                tickFormatter={(v) => `৳${Math.round(v / 1000)}k`}
+                tickFormatter={(v) => formatTakaShort(Number(v), locale)}
                 width={48}
               />
               <Tooltip

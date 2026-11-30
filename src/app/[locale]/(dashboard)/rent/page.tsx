@@ -7,6 +7,7 @@ import { RentCollectionTable } from "@/components/properties/rent-collection-tab
 import { MobileRentList } from "@/components/mobile/mobile-rent-list";
 import { StatTile } from "@/components/stat-tile";
 import { formatTaka } from "@/lib/format";
+import { isMonthPastDue, RENT_DUE_DAY } from "@/lib/rent-ledger";
 import { prisma } from "@/lib/prisma";
 import { requireCurrentUser } from "@/lib/auth/session";
 import { findRentBill } from "@/lib/rent-bill-search";
@@ -43,6 +44,8 @@ export default async function RentCollectionPage({
     }),
   ]);
   const { payments, totalDue, totalCollected, totalRemaining, collectionRate } = rentCollection;
+  // This month's rent isn't late until the 10th, so it shows amber until then.
+  const pendingPastDue = isMonthPastDue(rentCollection.selectedMonth, RENT_DUE_DAY);
 
   return (
     <>
@@ -91,7 +94,8 @@ export default async function RentCollectionPage({
           label={t("collectionPendingAmount")}
           value={formatTaka(totalRemaining)}
           icon={AlertTriangle}
-          tone={totalRemaining > 0 ? "destructive" : "default"}
+          tone={totalRemaining <= 0 ? "default" : pendingPastDue ? "destructive" : "warning"}
+          hint={totalRemaining > 0 && !pendingPastDue ? t("collectionDueBy", { day: RENT_DUE_DAY }) : undefined}
         />
         <StatTile
           label={t("collectionRate")}
