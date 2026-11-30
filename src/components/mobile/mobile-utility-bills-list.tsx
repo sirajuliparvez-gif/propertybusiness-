@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import { Printer, Search, Zap } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
@@ -33,6 +33,7 @@ export function MobileUtilityBillsList({
   returnTo?: string;
 }) {
   const t = useTranslations("Properties");
+  const locale = useLocale();
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
 
@@ -105,10 +106,10 @@ export function MobileUtilityBillsList({
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
                       {b.unitLabel ?? "—"}
-                      {b.tenantName ? ` · ${b.tenantName}` : ""} · {formatDate(b.dueDate)}
+                      {b.tenantName ? ` · ${b.tenantName}` : ""} · {formatDate(b.dueDate, locale)}
                       {b.status === "PAID" ? ` · ${paymentMethodLabel(t, b.paymentMethod)}` : ""}
-                      {b.printedAt ? ` · ${t("utilityPrintedOn")} ${formatDate(b.printedAt)}` : ""}
-                      {b.receivedAt ? ` · ${t("utilityReceivedOn")} ${formatDate(b.receivedAt)}` : ""}
+                      {b.printedAt ? ` · ${t("utilityPrintedOn")} ${formatDate(b.printedAt, locale)}` : ""}
+                      {b.receivedAt ? ` · ${t("utilityReceivedOn")} ${formatDate(b.receivedAt, locale)}` : ""}
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
