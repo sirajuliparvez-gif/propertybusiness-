@@ -162,6 +162,7 @@ export function VacateTenantDialog({
           <input type="hidden" name="propertyId" value={propertyId} />
           <input type="hidden" name="refundMethod" value={method} />
           <input type="hidden" name="settleMode" value={plan.total > 0 ? settleMode : "leave"} />
+          <input type="hidden" name="expectedDues" value={plan.total} />
 
           <FormField label={t("moveOutDate")} htmlFor={`vacateDate-${leaseId}`} required>
             <Input

@@ -55,7 +55,7 @@ export async function updateUnitStatus(formData: FormData) {
 // decrements the balance by exactly what was refunded — a partial refund
 // (e.g. after deducting damages) is legitimate, so the amount is editable in
 // the UI rather than always assumed to be the full balance.
-export type VacateLeaseErrorCode = "alreadyDone" | "invalidPaymentDate" | MoveOutDateError;
+export type VacateLeaseErrorCode = "alreadyDone" | "invalidPaymentDate" | "duesChanged" | MoveOutDateError;
 // nextStart: first day of the month after the move-out, for seating the same tenant elsewhere.
 export type VacateLeaseResult = { ok: true; tenantId: string; nextStart: string } | { ok: false; error: VacateLeaseErrorCode };
 
@@ -94,6 +94,8 @@ type MoveOutInput = {
   method: ReturnType<typeof paymentMethodOf>;
   // Refund asked for; capped at what the deposit still holds after any dues were taken from it.
   refundRequested: number;
+  // The dues total the form showed; settling is refused if the books changed since.
+  expectedDues: number | null;
 };
 
 type MoveOutDone = {
@@ -120,6 +122,7 @@ function readMoveOutInput(formData: FormData, leaseId: string, propertyId: strin
     settleMode: isMoveOutSettleMode(settleRaw) ? settleRaw : "leave",
     method: paymentMethodOf(formData.get("refundMethod")),
     refundRequested: refundRaw ? Math.max(0, Number(refundRaw) || 0) : 0,
+    expectedDues: str(formData, "expectedDues") == null ? null : Number(str(formData, "expectedDues")),
   };
 }
 
@@ -185,6 +188,10 @@ async function moveOutInTx(
   ));
   const depositBefore = Number(lease.currentDownpaymentBalance ?? 0);
   const plan = planMoveOutSettlement({ dues, deposit: depositBefore, mode: settleMode });
+  // Like the arrears form, money is only applied to the dues the person actually saw.
+  if (settleMode !== "leave" && (input.expectedDues == null || Math.round(input.expectedDues * 100) !== Math.round(plan.total * 100))) {
+    return { ok: false, error: "duesChanged" };
+  }
   const paidDate = new Date(paymentISO);
   const duesByMonth = new Map(dues.map((due) => [due.month, due]));
   for (const allocation of plan.allocations) {
@@ -578,8 +585,10 @@ export async function addTenantToUnit(formData: FormData): Promise<AddTenantWarn
   const warning = await prisma.$transaction(async (tx): Promise<AddTenantWarning | null> => {
     // The unit must belong to the property in the form, and must not already have an active tenant —
     // a double click or a stale page would otherwise create a second lease and a second deposit entry.
-    const unit = await tx.unit.findFirst({ where: { id: unitId, unitType: { propertyId } }, select: { id: true } });
+    const unit = await tx.unit.findFirst({ where: { id: unitId, unitType: { propertyId } }, select: { id: true, status: true } });
     if (!unit) throw new Error("Unit not found in this property");
+    // A unit taken out of service or split into new units is not let.
+    if (unit.status !== "ACTIVE") throw new Error("This unit is switched off");
     const occupied = await tx.tenantLease.findFirst({ where: { unitId, status: "ACTIVE" }, select: { id: true } });
     if (occupied) throw new Error("This unit already has an active tenant");
 

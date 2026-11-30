@@ -270,7 +270,8 @@ export function UnitDetailDialog({
             </div>
           )}
 
-          {!unit.occupied ? (
+          {/* A switched-off unit (out of service or split) is switched on before it is let again. */}
+          {!unit.occupied && unit.status === "ACTIVE" ? (
             <>
               {!showAddTenant ? (
                 <Button

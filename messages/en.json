@@ -457,6 +457,7 @@
     "moveOutDone": "{name} is now in the Moved out list. Unit {unit} is vacant.",
     "moveOutAddTenant": "Add a tenant",
     "moveOutAlreadyDone": "This tenant was already marked as moved out.",
+    "moveOutErrorDuesChanged": "The rent owed changed since this form was opened. Close it and open it again.",
     "reactivateLeaseErrInactive": "This unit is switched off (inactive or split). Switch it on first, then bring the tenant back.",
     "splitUnit": "Split",
     "splitUnitTitle": "Split unit {label}",

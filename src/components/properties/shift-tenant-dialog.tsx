@@ -174,6 +174,7 @@ export function ShiftTenantDialog({
           <input type="hidden" name="newUnitId" value={unitId} />
           <input type="hidden" name="refundMethod" value={method} />
           <input type="hidden" name="settleMode" value={plan.total > 0 ? settleMode : "leave"} />
+          <input type="hidden" name="expectedDues" value={plan.total} />
           <input type="hidden" name="depositChoice" value={depositChoice} />
           {movesMoney ? null : <input type="hidden" name="paymentDate" value={today} />}
 
