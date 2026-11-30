@@ -102,7 +102,7 @@ export function MobileRentList({
               <p className="text-[10px] leading-tight text-muted-foreground">{t("collectedForMonth")}</p>
             </div>
             <div>
-              <p className={cn("font-mono text-sm font-bold tabular-nums", isMonthPastDue(selectedMonth, RENT_DUE_DAY) ? "text-destructive" : "text-warning")}>
+              <p className={cn("font-mono text-sm font-bold tabular-nums", totalRemaining <= 0 ? "text-muted-foreground" : isMonthPastDue(selectedMonth, RENT_DUE_DAY) ? "text-destructive" : "text-warning")}>
                 {formatTaka(totalRemaining)}
               </p>
               <p className="text-[10px] leading-tight text-muted-foreground">{t("collectionPendingAmount")}</p>
@@ -152,8 +152,11 @@ export function MobileRentList({
                 <div className="flex min-w-0 items-center gap-3">
                   <InitialAvatar name={p.tenantName} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{p.tenantName}</p>
-                    <p className="truncate text-xs text-muted-foreground">{p.propertyName} · {p.unitLabel}</p>
+                    <p className="line-clamp-2 text-sm font-medium">{p.tenantName}</p>
+                    {/* Shop number first: a long market name used to cut off "-৩" and the shop. */}
+                    <p className="line-clamp-2 text-xs text-muted-foreground">
+                      <span className="font-medium text-foreground">{t("rentCardShop", { unit: p.unitLabel })}</span> · {p.propertyName}
+                    </p>
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="font-mono text-sm font-semibold tabular-nums">
@@ -164,7 +167,9 @@ export function MobileRentList({
                     <StatusPill status={rentPillStatus(p.rentStatus, p.rentPastDue)} labels={rentStatusLabels} />
                   </div>
                 </div>
-                <RentBillDates lastPrintedAt={p.lastPrintedAt} lastReceivedAt={p.lastReceivedAt} />
+                {p.lastPrintedAt || p.lastReceivedAt ? (
+                  <RentBillDates lastPrintedAt={p.lastPrintedAt} lastReceivedAt={p.lastReceivedAt} />
+                ) : null}
                 <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} scoped={!!tenantLeaseId} />
               </li>
             ))}

@@ -69,7 +69,7 @@ export async function MobileDashboard({ data }: { data: DashboardData }) {
               <p className="text-[11px] text-muted-foreground">{tp("collectedForMonth")}</p>
             </div>
             <div>
-              <p className={cn("font-mono text-base font-bold tabular-nums", pendingPastDue ? "text-destructive" : "text-warning")}>
+              <p className={cn("font-mono text-base font-bold tabular-nums", data.rentCollection.totalRemaining <= 0 ? "text-muted-foreground" : pendingPastDue ? "text-destructive" : "text-warning")}>
                 {formatTaka(data.rentCollection.totalRemaining)}
               </p>
               <p className="text-[11px] text-muted-foreground">{tp("collectionPendingAmount")}</p>
