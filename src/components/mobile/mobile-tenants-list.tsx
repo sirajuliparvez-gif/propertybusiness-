@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import { Printer, Search } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { Card } from "@/components/ui/card";
@@ -17,6 +17,7 @@ type Filter = "current" | "paid" | "overdue" | "former";
 
 export function MobileTenantsList({ tenants, directory = false }: { tenants: PropertyDetail["tenants"]; directory?: boolean }) {
   const t = useTranslations("Properties");
+  const locale = useLocale();
   const [filter, setFilter] = useState<Filter>("current");
   const [query, setQuery] = useState("");
 
@@ -107,7 +108,7 @@ export function MobileTenantsList({ tenants, directory = false }: { tenants: Pro
                       <p className="truncate text-sm font-medium">{tn.tenantName}</p>
                       <p className="truncate text-xs text-muted-foreground">
                         {tn.propertyName} · {tn.unitLabel}
-                        {isFormer && tn.leftOn ? ` · ${t("vacatedOn")}: ${formatDate(tn.leftOn)}` : ""}
+                        {isFormer && tn.leftOn ? ` · ${t("vacatedOn")}: ${formatDate(tn.leftOn, locale)}` : ""}
                       </p>
                     </div>
                     <div className="shrink-0 text-right">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
@@ -38,6 +38,7 @@ const STATUS_STYLES: Record<string, string> = {
 
 export function MobileGuestStaysList({ bookings }: { bookings: GuestStayRow[] }) {
   const t = useTranslations("Properties");
+  const locale = useLocale();
   const [filter, setFilter] = useState<Filter>("ALL");
 
   const statusLabels: Record<string, string> = {
@@ -108,7 +109,7 @@ export function MobileGuestStaysList({ bookings }: { bookings: GuestStayRow[] })
                 </div>
                 <div className="flex items-center justify-between gap-2 border-t px-4 py-2.5 text-xs">
                   <span className="font-mono text-muted-foreground">
-                    {formatDate(b.checkInDate)} – {b.checkOutDate ? formatDate(b.checkOutDate) : "…"}
+                    {formatDate(b.checkInDate, locale)} – {b.checkOutDate ? formatDate(b.checkOutDate, locale) : "…"}
                   </span>
                   <div className="text-right">
                     <span className="font-mono font-semibold tabular-nums">{formatTaka(b.totalAmount)}</span>
