@@ -13,7 +13,7 @@ import { RecordPayrollPaymentDialog } from "@/components/properties/record-payro
 import { EmployeeActions } from "@/components/properties/employee-actions";
 import { EditEmployeeDialog } from "@/components/properties/edit-employee-dialog";
 import { getEmployeeProfile, getActiveProperties } from "@/lib/employees-data";
-import { formatTaka, formatDate } from "@/lib/format";
+import { formatTaka, formatDate, monthLabel } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payment-method";
 
 export default async function EmployeeProfilePage({
@@ -262,7 +262,7 @@ export default async function EmployeeProfilePage({
                     className={`flex items-center gap-3 px-4 py-3 ${p.pastDue ? "bg-destructive/5" : ""}`}
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="font-mono text-sm font-medium">{p.month}</p>
+                      <p className="text-sm font-medium">{monthLabel(p.month, locale)}</p>
                       <p className="truncate text-xs text-muted-foreground">
                         {p.isVirtual ? t("noRecordYet") : paymentMethodLabel(t, p.method)}
                         {p.paidAt ? ` · ${formatDate(p.paidAt, locale)}` : ""}
@@ -292,7 +292,7 @@ export default async function EmployeeProfilePage({
               <TableBody>
                 {employee.payments.map((p) => (
                   <TableRow key={p.id} className={p.pastDue ? "bg-destructive/5" : undefined}>
-                    <TableCell className="font-mono">{p.month}</TableCell>
+                    <TableCell>{monthLabel(p.month, locale)}</TableCell>
                     <TableCell className="text-right font-mono tabular-nums">
                       {formatTaka(p.amountPaid)}
                     </TableCell>
