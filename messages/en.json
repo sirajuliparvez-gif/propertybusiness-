@@ -111,6 +111,10 @@
     "back": "Back"
   },
   "Dashboard": {
+    "searchFormerTenant": "left",
+    "searchUnit": "Shop {unit}",
+    "properties": "Properties",
+    "tenants": "Tenants",
     "monthSummary": "Monthly summary",
     "selectedFinancialPeriod": "Financial period: {month}",
     "dashboardMonthLabel": "Dashboard month",

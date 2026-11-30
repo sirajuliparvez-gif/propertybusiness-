@@ -1,4 +1,5 @@
 import { resolveListMonth } from "@/lib/list-month";
+import { toLatinDigits } from "@/lib/latin-digits";
 import { dashboardMonthKeys, dashboardFinancialBuckets, dashboardYearlyBuckets } from "@/lib/dashboard-period";
 import { dhakaNow } from "@/lib/dhaka-time";
 import { lettableUnitWhere, occupiedUnitWhere, vacantUnitWhere } from "@/lib/unit-scope";
@@ -645,15 +646,39 @@ export async function searchEverything(query: string) {
       where: {
         OR: [
           { name: { contains: q, mode: "insensitive" } },
-          { contactInfo: { contains: q, mode: "insensitive" } },
+          // Phone numbers are stored with English digits; ০১৭… should find them too.
+          { contactInfo: { contains: toLatinDigits(q), mode: "insensitive" } },
         ],
       },
       take: 8,
-      select: { id: true, name: true, contactInfo: true },
+      select: {
+        id: true, name: true, contactInfo: true,
+        // The shop they are in now (or were in last), so a result can open it.
+        leases: {
+          orderBy: [{ startDate: "desc" }],
+          take: 3,
+          select: {
+            id: true, status: true,
+            unit: { select: { label: true, unitType: { select: { property: { select: { name: true } } } } } },
+          },
+        },
+      },
     }),
   ]);
 
-  return { properties, tenants };
+  return {
+    properties,
+    tenants: tenants.map(({ leases, ...tenant }) => {
+      const lease = leases.find((row) => row.status === "ACTIVE") ?? leases[0] ?? null;
+      return {
+        ...tenant,
+        leaseId: lease?.id ?? null,
+        active: lease?.status === "ACTIVE",
+        unitLabel: lease?.unit.label ?? null,
+        propertyName: lease?.unit.unitType.property.name ?? null,
+      };
+    }),
+  };
 }
 
 // ---- Notification bell (topbar) ----
