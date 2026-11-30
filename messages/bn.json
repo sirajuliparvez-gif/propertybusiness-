@@ -1342,7 +1342,7 @@
     "rentMonthFilter": "কোন মাসের ভাড়া",
     "collectedForMonth": "টাকা নেওয়া হয়েছে",
     "collectionPendingAmount": "এই মাসে এখনো আসেনি",
-    "collectionDueBy": "{day} তারিখ পর্যন্ত সময় আছে",
+    "collectionDueBy": "{day, number} তারিখ পর্যন্ত সময় আছে",
     "filterCollectionPending": "আদায় বাকি",
     "filterPastDue": "সময় পেরিয়ে বকেয়া",
     "rentSearchPlaceholder": "নাম, ফোন, প্রপার্টি বা ইউনিট দিয়ে খুঁজুন...",
