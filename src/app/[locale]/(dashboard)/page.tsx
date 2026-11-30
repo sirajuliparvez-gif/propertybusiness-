@@ -1,7 +1,7 @@
 import { resolveListMonth } from "@/lib/list-month";
 import { transactionTypeLabels } from "@/lib/transaction-type-labels";
-import { dashboardMonthKeys } from "@/lib/dashboard-period";
-import { ReportMonthSelect } from "@/components/properties/report-month-select";
+import { dashboardYears } from "@/lib/dashboard-period";
+import { DashboardMonthPicker } from "@/components/dashboard/dashboard-month-picker";
 import { getLocale, getTranslations } from "next-intl/server";
 import {
   Building2,
@@ -85,6 +85,15 @@ async function getDashboardData(requestedMonth?: string) {
     getTotalOutstanding(),
     getDashboardRentCollection(selectedMonth),
   ]);
+  // The first year with any money recorded, so the year picker offers every year there is data for.
+  const [firstTransaction, firstRentMonth] = await Promise.all([
+    prisma.transaction.aggregate({ _min: { date: true } }),
+    prisma.rentPayment.aggregate({ _min: { month: true } }),
+  ]);
+  const firstYears = [
+    firstTransaction._min.date ? firstTransaction._min.date.getFullYear() : null,
+    firstRentMonth._min.month ? Number(firstRentMonth._min.month.slice(0, 4)) : null,
+  ].filter((year): year is number => year != null && Number.isFinite(year));
 
   const { monthly: monthlyFinancials, yearly: yearlyFinancials } = financials;
   const income = monthlyFinancials[monthlyFinancials.length - 1]?.income ?? 0;
@@ -93,7 +102,8 @@ async function getDashboardData(requestedMonth?: string) {
 
   return {
     selectedMonth,
-    availableMonths: [...new Set([...dashboardMonthKeys(scope.currentMonth), selectedMonth])].sort().reverse(),
+    currentMonth: scope.currentMonth,
+    availableYears: dashboardYears(firstYears.length ? Math.min(...firstYears) : null, scope.currentMonth),
     activeProperties,
     activeTenantLeases,
     vacantUnits: occupancy.totalUnits - occupancy.occupiedUnits,
@@ -128,7 +138,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <p className="text-sm font-medium">{t("selectedFinancialPeriod", { month: monthLabel(data.selectedMonth, locale) })}</p>
         <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted-foreground">{t("monthScopeHint")}</p>
       </div>
-      <ReportMonthSelect month={data.selectedMonth} months={data.availableMonths} basePath="/" label={t("dashboardMonthLabel")} />
+      <DashboardMonthPicker month={data.selectedMonth} currentMonth={data.currentMonth} years={data.availableYears} />
     </div>
     <MobileDashboard data={data} />
     <div className="hidden min-w-0 flex-1 flex-col gap-6 md:flex">
