@@ -530,12 +530,15 @@ export default async function TenantProfilePage({
               <p className="font-semibold">{t("advancePaidTitle")} · {formatTaka(tenant.advancePaid)}</p>
               <ul className="mt-1.5 grid gap-1">
                 {tenant.advanceMonths.map((row) => (
-                  <li key={row.month} className="flex flex-wrap justify-between gap-x-3">
+                  <li key={row.month} className="flex flex-wrap items-center justify-between gap-x-3">
                     <span>{monthLabel(row.month, locale)}</span>
-                    <span className="tabular-nums">
+                    <span className="flex items-center gap-1 tabular-nums">
                       {row.paidAmount >= row.dueAmount
                         ? t("advancePaidFull", { amount: formatTaka(row.paidAmount) })
                         : t("advancePaidPart", { amount: formatTaka(row.paidAmount), left: formatTaka(row.dueAmount - row.paidAmount) })}
+                      {row.editable ? (
+                        <DeleteRentPaymentButton paymentId={row.id} month={row.month} tenantLeaseId={tenant.id} returnTo={`/tenants/${tenant.id}`} />
+                      ) : null}
                     </span>
                   </li>
                 ))}
