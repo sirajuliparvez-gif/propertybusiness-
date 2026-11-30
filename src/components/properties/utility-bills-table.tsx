@@ -485,11 +485,11 @@ export function UtilityBillsTable({
               <TableHead>{t("date")}</TableHead>
               <TableHead>{t("utilityType")}</TableHead>
               <TableHead>{t("unit")}</TableHead>
-              <TableHead>{t("paymentMethod")}</TableHead>
+              <TableHead className="hidden xl:table-cell">{t("paymentMethod")}</TableHead>
               <TableHead className="text-right">{t(unpaidOnly ? "remaining" : "amount")}</TableHead>
               <TableHead>{t("status")}</TableHead>
-              <TableHead>{t("utilityPrintedOn")}</TableHead>
-              <TableHead>{t("utilityReceivedOn")}</TableHead>
+              <TableHead className="hidden xl:table-cell">{t("utilityPrintedOn")}</TableHead>
+              <TableHead className="hidden xl:table-cell">{t("utilityReceivedOn")}</TableHead>
               <TableHead className="text-right">{t("actions")}</TableHead>
             </TableRow>
           </TableHeader>
@@ -500,7 +500,7 @@ export function UtilityBillsTable({
               return (
               <TableRow key={b.id}>
                 {showPropertyColumn ? (
-                  <TableCell className="font-medium">{b.propertyName ?? "—"}</TableCell>
+                  <TableCell className="max-w-44 whitespace-normal font-medium">{b.propertyName ?? "—"}</TableCell>
                 ) : null}
                 <TableCell className="font-mono text-muted-foreground">{formatDate(b.dueDate, locale)}</TableCell>
                 <TableCell>
@@ -523,7 +523,7 @@ export function UtilityBillsTable({
                   {b.unitLabel ?? "—"}
                   {b.tenantName ? <p className="font-sans text-xs">{b.tenantName}</p> : null}
                 </TableCell>
-                <TableCell className="text-muted-foreground">
+                <TableCell className="hidden text-muted-foreground xl:table-cell">
                   {paymentMethodLabel(t, b.paymentMethod)}
                 </TableCell>
                 <TableCell className="text-right font-mono tabular-nums">
@@ -558,8 +558,8 @@ export function UtilityBillsTable({
                     {b.status === "PAID" ? t("paid") : b.status === "PARTIAL" ? t("pending") : t("billStatusUnpaid")}
                   </Badge>
                 </TableCell>
-                <TableCell className="font-mono text-muted-foreground">{b.printedAt ? formatDate(b.printedAt, locale) : "—"}</TableCell>
-                <TableCell className="font-mono text-muted-foreground">{b.receivedAt ? formatDate(b.receivedAt, locale) : "—"}</TableCell>
+                <TableCell className="hidden font-mono text-muted-foreground xl:table-cell">{b.printedAt ? formatDate(b.printedAt, locale) : "—"}</TableCell>
+                <TableCell className="hidden font-mono text-muted-foreground xl:table-cell">{b.receivedAt ? formatDate(b.receivedAt, locale) : "—"}</TableCell>
                 <TableCell className="text-right">
                   <div className="flex items-center justify-end gap-1.5">
                     <Button

@@ -16,7 +16,6 @@ import {
   BarChart3,
   Settings,
   FileSpreadsheet,
-  FileText,
   HandCoins,
   Receipt,
   type LucideIcon,
@@ -57,8 +56,6 @@ export function AppSidebar() {
         { href: "/utility-bills", label: t("utilityBills"), icon: Zap },
         { href: "/transactions", label: t("transactions"), icon: ArrowLeftRight },
         { href: "/transactions?add=expense", label: t("quickExpense"), icon: Receipt, prefetch: false },
-        { href: "/rent/report", label: t("quickRentReport"), icon: FileText, prefetch: false },
-        { href: "/reports/market", label: t("allMarketReport"), icon: Building2, prefetch: false },
       ],
     },
     {

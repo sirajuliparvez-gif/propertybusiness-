@@ -1,5 +1,6 @@
 "use client";
 
+import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
 import { useTranslations, useFormatter, useLocale } from "next-intl";
 import {
@@ -80,6 +81,9 @@ function Row({
     </li>
   );
 }
+
+// Only tabs about money owed get a red count; reminders (documents, agreements) stay grey.
+const MONEY_TABS = new Set(["rentDue", "utilityDue", "payrollDue", "downpaymentExhausted"]);
 
 type PaymentTab = "rentDue" | "utilityDue" | "payrollDue";
 
@@ -352,6 +356,8 @@ export function ActionRequired({ data, month, initialTab }: {
     },
   ];
 
+  // Money first; paperwork (missing documents) last so it doesn't crowd out what's owed.
+  tabs.sort((a, b) => Number(a.key === "missingDocuments") - Number(b.key === "missingDocuments"));
   const selectedTab = tabs.find((tab) => tab.key === initialTab)?.key ?? "rentDue";
 
   return (
@@ -377,7 +383,10 @@ export function ActionRequired({ data, month, initialTab }: {
                   <tab.icon className="size-3.5" />
                   {tab.label}
                   {tab.count > 0 ? (
-                    <Badge className="ml-0.5 h-4 min-w-4 justify-center rounded-full px-1 text-[10px] bg-destructive/15 text-destructive border-transparent">
+                    <Badge className={cn(
+                      "ml-0.5 h-4 min-w-4 justify-center rounded-full px-1 text-[10px] border-transparent",
+                      MONEY_TABS.has(tab.key) ? "bg-destructive/15 text-destructive" : "bg-muted text-muted-foreground",
+                    )}>
                       {tab.count}
                     </Badge>
                   ) : null}
