@@ -27,6 +27,7 @@ import { tenantUtilityArrearsWhere } from "@/lib/tenant-utility-arrears";
 import { limitToPrintedBill, type RentBillPrintRow } from "@/lib/rent-bill-print";
 import { hasMonthlyTenantUtilityBillAmong, prepareTenantUtilityBillRows, validateTenantUtilityBills } from "@/lib/utility-bill-entry";
 import { numericRentRates, rentTermsDueAmount, resolveRentTermsForMonth } from "@/lib/rent-terms";
+import { spreadRentPayment } from "@/lib/rent-overpayment";
 
 function leaseFallbackTerms(lease: {
   monthlyRentAmount: unknown;
@@ -700,6 +701,9 @@ export async function recordOverdueRentPayment(formData: FormData) {
   const invoiceMonth = str(formData, "invoiceMonth");
   const invoiceChoice = str(formData, "invoiceChoice");
   const reconciliation = invoiceChoice === "reconcile";
+  // More than the bill: the person chose to keep the extra as rent for other months
+  // (older dues first, then advance). The plan they saw is checked against a fresh one.
+  const extraAdvance = invoiceMonth != null && invoiceChoice !== "rent" && str(formData, "extraAdvance") === "1";
   const printRevision = Number(str(formData, "printRevision"));
   const allocationInput = str(formData, "receiptAllocation");
   let manualAllocation: unknown;
@@ -804,6 +808,7 @@ export async function recordOverdueRentPayment(formData: FormData) {
         select: utilitySelect,
       }) : [];
       let allocations: ReturnType<typeof allocateRentPayment>;
+      let advanceRows: { month: string; amountCents: number; remainingCents: number; dueCents: number; paymentId: string | null }[] = [];
       let expectedCents = 0;
       let receiptLines: ReceiptCheckLine[] = [];
       if (invoiceMonth) {
@@ -825,9 +830,13 @@ export async function recordOverdueRentPayment(formData: FormData) {
         const eligible = invoiceChoice === "rent" ? lines.filter((line) => line.kind === "rent" && line.month === invoiceMonth) : lines;
         const limit = eligible.reduce((sum, line) => sum + line.remainingCents, 0);
         expectedCents = limit;
-        // Deposits only ever get adjusted, never topped up: a receipt can't take more than the bill.
-        if (reconciliation ? limit <= 0 || limit > 2_147_483_647 || receivedCents > limit
-          : receivedCents > limit || (invoiceChoice !== "partial" && receivedCents !== limit)) return false;
+        // Deposits only ever get adjusted, never topped up: money over the bill can only
+        // become rent for other months, and only when the person asked for that.
+        const extraCents = extraAdvance ? receivedCents - limit : 0;
+        if (extraAdvance && extraCents <= 0) return false;
+        const billCents = receivedCents - extraCents;
+        if (reconciliation ? limit <= 0 || limit > 2_147_483_647 || billCents > limit
+          : billCents > limit || (invoiceChoice !== "partial" && billCents !== limit)) return false;
         const appliedCents = Math.min(receivedCents, limit);
         const planned = reconciliation && manualAllocation !== undefined
           ? reconcileInvoiceAllocation(eligible, appliedCents, manualAllocation)
@@ -845,6 +854,19 @@ export async function recordOverdueRentPayment(formData: FormData) {
         allocations = planned.filter(({ kind }) => kind === "rent").map(({ month, remainingCents, paidCents }) => ({
           month, gap: remainingCents / 100, amount: paidCents / 100,
         }));
+        if (extraCents > 0) {
+          const paidNow = new Map(allocations.map(({ month, amount }) => [month, Math.round(amount * 100)]));
+          const balances = multiMonthBalances(lease, today.slice(0, 7)).map((balance) => ({
+            ...balance, remainingCents: balance.remainingCents - (paidNow.get(balance.month) ?? 0),
+          }));
+          const spread = spreadRentPayment(invoiceMonth, extraCents, balances);
+          if (spread.leftoverCents > 0 || str(formData, "advancePlan") !== JSON.stringify(spread.rows)) return false;
+          const byBalance = new Map(balances.map((balance) => [balance.month, balance]));
+          advanceRows = spread.rows.map(({ month, amountCents }) => {
+            const balance = byBalance.get(month)!;
+            return { month, amountCents, remainingCents: balance.remainingCents, dueCents: balance.dueCents, paymentId: balance.payment?.id ?? null };
+          });
+        }
         for (const { id, kind, paidCents } of planned) {
           if (kind === "utility") utilityPayments.set(id, paidCents / 100);
         }
@@ -886,6 +908,28 @@ export async function recordOverdueRentPayment(formData: FormData) {
           data: {
             propertyId, type: "RENT_RECEIVED_FROM_TENANT", direction: "INCOMING",
             amount: allocation.amount, method, tenantLeaseId, rentPaymentId: rentPayment.id,
+            date: paidDate, recordedByUserId: user.id, paymentReceiptId,
+          },
+        });
+      }
+      for (const { month, amountCents, remainingCents, dueCents, paymentId } of advanceRows) {
+        const amount = amountCents / 100;
+        const status = amountCents === remainingCents ? "PAID" : "PARTIAL";
+        const rentPayment = paymentId
+          ? await tx.rentPayment.update({
+              where: { id: paymentId },
+              data: { paidAmount: { increment: amount }, paidAt: paidDate, status },
+            })
+          : await tx.rentPayment.create({
+              data: {
+                tenantLeaseId, month, dueDate: paymentMonthDueDate(month, RENT_DUE_DAY),
+                dueAmount: dueCents / 100, paidAmount: amount, paidAt: paidDate, status,
+              },
+            });
+        await tx.transaction.create({
+          data: {
+            propertyId, type: "RENT_RECEIVED_FROM_TENANT", direction: "INCOMING",
+            amount, method, tenantLeaseId, rentPaymentId: rentPayment.id,
             date: paidDate, recordedByUserId: user.id, paymentReceiptId,
           },
         });

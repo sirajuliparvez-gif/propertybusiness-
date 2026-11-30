@@ -13,7 +13,10 @@ import { formatDate, formatTaka, monthLabel } from "@/lib/format";
 import { allocateInvoicePayment, invoicePaymentSnapshot, reconcileInvoiceAllocation, type InvoicePaymentLine } from "@/lib/invoice-payment";
 import { useBillDraft, useBillSession } from "@/components/properties/bill-form-session";
 import { receiptAttempt, type ReceiptAttempt } from "@/lib/receipt-request";
-import { recordOverdueRentPayment } from "@/lib/actions/tenant-rent";
+import { getMultiMonthRentOptions, recordOverdueRentPayment } from "@/lib/actions/tenant-rent";
+import { spreadRentPayment } from "@/lib/rent-overpayment";
+
+type AdvancePlan = { extraCents: number; rows: { month: string; amountCents: number }[] };
 
 const money = (cents: number) => formatTaka(cents / 100, 2);
 function readCents(value: string) {
@@ -50,7 +53,12 @@ export function InvoicePaymentDialog({
   const total = lines.reduce((sum, line) => sum + line.remainingCents, 0);
   const rentTotal = rent.reduce((sum, line) => sum + line.remainingCents, 0);
   const amount = reconciliation && matches ? total : readCents(received);
-  const valid = Number.isSafeInteger(amount) && amount > 0 && amount <= total;
+  // Money over the bill: offered as rent for other months (older dues first, then advance).
+  const extraCents = Number.isSafeInteger(amount) && !onlyRent && amount > total ? amount - total : 0;
+  const [advance, setAdvance] = useState<AdvancePlan | null>(null);
+  const [advanceState, setAdvanceState] = useState<"idle" | "loading" | "noRoom" | "failed">("idle");
+  const advancePlan = advance && extraCents > 0 && advance.extraCents === extraCents ? advance : null;
+  const valid = Number.isSafeInteger(amount) && amount > 0 && (amount <= total || advancePlan != null);
   const planned = valid ? allocateInvoicePayment(onlyRent ? rent : lines, Math.min(amount, total)) : [];
   const showSplit = Boolean(reconciliation) && valid && amount < total && lines.length > 1;
   const suggested = new Map(planned.map(({ id, paidCents }) => [id, paidCents]));
@@ -67,6 +75,25 @@ export function InvoicePaymentDialog({
     ["BANK", "paymentMethodBank"], ["BANK_CHECK", "paymentMethodBankCheck"], ["OTHER", "paymentMethodOther"],
   ] as const;
   const [method, setMethod] = useBillDraft<(typeof methods)[number][0]>("paymentMethod", "CASH");
+
+  async function planAdvance() {
+    setAdvanceState("loading");
+    try {
+      // Every bill line is paid in full first, so take those amounts off before spreading the rest.
+      const onBill = new Map(lines.filter((line) => line.kind === "rent").map((line) => [line.month, line.remainingCents]));
+      const options = await getMultiMonthRentOptions(tenantLeaseId);
+      const balances = options.map((option) => ({ ...option, remainingCents: option.remainingCents - (onBill.get(option.month) ?? 0) }));
+      const { rows, leftoverCents } = spreadRentPayment(month, extraCents, balances);
+      if (leftoverCents > 0) {
+        setAdvanceState("noRoom");
+        return;
+      }
+      setAdvance({ extraCents, rows });
+      setAdvanceState("idle");
+    } catch {
+      setAdvanceState("failed");
+    }
+  }
 
   const paymentForm = (
     <>
@@ -103,6 +130,10 @@ export function InvoicePaymentDialog({
           <input type="hidden" name="invoiceSnapshot" value={invoicePaymentSnapshot(lines)} />
           <input type="hidden" name="amount" value={(amount / 100).toFixed(2)} />
           <input type="hidden" name="returnTo" value={returnTo} />
+          {advancePlan ? <>
+            <input type="hidden" name="extraAdvance" value="1" />
+            <input type="hidden" name="advancePlan" value={JSON.stringify(advancePlan.rows)} />
+          </> : null}
           {reconciliation ? (
             <fieldset className="space-y-3 rounded-lg border bg-muted/30 p-3">
               <legend className="sr-only">{t("rentBillMatchQuestion")}</legend>
@@ -128,11 +159,26 @@ export function InvoicePaymentDialog({
                 setReceived(event.target.value);
                 setSplit({});
                 setOnlyRent(false);
+                setAdvance(null);
+                setAdvanceState("idle");
               }}
               required
             />
-            {received && !valid ? <p className="text-xs text-destructive">{t("invoicePaymentInvalid")}</p> : null}
+            {received && !valid && extraCents === 0 ? <p className="text-xs text-destructive">{t("invoicePaymentInvalid")}</p> : null}
           </FormField> : null}
+          {extraCents > 0 && !advancePlan ? (
+            <div role="status" className="grid gap-2 rounded-lg border border-primary/40 bg-primary/5 p-3 text-sm">
+              <p>
+                <span className="font-semibold">{t("overpayBillExtra", { amount: money(extraCents) })}</span>{" "}
+                {t("overpaySpreadHint")}
+              </p>
+              {advanceState === "noRoom" ? <p className="text-xs text-destructive">{t("overpayNoRoom", { amount: money(extraCents) })}</p> : null}
+              {advanceState === "failed" ? <p className="text-xs text-destructive">{t("multiMonthLoadFailed")}</p> : null}
+              <Button type="button" size="sm" className="justify-self-start" disabled={pending || advanceState === "loading"} onClick={planAdvance}>
+                {t("overpaySpread")}
+              </Button>
+            </div>
+          ) : null}
           {valid && (
             <section className="grid gap-2 rounded-lg border bg-muted/40 p-3 text-sm" aria-live="polite">
               {reconciliation && amount < total ? (
@@ -149,6 +195,21 @@ export function InvoicePaymentDialog({
                   </dl>
                   <p className="text-xs text-muted-foreground">{t("receiptCheckBalanceStays", { month: monthLabel(month, locale) })}</p>
                 </>
+              ) : advancePlan ? (
+                <div className="grid gap-1.5">
+                  <p className="font-semibold">{t("overpayBillPaid", { amount: money(total) })}</p>
+                  <p className="text-xs text-muted-foreground">{t("overpayGoesTo", { amount: money(advancePlan.extraCents) })}</p>
+                  <ul className="grid gap-1">
+                    {advancePlan.rows.map((row) => (
+                      <li key={row.month} className="flex justify-between gap-2">
+                        <span>{monthLabel(row.month, locale)} · {t(row.month < month ? "multiMonthPrevious" : "multiMonthAdvance")}</span>
+                        <span className="tabular-nums">{money(row.amountCents)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <button type="button" className="justify-self-start text-xs text-muted-foreground underline" disabled={pending}
+                    onClick={() => setAdvance(null)}>{t("overpayUndo")}</button>
+                </div>
               ) : <p className="font-semibold">{t("invoicePaymentPreview", { amount: money(amount), remaining: money(total - amount) })}</p>}
               {onlyRent || hasEarlierUtilities ? (
                 <p className="text-xs text-muted-foreground">
@@ -240,6 +301,8 @@ export function InvoicePaymentDialog({
         setMatches(true);
         setReceived("");
         setSplit({});
+        setAdvance(null);
+        setAdvanceState("idle");
         setDate(today);
         setMethod("CASH");
       }

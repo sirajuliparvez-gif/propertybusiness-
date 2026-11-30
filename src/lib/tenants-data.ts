@@ -543,6 +543,20 @@ export async function getTenantProfile(leaseId: string) {
     };
   });
   const overdueMonths = overdueEntries(ledger);
+  // Rent already received for months the ledger hasn't reached yet (advance), oldest first.
+  const ledgerEndMonth = ledger.at(-1)?.month ?? dhakaMonthKey(dhakaNow());
+  const advanceMonths = lease.rentPayments
+    .filter((payment) => payment.month > ledgerEndMonth && Number(payment.paidAmount) > 0)
+    .map((payment) => ({
+      id: payment.id,
+      month: payment.month,
+      dueAmount: Number(payment.dueAmount),
+      paidAmount: Number(payment.paidAmount),
+      // Same rule as the history table: one entry and no deposit adjustment can be deleted.
+      editable: paymentEditDetailsById.get(payment.id)?.editable ?? false,
+    }))
+    .sort((a, b) => a.month.localeCompare(b.month));
+  const advancePaid = advanceMonths.reduce((sum, row) => sum + row.paidAmount, 0);
 
   const totalDue = ledger.reduce((sum, e) => sum + e.dueAmount, 0);
   const totalPaid = ledger.reduce((sum, e) => sum + e.paidAmount, 0);
@@ -615,6 +629,8 @@ export async function getTenantProfile(leaseId: string) {
     notes: lease.notes,
     payments,
     overdueMonths,
+    advanceMonths,
+    advancePaid,
     paymentProgress: ledger.map((entry) => ({
       month: entry.month,
       dueAmount: entry.dueAmount,
