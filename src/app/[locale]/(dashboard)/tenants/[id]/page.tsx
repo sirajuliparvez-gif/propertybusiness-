@@ -21,6 +21,7 @@ import { InitialAvatar } from "@/components/properties/initial-avatar";
 import { StatusPill, isRentSettled, rentPillStatus } from "@/components/properties/status-pill";
 import { StatTile } from "@/components/stat-tile";
 import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
+import { ShiftTenantDialog } from "@/components/properties/shift-tenant-dialog";
 import { ReactivateLeaseButton } from "@/components/properties/reactivate-lease-button";
 import { EditMoveOutDateDialog } from "@/components/properties/edit-move-out-date-dialog";
 import { getCurrentUser } from "@/lib/auth/session";
@@ -332,7 +333,15 @@ export default async function TenantProfilePage({
               </div>
             ) : null}
             {!isFormer ? (
-              <div className="mt-3 border-t pt-3">
+              <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
+                <ShiftTenantDialog
+                  leaseId={tenant.id}
+                  propertyId={tenant.propertyId}
+                  tenantName={tenant.tenantName}
+                  currentDownpaymentBalance={tenant.currentDownpaymentBalance}
+                  dues={tenant.overdueMonths}
+                  startDate={tenant.startDate}
+                />
                 <VacateTenantDialog
                   leaseId={tenant.id}
                   propertyId={tenant.propertyId}

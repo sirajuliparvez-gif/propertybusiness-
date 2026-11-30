@@ -31,6 +31,7 @@ import { isHotelType } from "@/lib/property-types";
 import { updateUnitStatus } from "@/lib/actions/units";
 import { AddTenantWarningPanel, useAddTenantSubmit } from "@/components/properties/add-tenant-warning";
 import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
+import { ShiftTenantDialog } from "@/components/properties/shift-tenant-dialog";
 import type { PropertyDetail } from "@/lib/properties-data";
 
 type UnitShape = PropertyDetail["unitTypes"][number]["units"][number] & {
@@ -216,7 +217,15 @@ export function UnitDetailDialog({
                 </div>
               </div>
 
-              <div className="mt-3">
+              <div className="mt-3 flex flex-wrap gap-2">
+                <ShiftTenantDialog
+                  leaseId={unit.currentTenant.leaseId}
+                  propertyId={propertyId}
+                  tenantName={unit.currentTenant.name}
+                  currentDownpaymentBalance={unit.currentTenant.currentDownpaymentBalance}
+                  dues={unit.currentTenant.overdueMonths}
+                  startDate={unit.currentTenant.startDate}
+                />
                 <VacateTenantDialog
                   leaseId={unit.currentTenant.leaseId}
                   propertyId={propertyId}
