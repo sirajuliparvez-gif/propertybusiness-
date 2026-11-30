@@ -32,6 +32,7 @@ import { updateUnitStatus } from "@/lib/actions/units";
 import { AddTenantWarningPanel, useAddTenantSubmit } from "@/components/properties/add-tenant-warning";
 import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
 import { ShiftTenantDialog } from "@/components/properties/shift-tenant-dialog";
+import { SplitUnitDialog } from "@/components/properties/split-unit-dialog";
 import type { PropertyDetail } from "@/lib/properties-data";
 
 type UnitShape = PropertyDetail["unitTypes"][number]["units"][number] & {
@@ -531,6 +532,9 @@ export function UnitDetailDialog({
         </div>
 
         <DialogFooter>
+          {!unit.currentTenant && unit.status === "ACTIVE" ? (
+            <SplitUnitDialog unitId={unit.id} propertyId={propertyId} unitLabel={unit.label} />
+          ) : null}
           <form
             action={(formData: FormData) => startTransition(() => updateUnitStatus(formData))}
           >

@@ -814,7 +814,7 @@ export async function addUnitToType(formData: FormData): Promise<AddUnitResult> 
 }
 
 
-export type ReactivateLeaseErrorCode = "missingFields" | "notFound" | "unitOccupied";
+export type ReactivateLeaseErrorCode = "missingFields" | "notFound" | "unitOccupied" | "unitInactive";
 export type ReactivateLeaseResult = { ok: true } | { ok: false; error: ReactivateLeaseErrorCode };
 
 // Undoes a move-out done by mistake: the lease is active again and the unit is occupied again.
@@ -830,15 +830,16 @@ export async function reactivateTenantLease(formData: FormData): Promise<Reactiv
   const result = await prisma.$transaction(async (tx): Promise<ReactivateLeaseResult & { tenantId?: string }> => {
     const lease = await tx.tenantLease.findFirst({
       where: { id: leaseId, status: "VACATED", unit: { unitType: { propertyId } } },
-      select: { unitId: true, tenantId: true },
+      select: { unitId: true, tenantId: true, unit: { select: { status: true } } },
     });
     if (!lease) return { ok: false, error: "notFound" };
+    // A unit taken out of service (or split into new units) must not come back with a tenant
+    // behind the person's back — it is switched on deliberately first.
+    if (lease.unit.status !== "ACTIVE") return { ok: false, error: "unitInactive" };
     const occupied = await tx.tenantLease.findFirst({ where: { unitId: lease.unitId, status: "ACTIVE" }, select: { id: true } });
     if (occupied) return { ok: false, error: "unitOccupied" };
 
     await tx.tenantLease.update({ where: { id: leaseId }, data: { status: "ACTIVE", movedOutAt: null } });
-    // A unit that was switched to inactive after the move-out cannot hold an active tenant.
-    await tx.unit.update({ where: { id: lease.unitId }, data: { status: "ACTIVE" } });
     return { ok: true, tenantId: lease.tenantId };
   });
 
@@ -855,4 +856,64 @@ export async function reactivateTenantLease(formData: FormData): Promise<Reactiv
     revalidatePath(path);
   }
   return { ok: true };
+}
+
+export type SplitUnitErrorCode = "notFound" | "occupied" | "tooFew" | "labelTooLong" | "duplicateLabel";
+export type SplitUnitResult = { ok: true; labels: string[] } | { ok: false; error: SplitUnitErrorCode; label?: string };
+
+// Splits one empty unit into several (e.g. "১-২" into "১" and "২"): the new units join the same
+// unit type and the old one is switched off, so its history stays but it is no longer let.
+export async function splitUnit(formData: FormData): Promise<SplitUnitResult> {
+  const user = await requireCurrentUser();
+  const locale = await getLocale();
+  const unitId = str(formData, "unitId");
+  const propertyId = str(formData, "propertyId");
+  const labels = formData.getAll("label").map((value) => normalizeUnitLabel(String(value))).filter(Boolean);
+  if (!unitId || !propertyId) return { ok: false, error: "notFound" };
+  if (labels.length < 2) return { ok: false, error: "tooFew" };
+  const tooLong = labels.find((label) => label.length > MAX_UNIT_LABEL_LENGTH);
+  if (tooLong) return { ok: false, error: "labelTooLong", label: tooLong };
+
+  const result = await prisma.$transaction(async (tx): Promise<SplitUnitResult & { oldLabel?: string }> => {
+    const unit = await tx.unit.findFirst({
+      where: { id: unitId, unitType: { propertyId, property: { deletedAt: null } } },
+      select: { id: true, label: true, unitTypeId: true },
+    });
+    if (!unit) return { ok: false, error: "notFound" };
+    if (await tx.tenantLease.findFirst({ where: { unitId, status: "ACTIVE" }, select: { id: true } })) {
+      return { ok: false, error: "occupied" };
+    }
+    const taken = new Set(
+      (await tx.unit.findMany({ where: { unitType: { propertyId }, id: { not: unitId } }, select: { label: true } })).map((u) => unitLabelKey(u.label))
+    );
+    const seen = new Set<string>();
+    for (const label of labels) {
+      const key = unitLabelKey(label);
+      if (taken.has(key) || seen.has(key)) return { ok: false, error: "duplicateLabel", label };
+      seen.add(key);
+    }
+    for (const label of labels) {
+      await tx.unit.create({ data: { unitTypeId: unit.unitTypeId, label } });
+    }
+    await tx.unit.update({ where: { id: unitId }, data: { status: "INACTIVE" } });
+    await tx.unitType.update({
+      where: { id: unit.unitTypeId },
+      data: { unitCount: await tx.unit.count({ where: { unitTypeId: unit.unitTypeId } }) },
+    });
+    return { ok: true, labels, oldLabel: unit.label };
+  });
+  if (!result.ok) return result;
+
+  await recordAudit(user, {
+    action: "unit.split",
+    entity: "Unit",
+    entityId: unitId,
+    propertyId,
+    summary: `Unit ${result.oldLabel} split into ${labels.join(", ")}`,
+    details: { from: result.oldLabel, into: labels },
+  });
+  for (const path of [...localizedMutationPaths(locale, `/properties/${propertyId}`), `/${locale}/vacant-units`]) {
+    revalidatePath(path);
+  }
+  return { ok: true, labels };
 }
