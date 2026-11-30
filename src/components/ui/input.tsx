@@ -25,12 +25,13 @@ function useNumberField(
     if (value !== "" && Number.isFinite(number)) {
       if (min != null && min !== "" && number < Number(min)) message = bn ? `${min} বা তার বেশি লিখুন` : `Enter ${min} or more`
       else if (max != null && max !== "" && number > Number(max)) message = bn ? `${max}-এর বেশি লেখা যাবে না` : `Enter ${max} or less`
-      else if (step != null && step !== "" && step !== "any" && Number(step) > 0) {
-        // Same rule the number box had: whole steps from min (step 1 → no "3.5").
+      else if (step !== "any" && (step == null || step === "" || Number(step) > 0)) {
+        // Same rule the number box had: whole steps from min, and no step given means 1.
+        const stepSize = step == null || step === "" ? 1 : Number(step)
         const base = min != null && min !== "" ? Number(min) : 0
-        const steps = (number - base) / Number(step)
+        const steps = (number - base) / stepSize
         if (Math.abs(steps - Math.round(steps)) > 1e-3) {
-          message = Number(step) === 1 ? (bn ? "দশমিক ছাড়া পূর্ণ সংখ্যা লিখুন" : "Enter a whole number") : (bn ? `${step} করে লিখুন` : `Use steps of ${step}`)
+          message = stepSize === 1 ? (bn ? "দশমিক ছাড়া পূর্ণ সংখ্যা লিখুন" : "Enter a whole number") : (bn ? `${step} করে লিখুন` : `Use steps of ${step}`)
         }
       }
     } else if (value !== "" && !Number.isFinite(number)) {
