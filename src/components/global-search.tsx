@@ -68,6 +68,7 @@ export function GlobalSearch() {
         }}
         title={t("search")}
         description={t("searchPlaceholder")}
+        shouldFilter={false}
       >
         <CommandInput
           placeholder={t("searchPlaceholder")}
@@ -86,7 +87,7 @@ export function GlobalSearch() {
                   value={`property-${p.id}`}
                   onSelect={() => {
                     setOpen(false);
-                    router.push("/properties");
+                    router.push(`/properties/${p.id}`);
                   }}
                 >
                   <Building2 className="size-4" />
@@ -108,15 +109,15 @@ export function GlobalSearch() {
                   value={`tenant-${tn.id}`}
                   onSelect={() => {
                     setOpen(false);
-                    router.push("/tenants");
+                    router.push(tn.leaseId ? `/tenants/${tn.leaseId}` : "/tenants");
                   }}
                 >
                   <Users className="size-4" />
                   <div className="min-w-0">
-                    <p className="truncate">{tn.name}</p>
-                    {tn.contactInfo ? (
-                      <p className="truncate text-xs text-muted-foreground">{tn.contactInfo}</p>
-                    ) : null}
+                    <p className="truncate">{tn.name}{tn.leaseId && !tn.active ? ` · ${t("searchFormerTenant")}` : ""}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {[tn.propertyName, tn.unitLabel ? t("searchUnit", { unit: tn.unitLabel }) : null, tn.contactInfo].filter(Boolean).join(" · ")}
+                    </p>
                   </div>
                 </CommandItem>
               ))}

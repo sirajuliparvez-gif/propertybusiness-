@@ -38,7 +38,7 @@ export function AddExpenseDialogGlobal({ properties, dismissTo }: { properties: 
   const [propertyId, setPropertyId] = useState(COMPANY_EXPENSE_VALUE);
   const [type, setType] = useState<"MAINTENANCE_EXPENSE" | "OTHER">("OTHER");
   const [unitId, setUnitId] = useState(NONE_VALUE);
-  const [method, setMethod] = useState(NONE_VALUE);
+  const [method, setMethod] = useState("CASH");
   const todayValue = dhakaTodayISO();
 
   const unitsForProperty = useMemo(

@@ -1,4 +1,5 @@
 import { resolveListMonth } from "@/lib/list-month";
+import { transactionTypeLabels } from "@/lib/transaction-type-labels";
 import { dashboardMonthKeys } from "@/lib/dashboard-period";
 import { ReportMonthSelect } from "@/components/properties/report-month-select";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -301,7 +302,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                       </p>
                       <p className="truncate text-xs text-muted-foreground">
                         {tenantName ? `${tx.property?.name ?? ""}${lease?.unit.label ? ` · ${lease.unit.label}` : ""} · ` : ""}
-                        {tx.type === "RENT_RECEIVED_FROM_TENANT" ? tp("transactionTypeRentReceived") : tx.type.replaceAll("_", " ").toLowerCase()}
+                        {tp(transactionTypeLabels[tx.type] ?? "expenseTypeOther")}
                         {tx.recordedBy ? ` · ${t("recordedBy")} ${tx.recordedBy.name}` : ""}
                       </p>
                     </div>

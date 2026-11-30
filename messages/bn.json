@@ -111,6 +111,10 @@
     "back": "ফিরে যান"
   },
   "Dashboard": {
+    "searchFormerTenant": "চলে গেছেন",
+    "searchUnit": "দোকান {unit}",
+    "properties": "প্রপার্টি",
+    "tenants": "ভাড়াটিয়া",
     "monthSummary": "মাসিক সারসংক্ষেপ",
     "selectedFinancialPeriod": "আর্থিক হিসাবের মাস: {month}",
     "dashboardMonthLabel": "ড্যাশবোর্ডের মাস",
