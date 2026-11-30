@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dashboardMonthKeys, dashboardFinancialBuckets, dashboardYearlyBuckets } from "@/lib/dashboard-period";
+import { dashboardFinancialBuckets, dashboardMonthKeys, dashboardYearlyBuckets, dashboardYears, latestMonthOfYear, monthsOfYear } from "@/lib/dashboard-period";
 import { reportingMonthKey } from "@/lib/reporting-period";
 
 const transaction = (type: string, amount: number, date: string, rentPaymentMonth?: string) => ({ type, amount, date: new Date(date), rentPaymentMonth });
@@ -61,4 +61,17 @@ test("year-to-selected-month window does not include future months of that year"
 test("non-rent financial entries use Dhaka's calendar at month boundaries", () => {
   assert.equal(reportingMonthKey({ transactionType: "PAYROLL_EXPENSE", transactionDate: new Date("2026-09-30T18:00:00Z") }), "2026-10");
   assert.equal(reportingMonthKey({ transactionType: "PAYROLL_EXPENSE", transactionDate: new Date("2026-09-30T17:59:59Z") }), "2026-09");
+});
+
+test("the dashboard picker lists a year's months, never past this month", () => {
+  assert.equal(monthsOfYear(2026, "2026-12").length, 12);
+  assert.deepEqual(monthsOfYear(2027, "2027-03"), ["2027-03", "2027-02", "2027-01"]);
+  assert.equal(latestMonthOfYear(2026, "2027-03"), "2026-12");
+  assert.equal(latestMonthOfYear(2027, "2027-03"), "2027-03");
+});
+
+test("the year list runs from the first year with data to this one", () => {
+  assert.deepEqual(dashboardYears(2024, "2026-12"), [2026, 2025, 2024]);
+  assert.deepEqual(dashboardYears(null, "2026-12"), [2026]);
+  assert.deepEqual(dashboardYears(2030, "2026-12"), [2026]);
 });

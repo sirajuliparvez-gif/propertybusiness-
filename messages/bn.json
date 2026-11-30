@@ -131,6 +131,7 @@
     "monthSummary": "মাসিক সারসংক্ষেপ",
     "selectedFinancialPeriod": "আর্থিক হিসাবের মাস: {month}",
     "dashboardMonthLabel": "ড্যাশবোর্ডের মাস",
+    "dashboardYearLabel": "ড্যাশবোর্ডের বছর",
     "netSelectedMonth": "এই মাসের লাভ/লোকসান",
     "selectedMonthActivity": "নির্বাচিত মাসের লেনদেন",
     "monthScopeHint": "মাস বদলালে আয়-খরচ বদলায়। বাকি আর সতর্কতা সবসময় আজকের অবস্থা দেখায়।",

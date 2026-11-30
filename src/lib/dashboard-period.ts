@@ -38,3 +38,21 @@ export function dashboardYearlyBuckets(monthly: { month: string; income: number;
   }
   return [...buckets].map(([year, totals]) => ({ year, ...totals, net: totals.income - totals.expense }));
 }
+
+// A year's months for the dashboard picker, newest first, never past the current month.
+export function monthsOfYear(year: number, currentMonth: string) {
+  return Array.from({ length: 12 }, (_, index) => `${year}-${String(12 - index).padStart(2, "0")}`)
+    .filter((month) => month <= currentMonth);
+}
+
+// The month to open when a year is picked: December, or the current month this year.
+export function latestMonthOfYear(year: number, currentMonth: string) {
+  return monthsOfYear(year, currentMonth)[0] ?? currentMonth;
+}
+
+// Years from the first one with any recorded money up to this one, newest first.
+export function dashboardYears(firstYear: number | null, currentMonth: string) {
+  const current = Number(currentMonth.slice(0, 4));
+  const first = firstYear && firstYear <= current ? Math.max(firstYear, current - 50) : current;
+  return Array.from({ length: current - first + 1 }, (_, index) => current - index);
+}
