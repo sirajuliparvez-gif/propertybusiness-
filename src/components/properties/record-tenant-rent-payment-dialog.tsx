@@ -40,6 +40,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { isPaymentMonth } from "@/lib/payment-month";
 import { allocateRentPayment, LEDGER_START_MONTH } from "@/lib/rent-ledger";
+import { centsToAmount, spreadRentPayment } from "@/lib/rent-overpayment";
 import { Link } from "@/i18n/navigation";
 import { computeServiceChargeAmount } from "@/lib/service-charge";
 import { rentTermsDueAmount, resolveRentTermsForMonth, type EffectiveRentTerms } from "@/lib/rent-terms";
@@ -170,6 +171,9 @@ export function RecordTenantRentPaymentDialog({
   const [monthOptionsFailed, setMonthOptionsFailed] = useState(false);
   const [monthOptionsRefresh, setMonthOptionsRefresh] = useState(0);
   const [monthRows, setMonthRows] = useState<MultiMonthRow[]>([]);
+  // Set when the extra over this month's rent was spread onto other months, so the list says so.
+  const [spreadNote, setSpreadNote] = useState(false);
+  const [spreading, setSpreading] = useState(false);
   useEffect(() => {
     if (mode !== "multiMonth") return;
     let active = true;
@@ -189,6 +193,7 @@ export function RecordTenantRentPaymentDialog({
   }, [mode, simpleCollection, tenantLeaseId, billingMonth, monthOptionsRefresh]);
 
   function reloadMonthOptions() {
+    setSpreadNote(false);
     setMonthOptions(null);
     setMonthRows([]);
     setMonthOptionsFailed(false);
@@ -221,6 +226,10 @@ export function RecordTenantRentPaymentDialog({
   const validCashPayment = /^\d+(\.\d{1,2})?$/.test(amount) && cashPayment > 0 &&
     Math.round(cashPayment * 100) <= cashCents;
   const noRentPayment = amount === "" || cashPayment === 0;
+  // More than this month's rent: offer to carry the rest instead of refusing it.
+  const extraCents = mode === "cash" && cashCents > 0 && /^\d+(\.\d{1,2})?$/.test(amount)
+    ? Math.max(0, Math.round(cashPayment * 100) - cashCents)
+    : 0;
   const basicPayment = simpleCollection && mode === "cash";
   const rentAmountRequired = mode !== "cash" || (!addingBill && !utilityPayments.length);
   const UtilityPaymentSection = basicPayment ? "details" : "section";
@@ -296,6 +305,7 @@ export function RecordTenantRentPaymentDialog({
       setMonthOptionsFailed(false);
       setMonthRows([{ id: 0, month: cashCents > 0 ? billingMonth : "", amount: validCashPayment ? amount : "" }]);
     }
+    setSpreadNote(false);
     if (next === "cash" && mode === "multiMonth") {
       setAmount(monthRows.find((row) => row.month === billingMonth)?.amount ?? String(cashBalance || ""));
     }
@@ -304,6 +314,27 @@ export function RecordTenantRentPaymentDialog({
       return;
     }
     setMode(next);
+  }
+
+  async function spreadExtra() {
+    setSpreading(true);
+    try {
+      const options = await getMultiMonthRentOptions(tenantLeaseId);
+      const { rows, leftoverCents } = spreadRentPayment(billMonth, Math.round(cashPayment * 100), options);
+      if (leftoverCents > 0) {
+        toast.error(t("overpayNoRoom", { amount: formatTaka(leftoverCents / 100, 2) }));
+        return;
+      }
+      setMonthOptions(options);
+      setMonthOptionsFailed(false);
+      setMonthRows(rows.map((row, id) => ({ id, month: row.month, amount: centsToAmount(row.amountCents) })));
+      setSpreadNote(true);
+      setMode("multiMonth");
+    } catch {
+      toast.error(t("multiMonthLoadFailed"));
+    } finally {
+      setSpreading(false);
+    }
   }
 
   function readNewBills(formData: FormData) {
@@ -558,6 +589,9 @@ export function RecordTenantRentPaymentDialog({
             {mode === "multiMonth" ? (
               <section className="space-y-3" aria-label={t("multiMonthTitle")}>
                 <p className="text-sm text-muted-foreground">{t("multiMonthHint")}</p>
+                {spreadNote ? (
+                  <p role="status" className="rounded-lg bg-primary/10 px-3 py-2 text-sm">{t("overpaySpreadDone")}</p>
+                ) : null}
                 {simpleCollection ? (
                   <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
                     {t("collectionMissingMonths", { month: monthLabel(LEDGER_START_MONTH, locale) })}{" "}
@@ -761,7 +795,18 @@ export function RecordTenantRentPaymentDialog({
               </FormField>
             )}
 
-            {fixedBillingMonth || (simpleCollection && mode === "cash") ? (
+            {extraCents > 0 ? (
+              <div role="status" className="flex flex-col gap-2 rounded-lg border border-primary/40 bg-primary/5 px-3 py-2.5 text-sm">
+                <p>
+                  <span className="font-semibold">{t("overpayExtra", { amount: formatTaka(extraCents / 100, 2) })}</span>{" "}
+                  {t("overpaySpreadHint")}
+                </p>
+                <Button type="button" size="sm" className="self-start" disabled={spreading || isPending} onClick={spreadExtra}>
+                  {spreading ? <Loader2 className="size-4 animate-spin" /> : null}
+                  {t("overpaySpread")}
+                </Button>
+              </div>
+            ) : fixedBillingMonth || (simpleCollection && mode === "cash") ? (
               <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm font-medium">
                 {t("overdueAfterPayment", {
                   amount: formatTaka(Math.max(0, cashCents / 100 - (simpleCollection && !validCashPayment ? 0 : Math.max(0, Number(amount) || 0))), 2),

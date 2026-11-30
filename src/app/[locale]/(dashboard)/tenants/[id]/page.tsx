@@ -212,7 +212,9 @@ export default async function TenantProfilePage({
           value={formatTaka(tenant.totalPaid)}
           icon={CheckCircle2}
           tone="success"
-          hint={`${tenant.payments.length} ${t("entries")}`}
+          hint={tenant.advancePaid > 0
+            ? t("advancePaidHint", { amount: formatTaka(tenant.advancePaid) })
+            : `${tenant.payments.length} ${t("entries")}`}
         />
         {hasDownpaymentHistory ? (
           <StatTile
@@ -523,6 +525,23 @@ export default async function TenantProfilePage({
           </CardTitle>
         </CardHeader>
         <CardContent>
+          {tenant.advanceMonths.length ? (
+            <section className="mb-4 rounded-lg border border-success/40 bg-success/5 px-3 py-2.5 text-sm" aria-label={t("advancePaidTitle")}>
+              <p className="font-semibold">{t("advancePaidTitle")} · {formatTaka(tenant.advancePaid)}</p>
+              <ul className="mt-1.5 grid gap-1">
+                {tenant.advanceMonths.map((row) => (
+                  <li key={row.month} className="flex flex-wrap justify-between gap-x-3">
+                    <span>{monthLabel(row.month, locale)}</span>
+                    <span className="tabular-nums">
+                      {row.paidAmount >= row.dueAmount
+                        ? t("advancePaidFull", { amount: formatTaka(row.paidAmount) })
+                        : t("advancePaidPart", { amount: formatTaka(row.paidAmount), left: formatTaka(row.dueAmount - row.paidAmount) })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           {tenant.payments.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">{t("noRentPayments")}</p>
           ) : (
