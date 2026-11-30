@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import { Printer } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,7 @@ export function MobileStaffList({
   selectedMonth?: string;
 }) {
   const t = useTranslations("Properties");
+  const locale = useLocale();
   const [filter, setFilter] = useState<Filter>("all");
 
   const payrollStatusLabels = { PAID: t("paid"), PARTIAL: t("pending"), PENDING: t("dueInPeriod"), UNPAID: t("overdueStatus") };
@@ -128,7 +129,7 @@ export function MobileStaffList({
                 </Link>
                 {isTerminated && !selectedMonth && s.terminatedAt ? (
                   <p className="border-t px-4 py-2 text-xs text-muted-foreground">
-                    {formatDate(s.terminatedAt)}
+                    {formatDate(s.terminatedAt, locale)}
                   </p>
                 ) : (
                   <div className="flex items-center justify-end gap-1.5 border-t px-4 py-2">
