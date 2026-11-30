@@ -14,3 +14,16 @@ export function unitLabelKey(label: string): string {
     .replace(/\s+/g, "")
     .toLowerCase();
 }
+
+// Orders unit numbers the way they are counted, not letter by letter: ১, ২, ৩ … ৯-১০-১১, ১২-১৩
+// (a plain sort put "১২" right after "১"). Bengali and English digits sort together.
+const labelCollator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+export function compareUnitLabels(a: string, b: string): number {
+  return labelCollator.compare(unitLabelKey(a), unitLabelKey(b)) || a.localeCompare(b);
+}
+
+// A copy of `items` in unit-number order; items of the same unit keep their order.
+export function sortByUnitLabel<T>(items: T[], label: (item: T) => string): T[] {
+  return [...items].sort((a, b) => compareUnitLabels(label(a), label(b)));
+}

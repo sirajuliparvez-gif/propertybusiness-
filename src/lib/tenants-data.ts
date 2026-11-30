@@ -1,4 +1,5 @@
 import { meterNames } from "@/lib/meter-names";
+import { sortByUnitLabel } from "@/lib/unit-label-key";
 import { cache } from "react";
 import { dhakaNow, dhakaMonthKey } from "@/lib/dhaka-time";
 import { prisma } from "@/lib/prisma";
@@ -123,7 +124,7 @@ export const getAllTenantsData = cache(async function getAllTenantsData() {
       }
     }
 
-    return p.unitTypes.flatMap((ut) =>
+    return sortByUnitLabel(p.unitTypes.flatMap((ut) =>
       ut.units.flatMap((u) =>
         u.tenantLeases.map((tl) => {
           // Ended leases stop owing rent the day they left — building the
@@ -206,7 +207,7 @@ export const getAllTenantsData = cache(async function getAllTenantsData() {
           };
         })
       )
-    );
+    ), (row) => row.unitLabel);
   });
 
   // Vacant units grouped by property, for the global Add Tenant dialog's

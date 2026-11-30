@@ -17,7 +17,7 @@ import { paymentMonthDueDate } from "@/lib/payment-month";
 import { recordAudit } from "@/lib/audit";
 import { parseMoneyAmount } from "@/lib/money-input";
 import { localizedMutationPaths } from "@/lib/localized-revalidation";
-import { MAX_UNIT_LABEL_LENGTH, normalizeUnitLabel, unitLabelKey } from "@/lib/unit-label-key";
+import { MAX_UNIT_LABEL_LENGTH, normalizeUnitLabel, sortByUnitLabel, unitLabelKey } from "@/lib/unit-label-key";
 function str(formData: FormData, key: string) {
   const v = formData.get(key);
   return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
@@ -324,7 +324,7 @@ export async function listVacantUnits(): Promise<VacantUnitChoice[]> {
     .map((property) => ({
       propertyId: property.id,
       propertyName: property.name,
-      units: property.unitTypes.flatMap((type) =>
+      units: sortByUnitLabel(property.unitTypes.flatMap((type) =>
         type.units.map((unit) => ({
           id: unit.id,
           label: unit.label,
@@ -332,7 +332,7 @@ export async function listVacantUnits(): Promise<VacantUnitChoice[]> {
           rent: money(unit.tenantDefaultRentAmount ?? type.tenantDefaultRentAmount),
           deposit: money(unit.tenantDefaultDownpaymentAmount ?? type.tenantDefaultDownpaymentAmount),
         }))
-      ),
+      ), (unit) => unit.label),
     }))
     .filter((property) => property.units.length > 0);
 }
@@ -762,14 +762,14 @@ export async function listPropertyUnits(propertyId: string) {
       },
     },
   });
-  return unitTypes.flatMap((ut) =>
+  return sortByUnitLabel(unitTypes.flatMap((ut) =>
     ut.units.map((u) => ({
       id: u.id,
       label: u.label,
       unitTypeLabel: ut.label,
       tenantName: u.tenantLeases[0]?.tenant.name ?? null,
     }))
-  );
+  ), (unit) => unit.label);
 }
 
 
