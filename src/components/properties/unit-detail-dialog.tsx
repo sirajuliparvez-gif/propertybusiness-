@@ -28,7 +28,8 @@ import { DocumentUploadField } from "@/components/properties/document-upload-fie
 import { formatTaka, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { isHotelType } from "@/lib/property-types";
-import { updateUnitStatus, addTenantToUnit } from "@/lib/actions/units";
+import { updateUnitStatus } from "@/lib/actions/units";
+import { AddTenantWarningPanel, useAddTenantSubmit } from "@/components/properties/add-tenant-warning";
 import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
 import type { PropertyDetail } from "@/lib/properties-data";
 
@@ -60,6 +61,8 @@ export function UnitDetailDialog({
   const [serviceChargeType, setServiceChargeType] = useState("NONE");
   const [serviceChargeValue, setServiceChargeValue] = useState("");
   const [isPending, startTransition] = useTransition();
+  const addTenant = useAddTenantSubmit();
+  const [existingTenantId, setExistingTenantId] = useState("");
   const [mountedAt] = useState(Date.now);
   const isHotel = isHotelType(propertyType);
 
@@ -272,9 +275,8 @@ export function UnitDetailDialog({
                 </Button>
               ) : (
                 <form
-                  action={(formData: FormData) =>
-                    startTransition(() => addTenantToUnit(formData))
-                  }
+                  onSubmit={addTenant.onSubmit}
+                  onChange={addTenant.clearWarning}
                   className="flex flex-col gap-3 rounded-lg border p-3"
                 >
                   <input type="hidden" name="unitId" value={unit.id} />
@@ -300,8 +302,13 @@ export function UnitDetailDialog({
 
                   {tenantMode === "existing" ? (
                     <FormField label={t("tenant")} htmlFor="tenantId" required>
+                      <input type="hidden" name="tenantId" value={existingTenantId} />
                       <Select
-                        name="tenantId"
+                        value={existingTenantId}
+                        onValueChange={(v) => {
+                          setExistingTenantId(v ?? "");
+                          addTenant.clearWarning();
+                        }}
                         items={tenants.map((tn) => ({ value: tn.id, label: tn.name }))}
                       >
                         <SelectTrigger id="tenantId" className="w-full">
@@ -488,12 +495,24 @@ export function UnitDetailDialog({
                     </FormField>
                   </div>
 
+                  {addTenant.warning ? (
+                    <AddTenantWarningPanel
+                      warning={addTenant.warning}
+                      isPending={addTenant.isPending}
+                      resubmit={addTenant.resubmit}
+                      onUseExisting={(id) => {
+                        setTenantMode("existing");
+                        setExistingTenantId(id);
+                      }}
+                    />
+                  ) : null}
+
                   <div className="flex justify-end gap-2">
                     <Button type="button" variant="outline" size="sm" onClick={() => setShowAddTenant(false)}>
                       {t("cancel")}
                     </Button>
-                    <Button type="submit" size="sm" disabled={isPending}>
-                      {isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+                    <Button type="submit" size="sm" disabled={addTenant.isPending}>
+                      {addTenant.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
                       {t("addTenant")}
                     </Button>
                   </div>

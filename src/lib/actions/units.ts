@@ -9,6 +9,7 @@ import { redirect } from "@/i18n/navigation";
 
 import { requireAdmin, requireCurrentUser } from "@/lib/auth/session";
 import { checkMoveOutDate, isISODate, lastRentMonth, type MoveOutDateError } from "@/lib/move-out-date";
+import { findSimilarTenants, nextMonthStartISO } from "@/lib/tenant-match";
 import { recordAudit } from "@/lib/audit";
 import { parseMoneyAmount } from "@/lib/money-input";
 import { localizedMutationPaths } from "@/lib/localized-revalidation";
@@ -51,7 +52,8 @@ export async function updateUnitStatus(formData: FormData) {
 // (e.g. after deducting damages) is legitimate, so the amount is editable in
 // the UI rather than always assumed to be the full balance.
 export type VacateLeaseErrorCode = "alreadyDone" | MoveOutDateError;
-export type VacateLeaseResult = { ok: true } | { ok: false; error: VacateLeaseErrorCode };
+// nextStart: first day of the month after the move-out, for seating the same tenant elsewhere.
+export type VacateLeaseResult = { ok: true; tenantId: string; nextStart: string } | { ok: false; error: VacateLeaseErrorCode };
 
 // Rent rows for months after the tenant's last month. A row with money on it blocks the change
 // (that rent would vanish from the ledger); empty rows are removed so they are not counted as
@@ -99,7 +101,7 @@ export async function vacateTenantLease(formData: FormData): Promise<VacateLease
   const result = await prisma.$transaction(async (tx): Promise<VacateLeaseResult> => {
     const lease = await tx.tenantLease.findFirst({
       where: { id: leaseId, status: "ACTIVE", unit: { unitType: { propertyId } } },
-      select: { currentDownpaymentBalance: true, startDate: true },
+      select: { currentDownpaymentBalance: true, startDate: true, tenantId: true },
     });
     // Already vacated / stale reference — nothing is changed.
     if (!lease) return { ok: false, error: "alreadyDone" };
@@ -141,7 +143,7 @@ export async function vacateTenantLease(formData: FormData): Promise<VacateLease
       });
     }
     vacated = { refunded: refundAmount, depositBefore: Number(lease.currentDownpaymentBalance), movedOutOn: moveOutISO };
-    return { ok: true };
+    return { ok: true, tenantId: lease.tenantId, nextStart: nextMonthStartISO(moveOutISO) };
   });
   if (vacated) {
     await recordAudit(user, {
@@ -216,8 +218,24 @@ export async function updateMoveOutDate(formData: FormData): Promise<MoveOutDate
   return { ok: true };
 }
 
-export async function addTenantToUnit(formData: FormData) {
-  await requireCurrentUser();
+export type AddTenantWarning =
+  // The unit's previous tenant is still charged for the new tenant's first month (or later).
+  | { ok: false; error: "overlapUnit"; month: string; tenantName: string }
+  // This tenant's former shop is still charged for the new shop's first month (or later).
+  | { ok: false; error: "overlapTenant"; month: string; unitLabel: string; propertyName: string }
+  // A tenant with the same name or phone number is already on record.
+  | { ok: false; error: "duplicateTenant"; matches: { id: string; name: string; contactInfo: string | null }[] };
+
+// Month key of the day a non-active lease stopped being charged.
+function leaseEndMonth(lease: { movedOutAt: Date | null; endDate: Date | null }) {
+  const end = lease.movedOutAt ?? lease.endDate;
+  return end ? dhakaISO(end).slice(0, 7) : null;
+}
+
+// Saves the lease and redirects; returns only a warning the person must confirm first
+// (sent back with confirmOverlap / confirmDuplicate set) or that changes what they meant to do.
+export async function addTenantToUnit(formData: FormData): Promise<AddTenantWarning> {
+  const user = await requireCurrentUser();
   const locale = await getLocale();
   const unitId = formData.get("unitId") as string;
   const propertyId = formData.get("propertyId") as string;
@@ -267,14 +285,60 @@ export async function addTenantToUnit(formData: FormData) {
   // The agreement copy attaches to the LEASE itself, so it applies either way.
   const agreementDocumentUrl = str(formData, "agreementDocumentUrl");
   const agreementDocumentFileType = str(formData, "agreementDocumentFileType");
+  const startMonth = startDate.slice(0, 7);
+  const confirmOverlap = formData.get("confirmOverlap") === "1";
+  const confirmDuplicate = formData.get("confirmDuplicate") === "1";
 
-  await prisma.$transaction(async (tx) => {
+  const warning = await prisma.$transaction(async (tx): Promise<AddTenantWarning | null> => {
     // The unit must belong to the property in the form, and must not already have an active tenant —
     // a double click or a stale page would otherwise create a second lease and a second deposit entry.
     const unit = await tx.unit.findFirst({ where: { id: unitId, unitType: { propertyId } }, select: { id: true } });
     if (!unit) throw new Error("Unit not found in this property");
     const occupied = await tx.tenantLease.findFirst({ where: { unitId, status: "ACTIVE" }, select: { id: true } });
     if (occupied) throw new Error("This unit already has an active tenant");
+
+    if (!confirmOverlap) {
+      // Rent is charged by whole month, so two leases sharing a month both owe it.
+      const previous = await tx.tenantLease.findMany({
+        where: { unitId, status: { not: "ACTIVE" } },
+        select: { movedOutAt: true, endDate: true, tenant: { select: { name: true } } },
+      });
+      const clash = previous.find((lease) => {
+        const end = leaseEndMonth(lease);
+        return end !== null && end >= startMonth;
+      });
+      if (clash) return { ok: false, error: "overlapUnit", month: leaseEndMonth(clash)!, tenantName: clash.tenant.name };
+
+      if (tenantMode === "existing" && existingTenantId) {
+        const former = await tx.tenantLease.findMany({
+          where: { tenantId: existingTenantId, status: { not: "ACTIVE" } },
+          select: {
+            movedOutAt: true,
+            endDate: true,
+            unit: { select: { label: true, unitType: { select: { property: { select: { name: true } } } } } },
+          },
+        });
+        const own = former.find((lease) => {
+          const end = leaseEndMonth(lease);
+          return end !== null && end >= startMonth;
+        });
+        if (own) {
+          return {
+            ok: false,
+            error: "overlapTenant",
+            month: leaseEndMonth(own)!,
+            unitLabel: own.unit.label,
+            propertyName: own.unit.unitType.property.name,
+          };
+        }
+      }
+    }
+
+    if (tenantMode === "new" && !confirmDuplicate) {
+      const everyone = await tx.tenant.findMany({ select: { id: true, name: true, contactInfo: true } });
+      const matches = findSimilarTenants(everyone, str(formData, "newTenantName")!, str(formData, "newTenantContact"));
+      if (matches.length > 0) return { ok: false, error: "duplicateTenant", matches: matches.slice(0, 5) };
+    }
 
     let tenantId = existingTenantId;
     if (tenantMode === "new") {
@@ -345,6 +409,7 @@ export async function addTenantToUnit(formData: FormData) {
           method: downpaymentMethod,
           tenantLeaseId: lease.id,
           date: new Date(startDate),
+          recordedByUserId: user.id,
         },
       });
     }
@@ -360,7 +425,9 @@ export async function addTenantToUnit(formData: FormData) {
         },
       });
     }
+    return null;
   });
+  if (warning) return warning;
 
   // Reachable from both a unit's own popup (per-property page) and the
   // cross-property global Add Tenant dialog on /tenants — each redirects
@@ -368,7 +435,7 @@ export async function addTenantToUnit(formData: FormData) {
   // actions in this codebase.
   const returnTo = str(formData, "returnTo") ?? `/properties/${propertyId}`;
   revalidatePath(returnTo);
-  redirect({ href: returnTo, locale });
+  return redirect({ href: returnTo, locale });
 }
 
 // Units of one property, flat and labelled, for the edit-bill dialog's unit

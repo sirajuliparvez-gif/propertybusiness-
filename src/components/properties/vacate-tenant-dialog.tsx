@@ -116,8 +116,13 @@ export function VacateTenantDialog({
                 return;
               }
               toast.success(t("moveOutDone", { name: tenantName, unit: unitLabel }), {
-                action: { label: t("moveOutAddTenant"), onClick: () => router.push("/vacant-units") },
-                duration: 10000,
+                // The same tenant moving to another shop, or a new tenant for this one.
+                action: {
+                  label: t("moveOutSeatElsewhere"),
+                  onClick: () => router.push(`/tenants?add=tenant&tenant=${result.tenantId}&start=${result.nextStart}`),
+                },
+                cancel: { label: t("moveOutAddTenant"), onClick: () => router.push("/vacant-units") },
+                duration: 15000,
               });
               setOpen(false);
               // Refresh either way so the row moves to the other tab even when returnTo is this page.
