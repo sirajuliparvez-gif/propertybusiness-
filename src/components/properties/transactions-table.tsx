@@ -216,7 +216,7 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
             {filtered.map((tx) => (
               <TableRow key={tx.id}>
                 <TableCell className="font-mono text-muted-foreground">{formatDate(tx.date, locale)}</TableCell>
-                <TableCell>
+                <TableCell className="max-w-44 whitespace-normal">
                   {tx.propertyId ? (
                     <Link
                       href={`/properties/${tx.propertyId}`}

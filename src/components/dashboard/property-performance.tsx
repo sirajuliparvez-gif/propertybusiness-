@@ -74,7 +74,8 @@ export function PropertyPerformance({ data }: { data: Performance }) {
     );
   }
 
-  const byExpense = [...data].sort((a, b) => b.expense - a.expense).slice(0, 5);
+  // Only properties that actually spent something; a list of ৳0 rows said nothing.
+  const byExpense = [...data].filter((p) => p.expense > 0).sort((a, b) => b.expense - a.expense).slice(0, 5);
   const byProfit = [...data].filter((p) => p.net > 0).sort((a, b) => b.net - a.net).slice(0, 5);
   const atLoss = [...data].filter((p) => p.net < 0).sort((a, b) => a.net - b.net).slice(0, 5);
 

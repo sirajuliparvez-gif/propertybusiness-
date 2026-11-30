@@ -657,15 +657,7 @@ export function toNotificationList(data: ActionRequiredData): NotificationItem[]
       href: "/tenants",
     });
   }
-  for (const m of data.missingDocuments) {
-    items.push({
-      id: m.id,
-      title: m.label,
-      subtitle: "bellMissingDocument",
-      tone: "destructive",
-      href: "/tenants",
-    });
-  }
+  // Missing documents stay on the dashboard tab; 100+ of them buried the bell's money alerts.
   for (const g of data.guestCheckIns) {
     items.push({
       id: `in-${g.id}`,
