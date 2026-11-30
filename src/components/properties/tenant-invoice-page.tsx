@@ -236,6 +236,8 @@ export default async function TenantInvoicePage({
       key={`${invoicePaymentSnapshot(receiptLines)}:${printIssue?.revision ?? 0}:${receive ?? ""}`}
       tenantLeaseId={tenant.id}
       tenantName={tenant.tenantName}
+      unitLabel={tenant.unitLabel}
+      propertyName={tenant.propertyName}
       propertyId={tenant.propertyId}
       month={selectedMonth}
       lines={receiptLines}

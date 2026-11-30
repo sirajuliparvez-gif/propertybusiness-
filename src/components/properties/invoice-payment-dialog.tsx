@@ -25,9 +25,12 @@ function readCents(value: string) {
 }
 
 export function InvoicePaymentDialog({
-  tenantName, tenantLeaseId, propertyId, month, returnTo, lines, reconciliation, inline = false,
+  tenantName, unitLabel, propertyName, tenantLeaseId, propertyId, month, returnTo, lines, reconciliation, inline = false,
 }: {
   tenantName: string;
+  // Shown with the name so whoever takes the money can check it is the right shop.
+  unitLabel?: string;
+  propertyName?: string;
   tenantLeaseId: string;
   propertyId: string;
   month: string;
@@ -97,7 +100,10 @@ export function InvoicePaymentDialog({
 
   const paymentForm = (
     <>
-        <p className="text-sm font-medium">{tenantName} · {monthLabel(month, locale)}</p>
+        <div className="rounded-lg bg-muted/60 px-3 py-2">
+          <p className="text-sm font-semibold">{unitLabel ? `${t("rentCardShop", { unit: unitLabel })} · ` : ""}{tenantName}</p>
+          <p className="text-xs text-muted-foreground">{[propertyName, monthLabel(month, locale)].filter(Boolean).join(" · ")}</p>
+        </div>
         <form className="grid gap-4" action={(formData) => {
           if (!valid || !validSplit || pending || session?.blocked) return;
           startTransition(async () => {
@@ -285,7 +291,9 @@ export function InvoicePaymentDialog({
           {date ? <p className="text-sm text-muted-foreground" role="status">
             {t("collectionCashMonthHint", { month: monthLabel(date.slice(0, 7), locale) })}
           </p> : null}
-          <Button type="submit" disabled={!valid || !validSplit || !date || date > today || pending || session?.blocked}>{t("invoicePaymentSave")}</Button>
+          <Button type="submit" disabled={!valid || !validSplit || !date || date > today || pending || session?.blocked}>
+            {valid ? t("invoicePaymentSaveAmount", { amount: money(amount) }) : t("invoicePaymentSave")}
+          </Button>
         </form>
     </>
   );

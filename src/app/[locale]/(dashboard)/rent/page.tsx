@@ -65,7 +65,7 @@ export default async function RentCollectionPage({
         </Button>
       </div>
     ) : null}
-    <RentBillSearch markets={markets} month={rentCollection.selectedMonth} query={query}
+    <RentBillSearch markets={markets} month={rentCollection.selectedMonth} months={rentCollection.availableMonths} query={query}
       marketId={marketId} billMonth={lookupMonth} error={searchError} />
     <MobileRentList key={tenantLeaseId ?? "all"} {...rentCollection} tenantLeaseId={tenantLeaseId} />
     <div className="hidden min-w-0 flex-1 flex-col gap-6 md:flex">
