@@ -67,7 +67,7 @@ export function RecordPayrollPaymentDialog({
   const locale = useLocale();
   const [isPending, startTransition] = useTransition();
   const [mode, setMode] = useState<Mode>(initialMode);
-  const [method, setMethod] = useState("NONE");
+  const [method, setMethod] = useState("CASH");
   const [amount, setAmount] = useState(String(defaultAmount || ""));
   const totalOverdueAmount = overdueMonths.reduce((sum, m) => sum + m.gap, 0);
   const [overdueAmount, setOverdueAmount] = useState(String(totalOverdueAmount || ""));
@@ -122,14 +122,14 @@ export function RecordPayrollPaymentDialog({
           ) : null}
 
           {!billingMonth && overdueMonths.length > 0 ? (
-            <FormField label={t("paymentMode")} htmlFor="payrollModeTabs">
+            <FormField label={t("payrollPaymentMode")} htmlFor="payrollModeTabs">
               <Tabs value={mode} onValueChange={(v) => setMode(v as Mode)}>
                 <TabsList className="h-8 w-full">
                   <TabsTrigger value="cash" className="flex-1 text-xs">
                     {t("cashPayment")}
                   </TabsTrigger>
                   <TabsTrigger value="overdue" className="flex-1 text-xs">
-                    {t("settleOverdue")}
+                    {t("payrollSettleOverdue")}
                   </TabsTrigger>
                 </TabsList>
               </Tabs>

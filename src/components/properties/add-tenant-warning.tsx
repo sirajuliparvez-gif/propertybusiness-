@@ -61,6 +61,7 @@ export function AddTenantWarningPanel({
     <div role="alert" className="flex flex-col gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm sm:col-span-2">
       <p className="flex gap-2 font-medium text-amber-800 dark:text-amber-300">
         <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+        {warning.error === "overlapUnit" && warning.unitLabel ? `${t("unit")} ${warning.unitLabel}: ` : null}
         {warning.error === "overlapUnit"
           ? t("addTenantOverlapUnit", { tenant: warning.tenantName, month: monthLabel(warning.month, locale) })
           : warning.error === "overlapTenant"

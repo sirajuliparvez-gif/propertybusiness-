@@ -1,4 +1,6 @@
-import { dhakaISO, dhakaNow, dhakaTodayISO } from "@/lib/dhaka-time";
+import { dhakaISO, dhakaNow } from "@/lib/dhaka-time";
+import { utilityBillEditors } from "@/components/properties/utility-bill-editors";
+import { isBillReady, startingChoice } from "@/lib/rent-bill-ready";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { ArrowLeft, Droplet, Flame, History, House, ReceiptText, Zap } from "lucide-react";
@@ -15,9 +17,6 @@ import { CashMemoHandwritingRow, CashMemoHeader, CashMemoReading, CashMemoSignat
 import { BillFormSession, BillMonthContent } from "@/components/properties/bill-form-session";
 import { InvoiceMonthSelect } from "@/components/properties/invoice-month-select";
 import { InvoicePaymentDialog } from "@/components/properties/invoice-payment-dialog";
-import { AddMeterBill, InvoiceUtilityFields } from "@/components/properties/invoice-utility-fields";
-import { getPreviousTenantMeterReading } from "@/lib/actions/utility-bills";
-import { EditUtilityBillDialog } from "@/components/properties/edit-utility-bill-dialog";
 import { InvoiceAddUtilityBillDialog } from "@/components/properties/add-utility-bill-dialog";
 import { invoicePaymentSnapshot } from "@/lib/invoice-payment";
 import { InvoicePrintButton } from "@/components/properties/invoice-print-button";
@@ -25,7 +24,7 @@ import { rentTermsDueAmount, resolveRentTermsForMonth } from "@/lib/rent-terms";
 import { RentBillPrintForm } from "@/components/properties/rent-bill-print-form";
 import { RecordTenantRentPaymentDialog } from "@/components/properties/record-tenant-rent-payment-dialog";
 import { paymentMonthRange, previousPaymentMonth } from "@/lib/payment-month";
-import { arrearsCandidates, limitToPrintedBill, rentBillPrintKeys, rentBillPrintRows, type RentBillPrintRow } from "@/lib/rent-bill-print";
+import { arrearsCandidates, limitToPrintedBill, rentBillPrintRows, type RentBillPrintRow } from "@/lib/rent-bill-print";
 import { formatRentBillNumber, legacyRentBillNumber } from "@/lib/rent-bill-number";
 import { resolveInvoiceMonth } from "@/lib/payment-month";
 import { prisma } from "@/lib/prisma";
@@ -184,7 +183,7 @@ export default async function TenantInvoicePage({
   const invoiceBasePath = `/${fromRent ? "rent" : "tenants"}/${id}/invoice`;
   const invoicePath = `${invoiceBasePath}?${invoiceQuery}`;
   const rentListPath = `/rent?month=${selectedMonth}${tenantScope === "1" ? `&tenant=${encodeURIComponent(id)}` : ""}`;
-  const [printIssue, assignedNumber] = await Promise.all([
+  const [printIssue, assignedNumber, readyBill] = await Promise.all([
     fromRent ? prisma.rentBillPrint.findFirst({
       where: { tenantLeaseId: id, month: selectedMonth }, orderBy: { revision: "desc" },
     }) : null,
@@ -192,6 +191,7 @@ export default async function TenantInvoicePage({
       where: { tenantLeaseId_month: { tenantLeaseId: id, month: selectedMonth } },
       select: { serial: true, property: { select: { billMarketCode: true } } },
     }),
+    fromRent ? prisma.rentBillReady.findUnique({ where: { tenantLeaseId_month: { tenantLeaseId: id, month: selectedMonth } } }) : null,
   ]);
   const printed = printIssue ? printIssue.rows as RentBillPrintRow[] : null;
   const monthlyLines = paymentLines.filter((line) => line.month === selectedMonth);
@@ -250,51 +250,8 @@ export default async function TenantInvoicePage({
       } : undefined}
     />
   ) : null;
-  const currentBills = [...monthBills, ...companyBorneBills];
-  const today = dhakaTodayISO();
-  const defaultBillDate = selectedMonth === nowMonth ? today : `${selectedMonth}-10`;
-  const newBillDate = defaultBillDate < leaseStartDay ? leaseStartDay : defaultBillDate;
   const canEditPrintedBills = fromRent && canCollect && !(embedded && receive === "1");
-  const canAddBill = canEditPrintedBills && newBillDate.startsWith(selectedMonth);
-  const previousForNewBill = canAddBill && !currentBills.some(({ type }) => type === "ELECTRICITY") ? await getPreviousTenantMeterReading(id, newBillDate) : null;
-  const utilityEditors = canEditPrintedBills ? Object.fromEntries(
-    rentBillPrintKeys.filter((type) => type !== "RENT").map((type) => {
-      const bills = currentBills.filter((bill) => bill.type === type);
-      const fixedAmount = tenant.utilityBillDefaults.find((item) => item.type === type)?.amount ?? null;
-      const label = utilityTypeLabels[type];
-      const newBill = canAddBill && !bills.length ? <InvoiceUtilityFields key={`new-${type}`}
-        leaseId={id} month={selectedMonth} dueDate={newBillDate} type={type} label={label}
-        fixedAmount={fixedAmount} previous={type === "ELECTRICITY" ? previousForNewBill?.reading : null} /> : null;
-      // A shop with a second electricity meter gets its own, named bill alongside the first.
-      const extraMeterBill = canAddBill && type === "ELECTRICITY" ? <AddMeterBill key={`extra-${bills.length}`}
-        leaseId={id} month={selectedMonth} dueDate={newBillDate} label={label} fixedAmount={null} /> : null;
-      if (!bills.length) return [type, <div key={type}>{newBill}{extraMeterBill}</div>];
-      return [type, (
-        <div key={type}>
-        <ul className="divide-y">
-          {bills.map((bill) => {
-            const billKey = JSON.stringify([bill.type, bill.amount, bill.paidAmount, bill.dueDate, bill.paidByCompany,
-              bill.meterReading, bill.previousMeterReadingOverride]);
-            return (
-              <li key={bill.id} className="py-1">
-                <InvoiceUtilityFields key={billKey + "-inline"} leaseId={id} month={selectedMonth}
-                  dueDate={dhakaISO(bill.dueDate)} type={type} label={label} fixedAmount={fixedAmount}
-                  previous={bill.previousMeterReading} bill={bill}
-                  dateLabel={formatDate(bill.dueDate, locale) + (paidByCompany(bill) ? ` · ${t("paidByCompanyBadge")}` : "")}
-                  editAction={<EditUtilityBillDialog
-                    key={bill.id}
-                    bill={bill} returnTo={invoicePath} fixedUnitId={bill.unitId}
-                    invoice={{ leaseId: id, month: selectedMonth, startDate: leaseStartDay }}
-                  />} />
-              </li>
-            );
-          })}
-        </ul>
-        {extraMeterBill}
-        </div>
-      )];
-    }),
-  ) : undefined;
+  const utilityEditors = canEditPrintedBills ? await utilityBillEditors(tenant, id, selectedMonth, invoicePath) : undefined;
   // Months before the app started tracking dues can be added to the bill by hand.
   const olderDueMonths = (() => {
     const first = dhakaISO(tenant.startDate).slice(0, 7);
@@ -304,7 +261,10 @@ export default async function TenantInvoicePage({
     return paymentMonthRange(first, last, 600).filter((month) => !recorded.has(month));
   })();
   const printForm = fromRent ? (
-    <RentBillPrintForm key={`${selectedMonth}:${printIssue?.revision ?? 0}:${print ?? ""}:${arrears ?? ""}`}
+    <RentBillPrintForm key={`${selectedMonth}:${printIssue?.revision ?? 0}:${print ?? ""}:${arrears ?? ""}:${readyBill?.preparedAt.getTime() ?? 0}`}
+      choice={startingChoice(readyBill, printIssue)}
+      readyNote={readyBill && isBillReady(readyBill.preparedAt, printIssue?.printedAt)
+        ? t("rentBillReadyNote", { name: readyBill.preparedByName ?? "—", date: formatDate(readyBill.preparedAt, locale) }) : undefined}
       arrearsOnly={arrears === "1"} leaseId={id} month={selectedMonth} rows={rentBillPrintRows(tenant, selectedMonth)}
       printed={printed} revision={printIssue?.revision ?? 0} prepare={print === "1"} returnTo={rentListPath}
       utilityEditors={utilityEditors} arrearsCandidates={earlierDues}

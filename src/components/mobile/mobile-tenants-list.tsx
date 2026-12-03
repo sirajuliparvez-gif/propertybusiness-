@@ -105,25 +105,27 @@ export function MobileTenantsList({ tenants, directory = false }: { tenants: Pro
                   >
                     <InitialAvatar name={tn.tenantName} />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{tn.tenantName}</p>
-                      <p className="truncate text-xs text-muted-foreground">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="min-w-0 text-sm font-medium break-words">{tn.tenantName}</p>
+                        <p className="shrink-0 font-mono text-sm font-semibold tabular-nums">
+                          {formatTaka(tn.monthlyRentAmount + tn.serviceChargeAmount)}
+                        </p>
+                      </div>
+                      <p className="text-xs break-words text-muted-foreground">
                         {tn.propertyName} · {tn.unitLabel}
                         {isFormer && tn.leftOn ? ` · ${t("vacatedOn")}: ${formatDate(tn.leftOn, locale)}` : ""}
                       </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p className="font-mono text-sm font-semibold tabular-nums">
-                        {formatTaka(tn.monthlyRentAmount + tn.serviceChargeAmount)}
-                      </p>
-                      {isFormer ? (
-                        <Badge className={cn("border-transparent", tn.formerDueAmount > 0 ? "bg-destructive/10 text-destructive" : "bg-success/15 text-success")}>
-                          {tn.formerDueAmount > 0 ? t("leftDue", { amount: formatTaka(tn.formerDueAmount) }) : t("leftNoDue")}
-                        </Badge>
-                      ) : directory ? (
-                        <Badge variant="outline">{t("activeLeaseLabel")}</Badge>
-                      ) : (
-                        <StatusPill status={rentPillStatus(tn.rentStatus, tn.rentPastDue)} labels={rentStatusLabels} />
-                      )}
+                      <div className="mt-1">
+                        {isFormer ? (
+                          <Badge className={cn("border-transparent", tn.formerDueAmount > 0 ? "bg-destructive/10 text-destructive" : "bg-success/15 text-success")}>
+                            {tn.formerDueAmount > 0 ? t("leftDue", { amount: formatTaka(tn.formerDueAmount) }) : t("leftNoDue")}
+                          </Badge>
+                        ) : directory ? (
+                          <Badge variant="outline">{t("activeLeaseLabel")}</Badge>
+                        ) : (
+                          <StatusPill status={rentPillStatus(tn.rentStatus, tn.rentPastDue)} labels={rentStatusLabels} />
+                        )}
+                      </div>
                     </div>
                   </Link>
                   {!directory ? <Link

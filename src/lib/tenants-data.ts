@@ -4,6 +4,7 @@ import { cache } from "react";
 import { dhakaNow, dhakaMonthKey } from "@/lib/dhaka-time";
 import { prisma } from "@/lib/prisma";
 import { computeServiceChargeAmount } from "@/lib/service-charge";
+import { isBillReady } from "@/lib/rent-bill-ready";
 import { attachElectricityConsumption } from "@/lib/electricity-consumption";
 import { serializeUtilityBillDefaults } from "@/lib/utility-bill-defaults";
 import {
@@ -69,6 +70,7 @@ export const getAllTenantsData = cache(async function getAllTenantsData() {
                     startDate: true,
                     movedOutAt: true,
                     endDate: true,
+                    tenantId: true,
                     tenant: { select: { name: true, contactInfo: true } },
                     // Every recorded month, not just the latest — overdueAmount
                     // below needs the full history to sum arrears correctly
@@ -174,6 +176,7 @@ export const getAllTenantsData = cache(async function getAllTenantsData() {
           const currentEntry = ledger[ledger.length - 1] ?? null;
           return {
             id: tl.id,
+            tenantId: tl.tenantId,
             tenantName: tl.tenant.name,
             contactInfo: tl.tenant.contactInfo,
             propertyId: p.id,
@@ -281,7 +284,7 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
   const selectedMonth = resolveRentCollectionMonth(requestedMonth, currentMonth);
   const activeTenants = data.tenants.filter((t) => t.leaseStatus === "ACTIVE" && (!tenantLeaseId || t.id === tenantLeaseId));
   const leaseFilter = { in: activeTenants.map((tenant) => tenant.id) };
-  const [selectedRows, recordedMonths, printed, received] = await Promise.all([
+  const [selectedRows, recordedMonths, printed, received, readied] = await Promise.all([
     prisma.rentPayment.findMany({
       where: { tenantLeaseId: leaseFilter, month: selectedMonth },
       select: {
@@ -318,7 +321,12 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
       },
       _max: { date: true },
     }),
+    prisma.rentBillReady.findMany({
+      where: { tenantLeaseId: leaseFilter, month: selectedMonth },
+      select: { tenantLeaseId: true, preparedAt: true },
+    }),
   ]);
+  const readyByLease = new Map(readied.map((item) => [item.tenantLeaseId, item.preparedAt]));
   const trackedMonths = currentMonth >= LEDGER_START_MONTH
     ? paymentMonthRange(LEDGER_START_MONTH, currentMonth, 600)
     : [];
@@ -354,6 +362,8 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
       selectedPaidAmount: paidAmount,
       selectedDueAmount: dueAmount,
       printRevision: print?.revision ?? 0,
+      // Prepared and still waiting to be printed.
+      readyAt: isBillReady(readyByLease.get(tenant.id), print?.printedAt) ? readyByLease.get(tenant.id)! : null,
       lastPrintedAt: print?.printedAt ?? null,
       lastReceivedAt: receivedByLease.get(tenant.id) ?? null,
     }];

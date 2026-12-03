@@ -443,6 +443,7 @@ model TenantLease {
   rentBillNumbers        RentBillNumber[]
   rentBillPrints         RentBillPrint[]
   rentBillReceiptChecks  RentBillReceiptCheck[]
+  rentBillReadies        RentBillReady[]
 
   @@index([unitId])
   @@index([tenantId])
@@ -479,6 +480,19 @@ model RentBillPrint {
   printedAt     DateTime @default(now())
 
   @@id([tenantLeaseId, month, revision])
+}
+
+// A bill one person has prepared (which charges and earlier dues go on it) for another to print later.
+model RentBillReady {
+  tenantLeaseId  String
+  tenantLease    TenantLease @relation(fields: [tenantLeaseId], references: [id], onDelete: Cascade)
+  month          String
+  selected       Json
+  arrearsIds     Json
+  preparedByName String?
+  preparedAt     DateTime    @default(now())
+
+  @@id([tenantLeaseId, month])
 }
 
 model RentBillReceiptCheck {

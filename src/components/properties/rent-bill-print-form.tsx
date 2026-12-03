@@ -8,22 +8,32 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CashMemoHeader, CashMemoReading, CashMemoSignatures, cashMemoClassName } from "@/components/properties/cash-memo";
 import { useRouter } from "@/i18n/navigation";
-import { confirmRentBillPrint, reserveRentBillNumber } from "@/lib/actions/rent-bill-print";
+import { confirmRentBillPrint, reserveRentBillNumber, saveRentBillReady } from "@/lib/actions/rent-bill-print";
+import type { BillChoice } from "@/lib/rent-bill-ready";
 import { addOlderRentDue } from "@/lib/actions/tenant-rent";
 import { addOlderUtilityDue } from "@/lib/actions/utility-bills";
 import { paymentMonthRange, previousPaymentMonth } from "@/lib/payment-month";
 import { Input } from "@/components/ui/input";
 import { useBillDraft, useBillSession } from "@/components/properties/bill-form-session";
 import { formatTaka, monthLabel } from "@/lib/format";
+import { combineBillRows } from "@/lib/combined-bill";
 import { arrearsRow, isSmallLeftover, type ArrearsCandidate, type RentBillPrintKey, type RentBillPrintRow } from "@/lib/rent-bill-print";
 
 const money = (cents: number) => formatTaka(cents / 100, 2);
+
+// One of several units billed together on this form. Its dues are listed with ids "leaseId:id".
+export type BillUnit = {
+  leaseId: string; unit: string; revision: number; billNumber: string;
+  rows: RentBillPrintRow[]; arrears: ArrearsCandidate[];
+  olderDueMonths: string[]; olderRentByMonth: Record<string, number>; leaseStartMonth: string;
+  choice: BillChoice | null;
+};
 
 const subscribePaper = (notify: () => void) => { window.addEventListener("rentBillPaper", notify); return () => window.removeEventListener("rentBillPaper", notify); };
 const readPaper = () => { try { return localStorage.getItem("rentBillPaper") === "A5" ? "A5" as const : "A4" as const; } catch { return "A4" as const; } };
 
 export function RentBillPrintForm({
-  leaseId, month, rows, printed, printedDate, revision, header, prepare, returnTo, embedded = false, utilityEditors, arrearsCandidates = [], olderDueMonths = [], olderRentByMonth = {}, canAddDue = false, leaseStartMonth = "", arrearsOnly = false,
+  leaseId, month, rows, printed, printedDate, revision, header, prepare, returnTo, embedded = false, utilityEditors, arrearsCandidates: singleCandidates = [], olderDueMonths: singleOlderMonths = [], olderRentByMonth: singleOlderRent = {}, canAddDue = false, leaseStartMonth: singleStartMonth = "", arrearsOnly = false, units, choice = null, readyNote,
 }: {
   leaseId: string;
   month: string;
@@ -47,6 +57,11 @@ export function RentBillPrintForm({
   leaseStartMonth?: string;
   // Opened from the arrears page: a bill for the earlier dues only, without this month's charges.
   arrearsOnly?: boolean;
+  // Several units of one tenant on one bill: `rows` is then their total.
+  units?: BillUnit[];
+  // What was saved (or last printed) for this bill, and who saved it if it is still waiting to print.
+  choice?: BillChoice | null;
+  readyNote?: string;
 }) {
   const t = useTranslations("Properties");
   const locale = useLocale();
@@ -57,6 +72,15 @@ export function RentBillPrintForm({
   const [printedDraft, setPrintedDraft] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [addingDue, setAddingDue] = useState(false);
+  // A due added by hand belongs to one unit.
+  const [dueUnitId, setDueUnitId] = useState(units?.[0]?.leaseId ?? leaseId);
+  const dueUnit = units?.find((unit) => unit.leaseId === dueUnitId);
+  const olderDueMonths = dueUnit?.olderDueMonths ?? singleOlderMonths;
+  const olderRentByMonth = dueUnit?.olderRentByMonth ?? singleOlderRent;
+  const leaseStartMonth = dueUnit?.leaseStartMonth ?? singleStartMonth;
+  const arrearsCandidates = units
+    ? units.flatMap((unit) => unit.arrears.map((due) => ({ ...due, id: `${unit.leaseId}:${due.id}`, meterLabel: due.meterLabel ?? null, unit: unit.unit })))
+    : singleCandidates.map((due) => ({ ...due, unit: null as string | null }));
   const [dueKind, setDueKind] = useState<"RENT" | "ELECTRICITY" | "GAS" | "WASTE" | "SECURITY" | "OTHER">(olderDueMonths.length ? "RENT" : "ELECTRICITY");
   const [dueMonth, setDueMonth] = useState("");
   const [dueYear, setDueYear] = useState("");
@@ -70,10 +94,17 @@ export function RentBillPrintForm({
   // A bill that is already printed keeps its lines; only a new dues-only bill leaves out this month's charges.
   const duesOnly = arrearsOnly && !printed;
   const draftKey = duesOnly ? `print:${month}:dues` : `print:${month}`;
+  const unitChoices = units?.flatMap((unit) => unit.choice ? [unit] : []) ?? [];
   const [selected, setSelected] = useBillDraft<RentBillPrintKey[]>(`${draftKey}:selected`, () =>
-    duesOnly ? [] : (printed ?? rows).flatMap(({ key }) => key === "ARREARS" ? [] : [key]));
+    duesOnly ? []
+      : unitChoices.length ? [...new Set(unitChoices.flatMap((unit) => unit.choice!.selected))]
+      : choice ? choice.selected
+      : (printed ?? rows).flatMap(({ key }) => key === "ARREARS" ? [] : [key]));
   // A bill already printed keeps what it carried; a new one starts with the small leftovers added.
-  const [chosenArrears, setChosenArrears] = useBillDraft<string[]>(`${draftKey}:arrears`, () => printed
+  const [chosenArrears, setChosenArrears] = useBillDraft<string[]>(`${draftKey}:arrears`, () => unitChoices.length
+    ? unitChoices.flatMap((unit) => unit.choice!.arrearsIds.map((id) => `${unit.leaseId}:${id}`))
+    : choice ? choice.arrearsIds
+    : printed
     ? printed.find(({ key }) => key === "ARREARS")?.lines.map(({ id }) => id) ?? []
     : (duesOnly ? arrearsCandidates : arrearsCandidates.filter(isSmallLeftover)).map(({ id }) => id));
   const labels = {
@@ -83,11 +114,19 @@ export function RentBillPrintForm({
     SECURITY: t("utilityTypeSecurity"), OTHER: t("cashMemoOtherCharges"),
   };
   const arrears = arrearsRow(arrearsCandidates, chosenArrears);
-  const draft = [...rows.filter(({ key }) => key !== "ARREARS" && selected.includes(key as RentBillPrintKey)), ...(arrears ? [arrears] : [])];
-  const dueLabel = (due: ArrearsCandidate) => {
+  // What each unit contributes, in the shape its own bill record keeps.
+  const unitDrafts = units?.map((unit) => {
+    const ids = chosenArrears.flatMap((id) => id.startsWith(`${unit.leaseId}:`) ? [id.slice(unit.leaseId.length + 1)] : []);
+    const own = arrearsRow(unit.arrears, ids);
+    return { ...unit, ids, draft: [...unit.rows.filter(({ key }) => key !== "ARREARS" && selected.includes(key as RentBillPrintKey)), ...(own ? [own] : [])] };
+  });
+  const draft = unitDrafts
+    ? combineBillRows(unitDrafts.map((unit) => ({ unit: unit.unit, rows: unit.draft })))
+    : [...rows.filter(({ key }) => key !== "ARREARS" && selected.includes(key as RentBillPrintKey)), ...(arrears ? [arrears] : [])];
+  const dueLabel = (due: ArrearsCandidate & { unit?: string | null }) => {
     const what = due.kind === "rent" ? t("invoiceRentLabel")
       : `${labels[(due.type ?? "OTHER") as keyof typeof labels]}${due.meterLabel ? ` · ${due.meterLabel}` : ""}`;
-    return `${what} · ${monthLabel(due.month, locale)}`;
+    return `${due.unit ? `${t("unit")} ${due.unit} · ` : ""}${what} · ${monthLabel(due.month, locale)}`;
   };
   // "৳9,470 of ৳9,500 already received" — shown when only the balance of a charge is still due.
   const dueNote = (due: ArrearsCandidate) => due.paidCents > 0
@@ -101,7 +140,19 @@ export function RentBillPrintForm({
     if (session?.blocked) return;
     startTransition(async () => {
       try {
-        if (!billNumber) {
+        if (units) {
+          // Every unit gets its own number on record; the bill shows the first unit's.
+          const numbers: string[] = [];
+          for (const unit of units) {
+            const number = unit.billNumber || await reserveRentBillNumber(unit.leaseId, month);
+            if (!number) {
+              toast.error(t("rentBillNumberFailed"));
+              return;
+            }
+            numbers.push(number);
+          }
+          flushSync(() => setBillNumber(numbers[0]));
+        } else if (!billNumber) {
           const assigned = await reserveRentBillNumber(leaseId, month);
           if (!assigned) {
             toast.error(t("rentBillNumberFailed"));
@@ -118,11 +169,45 @@ export function RentBillPrintForm({
     });
   }
 
+  function saveReady() {
+    if (session?.blocked) return;
+    // A bill typed into a charge but not saved would be missing from the prepared bill.
+    if (session && [...session.drafts.keys()].some((key) => key.startsWith("utility:"))) {
+      toast.error(t("rentBillReadyUnsaved"));
+      return;
+    }
+    startTransition(async () => {
+      try {
+        const bills = unitDrafts
+          ? unitDrafts.map((unit) => ({ leaseId: unit.leaseId, selected: [...selected], arrearsIds: unit.ids }))
+          : [{ leaseId, selected: [...selected], arrearsIds: arrears?.lines.map(({ id }) => id) ?? [] }];
+        if (await saveRentBillReady(month, bills)) {
+          toast.success(t("rentBillReadySaved"));
+          session?.clear(`${draftKey}:`);
+          if (embedded && window.parent !== window) window.parent.postMessage("rent-bill-print-saved", window.location.origin);
+          else router.push(returnTo);
+          return;
+        }
+      } catch {
+        // Keep the selection on screen.
+      }
+      toast.error(t("rentBillReadyFailed"));
+    });
+  }
+
   function confirm() {
     if (session?.blocked || printedDraft !== draftSnapshot) return;
     startTransition(async () => {
       try {
-        if (await confirmRentBillPrint(leaseId, month, revision, arrears ? [...selected, "ARREARS"] : selected, printedDraft, chosenArrears)) {
+        let saved = true;
+        if (unitDrafts) {
+          for (const unit of unitDrafts) {
+            saved = saved && await confirmRentBillPrint(unit.leaseId, month, unit.revision, unit.draft.map(({ key }) => key), JSON.stringify(unit.draft), unit.ids);
+          }
+        } else {
+          saved = await confirmRentBillPrint(leaseId, month, revision, arrears ? [...selected, "ARREARS"] : selected, printedDraft, chosenArrears);
+        }
+        if (saved) {
           toast.success(t("rentBillPrinted"));
           if (embedded && window.parent !== window) {
             window.parent.postMessage("rent-bill-print-saved", window.location.origin);
@@ -151,7 +236,7 @@ export function RentBillPrintForm({
   const intlLocale = locale === "bn" ? "bn-BD" : "en-US";
   const monthsOfYear = dueMonthOptions.filter((option) => option.startsWith(`${selectedYear}-`));
   const dueAmountNumber = Number(dueAmount);
-  const dueItem = (due: ArrearsCandidate) => (
+  const dueItem = (due: ArrearsCandidate & { unit?: string | null }) => (
     <li key={due.id}>
       <label className="flex cursor-pointer items-center gap-3 py-1 text-sm">
         <input type="checkbox" checked={chosenArrears.includes(due.id)}
@@ -170,7 +255,7 @@ export function RentBillPrintForm({
       </label>
     </li>
   );
-  const dueGroup = (title: string, empty: string, dues: ArrearsCandidate[]) => (
+  const dueGroup = (title: string, empty: string, dues: (ArrearsCandidate & { unit?: string | null })[]) => (
     <div className="mt-2">
       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</p>
       {dues.length ? <ul className="divide-y">{dues.map(dueItem)}</ul> : <p className="py-1 text-sm text-muted-foreground">{empty}</p>}
@@ -192,6 +277,15 @@ export function RentBillPrintForm({
       {dueGroup(t("rentBillUtilityDues"), t("rentBillNoUtilityDues"), arrearsCandidates.filter((due) => due.kind === "utility"))}
       {canAddDue && addingDue ? (
         <div className="mt-3 space-y-1 border-t pt-2">
+          {units ? (
+            <label className="flex items-center gap-2 text-sm">
+              {t("unit")}
+              <select value={dueUnitId} onChange={(event) => { setDueUnitId(event.target.value); setDueKind("ELECTRICITY"); setDueYear(""); setDueMonth(""); setDueAmount(""); }}
+                className="h-9 rounded-lg border bg-card px-2 text-sm">
+                {units.map((unit) => <option key={unit.leaseId} value={unit.leaseId}>{unit.unit}</option>)}
+              </select>
+            </label>
+          ) : null}
           <div className="grid gap-2 min-[560px]:grid-cols-[1fr_auto_1fr_1fr_auto]">
             <select aria-label={t("rentBillOlderDueFor")} value={dueKind}
               onChange={(event) => { setDueKind(event.target.value as typeof dueKind); setDueYear(""); setDueMonth(""); setDueAmount(""); }}
@@ -253,14 +347,16 @@ export function RentBillPrintForm({
     if (!dueMonth || !(dueAmountNumber > 0)) return;
     startTransition(async () => {
       try {
-        const result = dueKind === "RENT" ? await addOlderRentDue(leaseId, dueMonth, dueAmountNumber)
-          : await addOlderUtilityDue(leaseId, dueKind, dueMonth, dueAmountNumber);
+        const target = units ? dueUnitId : leaseId;
+        const result = dueKind === "RENT" ? await addOlderRentDue(target, dueMonth, dueAmountNumber)
+          : await addOlderUtilityDue(target, dueKind, dueMonth, dueAmountNumber);
         if (!result.ok) {
           toast.error(t(result.error === "exists" ? "rentBillOlderDueExists" : "rentBillOlderDueFailed"));
           return;
         }
         toast.success(t("rentBillOlderDueAdded"));
-        const newId = "id" in result ? String(result.id) : dueMonth;
+        const ownId = "id" in result ? String(result.id) : dueMonth;
+        const newId = units ? `${target}:${ownId}` : ownId;
         setChosenArrears((previous) => [...previous, newId]);
         setPrintedDraft(null);
         setAddingDue(false);
@@ -328,6 +424,7 @@ export function RentBillPrintForm({
               <h2 className="text-base font-semibold">{t(duesOnly ? "rentBillPrintArrears" : revision ? "rentBillCorrection" : "rentBillPrintOptions")}</h2>
               <p className="text-xs text-muted-foreground">{t("rentBillChooseLines")}</p>
             </div>
+            {readyNote ? <p className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm font-medium">{readyNote}</p> : null}
             <fieldset disabled={pending} className="min-w-0 divide-y rounded-md border">
               {duesOnly ? previousDues : baseRows.filter((row) => row.key === "RENT").map((row) => (
                 <Fragment key={row.key}>{rowLine(row)}{previousDues}</Fragment>
@@ -370,7 +467,8 @@ export function RentBillPrintForm({
                 <option value="A4">{t("rentBillPaperA4")}</option>
                 <option value="A5">{t("rentBillPaperA5")}</option>
               </select>
-              <Button type="button" onClick={print} disabled={!draft.length || pending}><Printer className="size-4" />{t("invoicePrintBill")}</Button>
+              <Button type="button" variant={readyNote ? "outline" : "default"} onClick={saveReady} disabled={!draft.length || pending}>{t("rentBillPrepare")}</Button>
+              <Button type="button" variant={readyNote ? "default" : "outline"} onClick={print} disabled={!draft.length || pending}><Printer className="size-4" />{t("invoicePrintBill")}</Button>
               {printedDraft === draftSnapshot ? (
                 <Button type="button" variant="outline" disabled={pending} onClick={confirm}>{t("rentBillConfirmPrinted")}</Button>
               ) : null}

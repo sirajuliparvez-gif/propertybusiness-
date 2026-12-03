@@ -44,7 +44,7 @@ export function InvoiceUtilityFields({
   const router = useRouter();
   const id = useId();
   const session = useBillSession();
-  const scope = `utility:${month}:${type}:${bill?.id ?? (extraMeter ? "new-meter" : "new")}:`;
+  const scope = `utility:${leaseId}:${month}:${type}:${bill?.id ?? (extraMeter ? "new-meter" : "new")}:`;
   const [previousInput, setPreviousInput] = useBillDraft<string | null>(scope + "previous", null);
   const [current, setCurrent] = useBillDraft(scope + "current", bill?.meterReading?.toString() ?? "");
   const [manualAmount, setManualAmount] = useBillDraft(scope + "amount", bill?.amount.toString() ?? "");

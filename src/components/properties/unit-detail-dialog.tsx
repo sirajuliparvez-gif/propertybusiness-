@@ -60,7 +60,7 @@ export function UnitDetailDialog({
   const [showAddTenant, setShowAddTenant] = useState(false);
   const [tenantMode, setTenantMode] = useState<"existing" | "new">("existing");
   const [newTenantType, setNewTenantType] = useState<"INDIVIDUAL" | "BUSINESS">("INDIVIDUAL");
-  const [downpaymentMethod, setDownpaymentMethod] = useState("NONE");
+  const [downpaymentMethod, setDownpaymentMethod] = useState("CASH");
   const [serviceChargeType, setServiceChargeType] = useState("NONE");
   const [serviceChargeValue, setServiceChargeValue] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -118,54 +118,58 @@ export function UnitDetailDialog({
         </DialogHeader>
 
         <div className="flex flex-col gap-4 text-sm">
-          <div className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-lg border bg-muted/40 p-4">
-            {unit.sizeValue != null ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("sizeValue")}</span>
-                <span className="font-mono font-medium tabular-nums">
-                  {unit.sizeValue} {unit.sizeUnit ?? ""}
-                </span>
-              </div>
-            ) : null}
-            {unit.ownerRentAmount != null ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("ownerRentAmount")}</span>
-                <span className="font-mono font-medium tabular-nums">
-                  {formatTaka(unit.ownerRentAmount)}
-                </span>
-              </div>
-            ) : null}
-            {unit.ownerDownpaymentAmount != null ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("ownerDownpaymentAmount")}</span>
-                <span className="font-mono font-medium tabular-nums">
-                  {formatTaka(unit.ownerDownpaymentAmount)}
-                </span>
-              </div>
-            ) : null}
-            {unit.tenantDefaultRentAmount != null ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("tenantDefaultRentAmount")}</span>
-                <span className="font-mono font-medium tabular-nums">
-                  {formatTaka(unit.tenantDefaultRentAmount)}
-                </span>
-              </div>
-            ) : null}
-            {isHotel && unit.tenantDefaultNightlyRateAmount != null ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("tenantDefaultNightlyRateAmount")}</span>
-                <span className="font-mono font-medium tabular-nums">
-                  {formatTaka(unit.tenantDefaultNightlyRateAmount)}
-                </span>
-              </div>
-            ) : null}
-          </div>
+          {/* No figures recorded for this unit: no empty box. */}
+          {unit.sizeValue != null || unit.ownerRentAmount != null || unit.ownerDownpaymentAmount != null
+            || unit.tenantDefaultRentAmount != null || (isHotel && unit.tenantDefaultNightlyRateAmount != null) ? (
+            <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2 rounded-lg border bg-muted/40 p-4">
+              {unit.sizeValue != null ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">{t("sizeValue")}</span>
+                  <span className="font-mono font-medium tabular-nums">
+                    {unit.sizeValue} {unit.sizeUnit ?? ""}
+                  </span>
+                </div>
+              ) : null}
+              {unit.ownerRentAmount != null ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">{t("ownerRentAmount")}</span>
+                  <span className="font-mono font-medium tabular-nums">
+                    {formatTaka(unit.ownerRentAmount)}
+                  </span>
+                </div>
+              ) : null}
+              {unit.ownerDownpaymentAmount != null ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">{t("ownerDownpaymentAmount")}</span>
+                  <span className="font-mono font-medium tabular-nums">
+                    {formatTaka(unit.ownerDownpaymentAmount)}
+                  </span>
+                </div>
+              ) : null}
+              {unit.tenantDefaultRentAmount != null ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">{t("tenantDefaultRentAmount")}</span>
+                  <span className="font-mono font-medium tabular-nums">
+                    {formatTaka(unit.tenantDefaultRentAmount)}
+                  </span>
+                </div>
+              ) : null}
+              {isHotel && unit.tenantDefaultNightlyRateAmount != null ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">{t("tenantDefaultNightlyRateAmount")}</span>
+                  <span className="font-mono font-medium tabular-nums">
+                    {formatTaka(unit.tenantDefaultNightlyRateAmount)}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
           {unit.occupied && unit.currentTenant ? (
             <div className="rounded-lg border border-success/30 bg-success/5 p-4">
               <p className="mb-2 text-xs font-semibold text-success">{t("currentTenant")}</p>
               <p className="text-base font-medium">{unit.currentTenant.name}</p>
-              <div className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2">
+              <div className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">{t("monthlyRent")}</span>
                   <span className="font-mono font-medium tabular-nums">
@@ -248,7 +252,7 @@ export function UnitDetailDialog({
                 <>
                   <p className="mb-1 text-xs font-medium text-muted-foreground">{t("lastTenant")}</p>
                   <p className="text-base font-medium">{unit.lastTenant.name}</p>
-                  <div className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2">
+                  <div className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
                     <div className="flex items-center justify-between">
                       <span className="text-muted-foreground">{t("monthlyRent")}</span>
                       <span className="font-mono font-medium tabular-nums">

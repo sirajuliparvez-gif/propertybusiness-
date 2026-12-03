@@ -28,18 +28,7 @@ import { limitToPrintedBill, type RentBillPrintRow } from "@/lib/rent-bill-print
 import { hasMonthlyTenantUtilityBillAmong, prepareTenantUtilityBillRows, validateTenantUtilityBills } from "@/lib/utility-bill-entry";
 import { numericRentRates, rentTermsDueAmount, resolveRentTermsForMonth } from "@/lib/rent-terms";
 import { spreadRentPayment } from "@/lib/rent-overpayment";
-
-function leaseFallbackTerms(lease: {
-  monthlyRentAmount: unknown;
-  serviceChargeType: "FLAT" | "PERCENTAGE" | null;
-  serviceChargeValue: unknown;
-}) {
-  return {
-    monthlyRentAmount: Number(lease.monthlyRentAmount),
-    serviceChargeType: lease.serviceChargeType,
-    serviceChargeValue: lease.serviceChargeValue == null ? null : Number(lease.serviceChargeValue),
-  };
-}
+import { addMonthsToMonthStr, leaseFallbackTerms, multiMonthBalances } from "@/lib/rent-balances";
 
 function str(formData: FormData, key: string) {
   const v = formData.get(key);
@@ -993,49 +982,15 @@ export async function recordOverdueRentPayment(formData: FormData) {
   });
 }
 
-function addMonthsToMonthStr(monthStr: string, offset: number) {
-  const [year, month] = monthStr.split("-").map(Number);
-  const date = new Date(year, month - 1 + offset, 1);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-}
-
 const multiMonthLeaseInclude = {
   rentRates: true,
   rentPayments: { select: { id: true, month: true, dueAmount: true, paidAmount: true } },
   unit: { select: { unitType: { select: { property: { select: { id: true, deletedAt: true } } } } } },
 } as const;
 
-type MultiMonthLease = NonNullable<Awaited<ReturnType<typeof findMultiMonthLease>>>;
 
 function findMultiMonthLease(id: string) {
   return prisma.tenantLease.findUnique({ where: { id }, include: multiMonthLeaseInclude });
-}
-
-function multiMonthBalances(lease: MultiMonthLease, currentMonth: string) {
-  const start = dhakaISO(lease.startDate).slice(0, 7);
-  const firstTracked = start > LEDGER_START_MONTH ? start : LEDGER_START_MONTH;
-  const lastAdvance = addMonthsToMonthStr(currentMonth, 36);
-  const endDate = lease.movedOutAt ?? lease.endDate;
-  const lastEligible = lease.status === "ACTIVE"
-    ? lastAdvance
-    : endDate ? dhakaISO(endDate).slice(0, 7) : currentMonth;
-  const last = lastEligible < lastAdvance ? lastEligible : lastAdvance;
-  const recorded = new Map(lease.rentPayments.map((payment) => [payment.month, payment]));
-  const months = new Set([
-    ...(firstTracked <= last ? paymentMonthRange(firstTracked, last, 600) : []),
-    ...recorded.keys(),
-  ]);
-  const rates = numericRentRates(lease.rentRates);
-  const terms = leaseFallbackTerms(lease);
-  return [...months].sort().flatMap((month) => {
-    if (!isPaymentMonth(month) || month < start || month > last) return [];
-    const payment = recorded.get(month);
-    const due = payment ? Number(payment.dueAmount) : rentTermsDueAmount(resolveRentTermsForMonth(terms, rates, month));
-    const dueCents = Math.round(due * 100);
-    const paidCents = Math.round(Number(payment?.paidAmount ?? 0) * 100);
-    const remainingCents = dueCents - paidCents;
-    return remainingCents > 0 ? [{ month, payment, dueCents, remainingCents }] : [];
-  });
 }
 
 export async function getMultiMonthRentOptions(tenantLeaseId: string) {

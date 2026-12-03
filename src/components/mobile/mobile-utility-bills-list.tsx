@@ -99,12 +99,12 @@ export function MobileUtilityBillsList({
                     <Zap className="size-4" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
+                    <p className="text-sm font-medium break-words">
                       {b.propertyName ? `${b.propertyName} · ` : ""}
                       {t(UTILITY_TYPE_LABEL_KEYS[b.type] ?? "utilityTypeOther")}
                       {b.meterName ?? b.meterLabel ? ` · ${b.meterName ?? b.meterLabel}` : ""}
                     </p>
-                    <p className="truncate text-xs text-muted-foreground">
+                    <p className="text-xs break-words text-muted-foreground">
                       {b.unitLabel ?? "—"}
                       {b.tenantName ? ` · ${b.tenantName}` : ""} · {formatDate(b.dueDate, locale)}
                       {b.status === "PAID" ? ` · ${paymentMethodLabel(t, b.paymentMethod)}` : ""}
@@ -130,8 +130,8 @@ export function MobileUtilityBillsList({
                 </>
               );
               return (
-                <li key={b.id} className="flex items-stretch">
-                  <div className="min-w-0 flex-1">
+                <li key={b.id} className="flex flex-col">
+                  <div className="min-w-0">
                     {allowPayment && b.status !== "PAID" ? (
                       <PayUtilityBillButton
                         billId={b.id}
@@ -148,7 +148,7 @@ export function MobileUtilityBillsList({
                       <div className="flex w-full items-center gap-3 px-4 py-3">{row}</div>
                     )}
                   </div>
-                  <div className="flex shrink-0 items-stretch divide-x">
+                  <div className="flex h-11 items-stretch justify-end divide-x border-t border-dashed">
                     <Link
                       href={utilityInvoiceHref(b)}
                       title={t("invoicePrint")}

@@ -9,6 +9,7 @@ import { isPaymentMonth } from "@/lib/payment-month";
 import { prisma } from "@/lib/prisma";
 import { rentBillPrintRows, type RentBillPrintRowKey } from "@/lib/rent-bill-print";
 import { formatRentBillNumber, legacyRentBillNumber } from "@/lib/rent-bill-number";
+import { readBillChoice } from "@/lib/rent-bill-ready";
 import { getTenantProfile } from "@/lib/tenants-data";
 
 export async function confirmRentBillPrint(
@@ -84,4 +85,32 @@ export async function reserveRentBillNumber(tenantLeaseId: string, month: string
     await tx.rentBillNumber.create({ data: { ...billKey, propertyId, serial: counter.serial } });
     return formatRentBillNumber(market.billMarketCode, month, counter.serial);
   }, { isolationLevel: "ReadCommitted" });
+}
+
+// Saves bills as prepared, to be printed later by whoever does the printing. Several units that
+// share one bill are saved together, all or none.
+export async function saveRentBillReady(month: string, bills: { leaseId: string; selected: string[]; arrearsIds: string[] }[]) {
+  const user = await requireCurrentUser();
+  if (!isPaymentMonth(month) || month > dhakaTodayISO().slice(0, 7) ||
+      !Array.isArray(bills) || !bills.length || bills.length > 50) return false;
+  const rows = bills.flatMap((bill) => {
+    const choice = typeof bill?.leaseId === "string" ? readBillChoice(bill.selected, bill.arrearsIds) : null;
+    return choice ? [{ tenantLeaseId: bill.leaseId, ...choice }] : [];
+  });
+  if (rows.length !== bills.length) return false;
+  const ids = [...new Set(rows.map((row) => row.tenantLeaseId))];
+  if (ids.length !== rows.length || await prisma.tenantLease.count({ where: { id: { in: ids }, status: "ACTIVE" } }) !== ids.length) return false;
+  const preparedAt = new Date();
+  await prisma.$transaction(rows.map(({ tenantLeaseId, selected, arrearsIds }) => {
+    const data = { selected, arrearsIds, preparedByName: user.name, preparedAt };
+    return prisma.rentBillReady.upsert({
+      where: { tenantLeaseId_month: { tenantLeaseId, month } },
+      create: { tenantLeaseId, month, ...data },
+      update: data,
+    });
+  }));
+  const locale = await getLocale();
+  revalidatePath(`/${locale}/rent`);
+  for (const id of ids) revalidatePath(`/${locale}/rent/${id}/invoice`);
+  return true;
 }

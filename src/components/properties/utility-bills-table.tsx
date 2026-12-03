@@ -133,7 +133,7 @@ export function PayUtilityBillButton({
 }) {
   const t = useTranslations("Properties");
   const [isPending, startTransition] = useTransition();
-  const [method, setMethod] = useState("NONE");
+  const [method, setMethod] = useState("CASH");
   const remaining = Math.max(0, amount - paidAmount);
   // Water is company policy: always the company's own cost, tenant never
   // pays — locked here too (not just the Add Bill form), same rule enforced

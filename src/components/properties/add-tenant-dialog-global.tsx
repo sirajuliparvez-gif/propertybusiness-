@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "@/i18n/navigation";
 import { Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -62,20 +63,19 @@ export function AddTenantDialogGlobal({
   const initialProperty = properties.find((p) => p.id === initialPropertyId) ?? properties[0];
   const initialUnit = initialProperty?.units.find((u) => u.id === initialUnitId) ?? initialProperty?.units[0];
   const [propertyId, setPropertyId] = useState(initialProperty?.id ?? "");
-  const [unitId, setUnitId] = useState(initialUnit?.id ?? "");
+  // One tenant can take several units at once. Nothing is ticked unless the choice is obvious,
+  // so ticking others never drags an unwanted unit along.
+  const [unitIds, setUnitIds] = useState<string[]>(
+    initialUnit && (initialUnit.id === initialUnitId || initialProperty.units.length === 1) ? [initialUnit.id] : []
+  );
+  // Only what the person typed; anything untouched shows the unit's own default.
+  const [terms, setTerms] = useState<Record<string, { rent?: string; advance?: string; charge?: string }>>({});
   const knownInitialTenant = existingTenants.some((tn) => tn.id === initialTenantId);
   const [tenantMode, setTenantMode] = useState<"existing" | "new">(knownInitialTenant ? "existing" : "new");
   const [tenantId, setTenantId] = useState(knownInitialTenant ? initialTenantId! : "");
   const [newTenantType, setNewTenantType] = useState<"INDIVIDUAL" | "BUSINESS">("INDIVIDUAL");
-  const [downpaymentMethod, setDownpaymentMethod] = useState("NONE");
+  const [downpaymentMethod, setDownpaymentMethod] = useState("CASH");
   const [serviceChargeType, setServiceChargeType] = useState("NONE");
-  const [serviceChargeValue, setServiceChargeValue] = useState("");
-  const [monthlyRentAmount, setMonthlyRentAmount] = useState(
-    initialUnit?.tenantDefaultRentAmount != null ? String(initialUnit.tenantDefaultRentAmount) : ""
-  );
-  const [initialDownpaymentAmount, setInitialDownpaymentAmount] = useState(
-    initialUnit?.tenantDefaultDownpaymentAmount != null ? String(initialUnit.tenantDefaultDownpaymentAmount) : ""
-  );
   const todayValue = dhakaTodayISO();
 
   const unitsForProperty = useMemo(
@@ -83,29 +83,21 @@ export function AddTenantDialogGlobal({
     [properties, propertyId]
   );
 
-  function applyUnitDefaults(units: typeof unitsForProperty, nextUnitId: string) {
-    const unit = units.find((u) => u.id === nextUnitId);
-    setMonthlyRentAmount(unit?.tenantDefaultRentAmount != null ? String(unit.tenantDefaultRentAmount) : "");
-    setInitialDownpaymentAmount(
-      unit?.tenantDefaultDownpaymentAmount != null ? String(unit.tenantDefaultDownpaymentAmount) : ""
-    );
-  }
+  const chosenUnits = unitsForProperty.filter((u) => unitIds.includes(u.id));
+  const setTerm = (unitId: string, key: "rent" | "advance" | "charge", value: string) =>
+    setTerms((all) => ({ ...all, [unitId]: { ...all[unitId], [key]: value } }));
 
   function handlePropertyChange(v: string | null) {
     const next = v ?? "";
     setPropertyId(next);
     clearWarning();
     const units = properties.find((p) => p.id === next)?.units ?? [];
-    const nextUnitId = units[0]?.id ?? "";
-    setUnitId(nextUnitId);
-    applyUnitDefaults(units, nextUnitId);
+    setUnitIds(units.length === 1 ? [units[0].id] : []);
   }
 
-  function handleUnitChange(v: string | null) {
-    const next = v ?? "";
-    setUnitId(next);
+  function toggleUnit(id: string, on: boolean) {
+    setUnitIds((ids) => (on ? [...ids, id] : ids.filter((item) => item !== id)));
     clearWarning();
-    applyUnitDefaults(unitsForProperty, next);
   }
 
   return (
@@ -129,7 +121,6 @@ export function AddTenantDialogGlobal({
           className="grid gap-3 sm:grid-cols-2"
         >
           <input type="hidden" name="propertyId" value={propertyId} />
-          <input type="hidden" name="unitId" value={unitId} />
           <input type="hidden" name="tenantMode" value={tenantMode} />
           <input type="hidden" name="serviceChargeType" value={serviceChargeType === "NONE" ? "" : serviceChargeType} />
           <input type="hidden" name="returnTo" value={returnTo ?? "/tenants"} />
@@ -153,24 +144,18 @@ export function AddTenantDialogGlobal({
             </Select>
           </FormField>
 
-          <FormField label={t("unit")} htmlFor="addTenantUnit" required>
-            <Select
-              value={unitId}
-              onValueChange={handleUnitChange}
-              items={unitsForProperty.map((u) => ({ value: u.id, label: `${u.label} · ${u.unitTypeLabel}` }))}
-            >
-              <SelectTrigger id="addTenantUnit" className="w-full">
-                <SelectValue placeholder={t("selectUnit")} />
-              </SelectTrigger>
-              <SelectContent>
-                {unitsForProperty.map((u) => (
-                  <SelectItem key={u.id} value={u.id}>
-                    {u.label} · {u.unitTypeLabel}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FormField>
+          <fieldset className="min-w-0 sm:col-span-2">
+            <legend className="mb-1.5 text-sm font-medium">{t("addTenantUnits")} <span className="text-destructive">*</span></legend>
+            <p className="mb-2 text-xs text-muted-foreground">{t("addTenantUnitsHint")}</p>
+            <div className="flex max-h-40 flex-wrap gap-2 overflow-y-auto">
+              {unitsForProperty.map((u) => (
+                <label key={u.id} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:bg-primary/5">
+                  <Checkbox checked={unitIds.includes(u.id)} onCheckedChange={(on) => toggleUnit(u.id, on === true)} />
+                  {u.label} · {u.unitTypeLabel}
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
           <div className="sm:col-span-2">
             <Tabs value={tenantMode} onValueChange={(v) => setTenantMode(v as "existing" | "new")}>
@@ -266,29 +251,6 @@ export function AddTenantDialogGlobal({
             </>
           )}
 
-          <FormField label={t("leaseMonthlyRent")} htmlFor="addTenantMonthlyRent" required>
-            <Input
-              id="addTenantMonthlyRent"
-              name="monthlyRentAmount"
-              type="number"
-              step="any"
-              min={0}
-              required
-              value={monthlyRentAmount}
-              onChange={(e) => setMonthlyRentAmount(e.target.value)}
-            />
-          </FormField>
-          <FormField label={t("leaseDownpayment")} htmlFor="addTenantDownpayment">
-            <Input
-              id="addTenantDownpayment"
-              name="initialDownpaymentAmount"
-              type="number"
-              step="any"
-              min={0}
-              value={initialDownpaymentAmount}
-              onChange={(e) => setInitialDownpaymentAmount(e.target.value)}
-            />
-          </FormField>
           <FormField label={t("paymentMethod")} htmlFor="addTenantDownpaymentMethod">
             <input type="hidden" name="downpaymentMethod" value={downpaymentMethod} />
             <Select
@@ -336,27 +298,32 @@ export function AddTenantDialogGlobal({
               </SelectContent>
             </Select>
           </FormField>
-          {serviceChargeType !== "NONE" ? (
-            <FormField
-              label={serviceChargeType === "PERCENTAGE" ? t("serviceChargeValuePercent") : t("serviceChargeValueFlat")}
-              htmlFor="addTenantServiceChargeValue"
-              required
-            >
-              <Input
-                id="addTenantServiceChargeValue"
-                name="serviceChargeValue"
-                type="number"
-                step="any"
-                min={0}
-                max={serviceChargeType === "PERCENTAGE" ? 100 : undefined}
-                required
-                value={serviceChargeValue}
-                onChange={(e) => setServiceChargeValue(e.target.value)}
-              />
-            </FormField>
-          ) : (
-            <div />
-          )}
+          {chosenUnits.map((u) => {
+            const rent = terms[u.id]?.rent ?? (u.tenantDefaultRentAmount != null ? String(u.tenantDefaultRentAmount) : "");
+            const advance = terms[u.id]?.advance ?? (u.tenantDefaultDownpaymentAmount != null ? String(u.tenantDefaultDownpaymentAmount) : "");
+            return (
+              <fieldset key={u.id} className="grid min-w-0 gap-3 rounded-lg border p-3 sm:col-span-2 sm:grid-cols-2">
+                <legend className="px-1 text-sm font-semibold">{t("unit")} {u.label}</legend>
+                <input type="hidden" name="unitId" value={u.id} />
+                <FormField label={t("leaseMonthlyRent")} htmlFor={`addTenantRent-${u.id}`} required>
+                  <Input id={`addTenantRent-${u.id}`} name="monthlyRentAmount" type="number" step="any" min={0} required
+                    value={rent} onChange={(e) => setTerm(u.id, "rent", e.target.value)} />
+                </FormField>
+                <FormField label={t("leaseDownpayment")} htmlFor={`addTenantAdvance-${u.id}`}>
+                  <Input id={`addTenantAdvance-${u.id}`} name="initialDownpaymentAmount" type="number" step="any" min={0}
+                    value={advance} onChange={(e) => setTerm(u.id, "advance", e.target.value)} />
+                </FormField>
+                {serviceChargeType !== "NONE" ? (
+                  <FormField label={serviceChargeType === "PERCENTAGE" ? t("serviceChargeValuePercent") : t("serviceChargeValueFlat")}
+                    htmlFor={`addTenantCharge-${u.id}`} required>
+                    <Input id={`addTenantCharge-${u.id}`} name="serviceChargeValue" type="number" step="any" min={0}
+                      max={serviceChargeType === "PERCENTAGE" ? 100 : undefined} required
+                      value={terms[u.id]?.charge ?? ""} onChange={(e) => setTerm(u.id, "charge", e.target.value)} />
+                  </FormField>
+                ) : null}
+              </fieldset>
+            );
+          })}
 
           <FormField label={t("leaseStartDate")} htmlFor="addTenantStartDate" required>
             <Input id="addTenantStartDate" name="startDate" type="date" required defaultValue={initialStartDate ?? todayValue} />
@@ -385,7 +352,7 @@ export function AddTenantDialogGlobal({
             <DialogClose render={<Button type="button" variant="outline" />}>
               {t("cancel")}
             </DialogClose>
-            <Button type="submit" disabled={isPending || !propertyId || !unitId}>
+            <Button type="submit" disabled={isPending || !propertyId || !chosenUnits.length}>
               {isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-3.5" />}
               {t("addTenant")}
             </Button>
