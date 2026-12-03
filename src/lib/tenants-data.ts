@@ -1,9 +1,11 @@
+import { resolveListMonth } from "@/lib/list-month";
 import { meterNames } from "@/lib/meter-names";
 import { sortByUnitLabel } from "@/lib/unit-label-key";
 import { cache } from "react";
-import { dhakaNow, dhakaMonthKey } from "@/lib/dhaka-time";
+import { dhakaNow, dhakaMonthKey, dhakaISO } from "@/lib/dhaka-time";
 import { prisma } from "@/lib/prisma";
 import { computeServiceChargeAmount } from "@/lib/service-charge";
+import { isBillReady } from "@/lib/rent-bill-ready";
 import { attachElectricityConsumption } from "@/lib/electricity-consumption";
 import { serializeUtilityBillDefaults } from "@/lib/utility-bill-defaults";
 import {
@@ -20,12 +22,12 @@ import { splitUtilityBillTransactions } from "@/lib/utility-bill-split";
 import { paymentMonthRange, resolveRentCollectionMonth } from "@/lib/payment-month";
 import { collectionRatePercent } from "@/lib/collection-rate";
 import { numericRentRates, rentTermsDueAmount, resolveRentTermsForMonth } from "@/lib/rent-terms";
+import { onTimeSummary } from "@/lib/payment-progress";
 
+// The edges of this month by Bangladesh time, whatever clock the server keeps.
 function monthRange(now: Date) {
-  return {
-    monthStart: new Date(now.getFullYear(), now.getMonth(), 1),
-    monthEnd: new Date(now.getFullYear(), now.getMonth() + 1, 1),
-  };
+  const { start, end } = resolveListMonth(dhakaMonthKey(now), now);
+  return { monthStart: start, monthEnd: end };
 }
 
 export const getAllTenantsData = cache(async function getAllTenantsData() {
@@ -69,6 +71,7 @@ export const getAllTenantsData = cache(async function getAllTenantsData() {
                     startDate: true,
                     movedOutAt: true,
                     endDate: true,
+                    tenantId: true,
                     tenant: { select: { name: true, contactInfo: true } },
                     // Every recorded month, not just the latest — overdueAmount
                     // below needs the full history to sum arrears correctly
@@ -174,6 +177,7 @@ export const getAllTenantsData = cache(async function getAllTenantsData() {
           const currentEntry = ledger[ledger.length - 1] ?? null;
           return {
             id: tl.id,
+            tenantId: tl.tenantId,
             tenantName: tl.tenant.name,
             contactInfo: tl.tenant.contactInfo,
             propertyId: p.id,
@@ -281,7 +285,7 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
   const selectedMonth = resolveRentCollectionMonth(requestedMonth, currentMonth);
   const activeTenants = data.tenants.filter((t) => t.leaseStatus === "ACTIVE" && (!tenantLeaseId || t.id === tenantLeaseId));
   const leaseFilter = { in: activeTenants.map((tenant) => tenant.id) };
-  const [selectedRows, recordedMonths, printed, received] = await Promise.all([
+  const [selectedRows, recordedMonths, printed, received, readied] = await Promise.all([
     prisma.rentPayment.findMany({
       where: { tenantLeaseId: leaseFilter, month: selectedMonth },
       select: {
@@ -318,7 +322,12 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
       },
       _max: { date: true },
     }),
+    prisma.rentBillReady.findMany({
+      where: { tenantLeaseId: leaseFilter, month: selectedMonth },
+      select: { tenantLeaseId: true, preparedAt: true },
+    }),
   ]);
+  const readyByLease = new Map(readied.map((item) => [item.tenantLeaseId, item.preparedAt]));
   const trackedMonths = currentMonth >= LEDGER_START_MONTH
     ? paymentMonthRange(LEDGER_START_MONTH, currentMonth, 600)
     : [];
@@ -353,7 +362,11 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
       currentPaidAt: row?.paidAt ?? null,
       selectedPaidAmount: paidAmount,
       selectedDueAmount: dueAmount,
+      olderDueAmount: Math.round(tenant.overdueMonths.filter((month) => month.month < selectedMonth)
+        .reduce((sum, month) => sum + month.gap * 100, 0)) / 100,
       printRevision: print?.revision ?? 0,
+      // Prepared and still waiting to be printed.
+      readyAt: isBillReady(readyByLease.get(tenant.id), print?.printedAt) ? readyByLease.get(tenant.id)! : null,
       lastPrintedAt: print?.printedAt ?? null,
       lastReceivedAt: receivedByLease.get(tenant.id) ?? null,
     }];
@@ -569,8 +582,7 @@ export async function getTenantProfile(leaseId: string) {
   // the payment-history table's own display window.
   const tracked = payments.slice(0, 6);
   const settled = tracked.filter((p) => p.paidAt != null);
-  const onTimeCount = settled.filter((p) => p.paidAt! <= p.dueDate).length;
-  const onTimeRate = settled.length > 0 ? Math.round((onTimeCount / settled.length) * 100) : null;
+  const { judged: judgedMonths, rate: onTimeRate } = onTimeSummary(tracked, dhakaISO);
   const avgPaymentDay =
     settled.length > 0
       ? Math.round(settled.reduce((sum, p) => sum + p.paidAt!.getDate(), 0) / settled.length)
@@ -639,7 +651,7 @@ export async function getTenantProfile(leaseId: string) {
     })),
     rentRates,
     rentPastDue: lease.status === "ACTIVE" && (ledger[ledger.length - 1]?.pastDue ?? false),
-    trackedMonths: tracked.length,
+    trackedMonths: judgedMonths,
     totalDue,
     totalPaid,
     remaining,

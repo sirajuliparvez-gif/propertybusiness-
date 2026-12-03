@@ -126,7 +126,7 @@ export function AddExpenseDialogGlobal({ properties, dismissTo }: { properties: 
             <Input id="globalExpenseAmount" name="amount" type="number" step="any" min={0} required />
           </FormField>
           <FormField label={t("date")} htmlFor="globalExpenseDate" required>
-            <Input id="globalExpenseDate" name="date" type="date" defaultValue={todayValue} required />
+            <Input id="globalExpenseDate" name="date" type="date" max={dhakaTodayISO()} defaultValue={todayValue} required />
           </FormField>
 
           {propertyId !== COMPANY_EXPENSE_VALUE ? (

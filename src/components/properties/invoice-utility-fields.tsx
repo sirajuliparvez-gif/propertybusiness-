@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { addTenantUtilityBills, getPreviousTenantMeterReading, updateUtilityBill } from "@/lib/actions/utility-bills";
 import { electricityAmountAtRate } from "@/lib/electricity-consumption";
-import { useBillDraft, useBillSession } from "@/components/properties/bill-form-session";
+import { useBillDraft, useBillSaver, useBillSession } from "@/components/properties/bill-form-session";
 import { formatTaka } from "@/lib/format";
 
 export function InvoiceUtilityFields({
@@ -44,7 +44,7 @@ export function InvoiceUtilityFields({
   const router = useRouter();
   const id = useId();
   const session = useBillSession();
-  const scope = `utility:${month}:${type}:${bill?.id ?? (extraMeter ? "new-meter" : "new")}:`;
+  const scope = `utility:${leaseId}:${month}:${type}:${bill?.id ?? (extraMeter ? "new-meter" : "new")}:`;
   const [previousInput, setPreviousInput] = useBillDraft<string | null>(scope + "previous", null);
   const [current, setCurrent] = useBillDraft(scope + "current", bill?.meterReading?.toString() ?? "");
   const [manualAmount, setManualAmount] = useBillDraft(scope + "amount", bill?.amount.toString() ?? "");
@@ -80,40 +80,55 @@ export function InvoiceUtilityFields({
   const canSave = !savedNew && changed && (!extraMeter || !!meterLabel.trim()) && !!amount && Number.isFinite(Number(amount)) && Number(amount) >= (bill ? 0 : 0.01) &&
     (units == null || units >= 0) && !belowPaid;
 
-  return (
-    <form className={isElectricity ? "grid gap-1.5 min-[900px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] min-[900px]:items-end min-[900px]:gap-x-2" : "grid gap-1.5"} action={(data) => {
-      if (!canSave || pending || session?.blocked) return;
-      setFeedback("");
-      startTransition(async () => {
-        try {
-          if (bill) {
-            const result = await updateUtilityBill(data, { leaseId, month, quickEdit: true });
-            if (!result.ok) {
-              setFeedback(result.error === "amountBelowPaid"
-                ? t("billErrAmountBelowPaid", { amount: formatTaka(bill.paidAmount, 2) })
-                : result.error === "billChanged" ? t("invoiceBillChanged") : t("utilityBillInvalidAmount"));
-              return;
-            }
-          } else {
-            const result = await addTenantUtilityBills(leaseId, month, [data]);
-            if (!result.ok) {
-              if (result.error === "utilityBillDuplicateMonth") {
-                toast.error(t(result.error));
-                router.refresh();
-              } else {
-                setFeedback(t(result.error));
-              }
-              return;
-            }
-          }
-          session?.clear(scope);
-          if (!bill) setSavedNew(true);
-          toast.success(t("invoiceInlineBillSaved", { bill: label }));
-          router.refresh();
-        } catch {
-          setFeedback(t("utilityBillAddFailed"));
+  async function saveBill(data: FormData): Promise<boolean> {
+    setFeedback("");
+    try {
+      if (bill) {
+        const result = await updateUtilityBill(data, { leaseId, month, quickEdit: true });
+        if (!result.ok) {
+          setFeedback(result.error === "amountBelowPaid"
+            ? t("billErrAmountBelowPaid", { amount: formatTaka(bill.paidAmount, 2) })
+            : result.error === "billChanged" ? t("invoiceBillChanged") : t("utilityBillInvalidAmount"));
+          return false;
         }
-      });
+      } else {
+        const result = await addTenantUtilityBills(leaseId, month, [data]);
+        if (!result.ok) {
+          if (result.error === "utilityBillDuplicateMonth") {
+            toast.error(t(result.error));
+            router.refresh();
+          } else {
+            setFeedback(t(result.error));
+          }
+          return false;
+        }
+      }
+      session?.clear(scope);
+      if (!bill) setSavedNew(true);
+      toast.success(t("invoiceInlineBillSaved", { bill: label }));
+      router.refresh();
+      return true;
+    } catch {
+      setFeedback(t("utilityBillAddFailed"));
+      return false;
+    }
+  }
+
+  // "Prepare bill" saves whatever is still typed here, so nobody has to press Save first.
+  const form = useRef<HTMLFormElement>(null);
+  useBillSaver(scope, () => {
+    const typed = session ? [...session.drafts.keys()].some((key) => key.startsWith(scope)) : false;
+    const empty = !bill && !current && !manualAmount && !rate && previousInput == null;
+    if (!typed || savedNew || empty || (bill && !changed)) return async () => true;
+    if (!canSave || !form.current) return async () => false;
+    const data = new FormData(form.current);
+    return () => saveBill(data);
+  });
+
+  return (
+    <form ref={form} className={isElectricity ? "grid gap-1.5 min-[900px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] min-[900px]:items-end min-[900px]:gap-x-2" : "grid gap-1.5"} action={(data) => {
+      if (!canSave || pending || session?.blocked) return;
+      startTransition(async () => { await saveBill(data); });
     }}>
       <input type="hidden" name="type" value={type} />
       <input type="hidden" name="dueDate" value={dueDate} />
@@ -156,7 +171,7 @@ export function InvoiceUtilityFields({
             placeholder={t("invoiceUtilityBillAmount")} value={amount} disabled={pending}
             readOnly={usingRate || fixedAmount != null} required onChange={(event) => setManualAmount(event.target.value)} />
         </div>
-        <Button type="submit" size="sm" disabled={!canSave || pending || session?.blocked}
+        <Button type="submit" size="sm" variant="outline" disabled={!canSave || pending || session?.blocked}
           aria-label={t("invoiceInlineBillSave", { bill: label })}>{t("invoiceInlineSaveShort")}</Button>
         {editAction}
       </div>

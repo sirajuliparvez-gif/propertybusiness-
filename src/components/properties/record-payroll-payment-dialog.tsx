@@ -34,6 +34,7 @@ export type OverdueMonth = {
   dueAmount: number;
   paidAmount: number;
   gap: number;
+  pastDue?: boolean;
 };
 
 export function RecordPayrollPaymentDialog({
@@ -43,7 +44,7 @@ export function RecordPayrollPaymentDialog({
   billingMonth,
   employeeName,
   initialMode = "cash",
-  overdueMonths = [],
+  overdueMonths: owed = [],
   settled = false,
   returnTo,
   iconOnly = false,
@@ -67,8 +68,10 @@ export function RecordPayrollPaymentDialog({
   const locale = useLocale();
   const [isPending, startTransition] = useTransition();
   const [mode, setMode] = useState<Mode>(initialMode);
-  const [method, setMethod] = useState("NONE");
+  const [method, setMethod] = useState("CASH");
   const [amount, setAmount] = useState(String(defaultAmount || ""));
+  // Only months already late: this month's salary is not old due before its date.
+  const overdueMonths = owed.filter((m) => m.pastDue !== false);
   const totalOverdueAmount = overdueMonths.reduce((sum, m) => sum + m.gap, 0);
   const [overdueAmount, setOverdueAmount] = useState(String(totalOverdueAmount || ""));
   const todayValue = dhakaTodayISO();
@@ -122,14 +125,14 @@ export function RecordPayrollPaymentDialog({
           ) : null}
 
           {!billingMonth && overdueMonths.length > 0 ? (
-            <FormField label={t("paymentMode")} htmlFor="payrollModeTabs">
+            <FormField label={t("payrollPaymentMode")} htmlFor="payrollModeTabs">
               <Tabs value={mode} onValueChange={(v) => setMode(v as Mode)}>
                 <TabsList className="h-8 w-full">
                   <TabsTrigger value="cash" className="flex-1 text-xs">
                     {t("cashPayment")}
                   </TabsTrigger>
                   <TabsTrigger value="overdue" className="flex-1 text-xs">
-                    {t("settleOverdue")}
+                    {t("payrollSettleOverdue")}
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
@@ -186,7 +189,7 @@ export function RecordPayrollPaymentDialog({
           )}
 
           <FormField label={t("payrollPaymentDate")} htmlFor="payrollDate" required>
-            <Input id="payrollDate" name="date" type="date" defaultValue={todayValue} required />
+            <Input id="payrollDate" name="date" type="date" max={dhakaTodayISO()} defaultValue={todayValue} required />
           </FormField>
 
           <FormField label={t("paymentMethod")} htmlFor="payrollMethod">

@@ -12,7 +12,7 @@ import { getMonthlyUtilityReport } from "@/lib/monthly-utility-report-data";
 import { formatDate, formatTaka, monthLabel } from "@/lib/format";
 
 const typeKeys = { ELECTRICITY: "utilityTypeElectricity", GAS: "utilityTypeGas", WATER: "utilityTypeWater",
-  WASTE: "utilityTypeWaste", SECURITY: "utilityTypeSecurity", OTHER: "utilityTypeOther" } as const;
+  WASTE: "utilityTypeWaste", SECURITY: "utilityTypeSecurity", SERVICE_TAX: "utilityTypeServiceTax", OTHER: "utilityTypeOther" } as const;
 
 export default async function MonthlyUtilityReportPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const { month: requested } = await searchParams;

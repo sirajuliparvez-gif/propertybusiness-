@@ -1,5 +1,6 @@
 "use client";
 
+import { dhakaISO } from "@/lib/dhaka-time";
 import { useMemo, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -40,6 +41,7 @@ const TYPE_LABEL_KEYS: Record<string, string> = {
   SERVICE_CHARGE_RECEIVED_FROM_TENANT: "transactionTypeServiceCharge",
   GUEST_STAY_PAYMENT_RECEIVED: "transactionTypeGuestStayPayment",
   GUEST_DEPOSIT_REFUND: "transactionTypeGuestDepositRefund",
+  GUEST_DEPOSIT_RECEIVED: "transactionTypeGuestDepositReceived",
   PAYROLL_EXPENSE: "transactionTypePayrollExpense",
   UTILITY_EXPENSE: "transactionTypeUtilityExpense",
   MAINTENANCE_EXPENSE: "expenseTypeMaintenance",
@@ -79,12 +81,10 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
     }
 
     if (!dateFrom && !dateTo) return rows;
-    const rangeStart = dateFrom ? new Date(dateFrom) : null;
-    const rangeEnd = dateTo ? new Date(dateTo) : null;
-    if (rangeEnd) rangeEnd.setDate(rangeEnd.getDate() + 1);
+    // Compared as days in Bangladesh, so money taken after midnight is not put on the day before.
     return rows.filter((tx) => {
-      const d = new Date(tx.date);
-      return (!rangeStart || d >= rangeStart) && (!rangeEnd || d < rangeEnd);
+      const day = dhakaISO(tx.date);
+      return (!dateFrom || day >= dateFrom) && (!dateTo || day <= dateTo);
     });
   }, [transactions, direction, typeFilter, propertyFilter, dateFrom, dateTo]);
 
@@ -108,7 +108,7 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
               type="button"
               onClick={() => setDirection(d.key)}
               className={cn(
-                "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                "rounded-full border px-3 py-1 text-xs font-medium transition-colors max-md:px-3.5 max-md:py-2",
                 direction === d.key
                   ? "border-primary bg-primary/10 text-primary"
                   : "border-input text-muted-foreground hover:bg-muted"
@@ -230,7 +230,7 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
                 </TableCell>
                 <TableCell>
                   <div className="flex flex-col">
-                    <span>{t(TYPE_LABEL_KEYS[tx.type] ?? tx.type)}</span>
+                    <span>{t(tx.isServiceTax ? "utilityTypeServiceTax" : TYPE_LABEL_KEYS[tx.type] ?? tx.type)}</span>
                     {!tx.isProfitAffecting ? (
                       <span className="text-xs text-muted-foreground">{t("notCountedInProfit")}</span>
                     ) : null}

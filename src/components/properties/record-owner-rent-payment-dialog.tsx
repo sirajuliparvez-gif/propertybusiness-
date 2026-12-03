@@ -40,9 +40,12 @@ export function RecordOwnerRentPaymentDialog({
 }) {
   const t = useTranslations("Properties");
   const [isPending, startTransition] = useTransition();
-  const [method, setMethod] = useState("NONE");
+  const [method, setMethod] = useState("CASH");
   const [unitId, setUnitId] = useState(WHOLE_PROPERTY);
   const [amount, setAmount] = useState(defaultAmount ? String(defaultAmount) : "");
+  const [open, setOpen] = useState(false);
+  // One number per opening of the form, so the same payment cannot be saved twice.
+  const [requestId, setRequestId] = useState("");
   const todayValue = dhakaTodayISO();
 
   function handleUnitChange(v: string | null) {
@@ -57,7 +60,17 @@ export function RecordOwnerRentPaymentDialog({
   }
 
   return (
-    <Dialog>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) {
+          setRequestId(crypto.randomUUID());
+          setUnitId(WHOLE_PROPERTY);
+          setAmount(defaultAmount ? String(defaultAmount) : "");
+        }
+      }}
+    >
       <DialogTrigger render={<Button variant="outline" size="sm" />}>
         <Wallet className="size-3.5" />
         {t("recordRentPayment")}
@@ -67,10 +80,14 @@ export function RecordOwnerRentPaymentDialog({
           <DialogTitle>{t("recordRentPayment")}</DialogTitle>
         </DialogHeader>
         <form
-          action={(formData: FormData) => startTransition(() => recordOwnerRentPayment(formData))}
+          action={(formData: FormData) => {
+            setOpen(false);
+            startTransition(() => recordOwnerRentPayment(formData));
+          }}
           className="grid gap-3 sm:grid-cols-2"
         >
           <input type="hidden" name="propertyId" value={propertyId} />
+          <input type="hidden" name="paymentRequestId" value={requestId} />
           <input type="hidden" name="ownerLeaseAgreementId" value={ownerLeaseAgreementId} />
           <input type="hidden" name="method" value={method} />
           <input type="hidden" name="unitId" value={unitId === WHOLE_PROPERTY ? "" : unitId} />
@@ -112,9 +129,11 @@ export function RecordOwnerRentPaymentDialog({
               onChange={(e) => setAmount(e.target.value)}
             />
           </FormField>
-          <FormField label={t("paymentDate")} htmlFor="ownerPaymentDate" required>
-            <Input id="ownerPaymentDate" name="date" type="date" defaultValue={todayValue} required />
+          <FormField label={t("payrollPaymentDate")} htmlFor="ownerPaymentDate" required>
+            <Input id="ownerPaymentDate" name="date" type="date" max={dhakaTodayISO()} defaultValue={todayValue} required />
           </FormField>
+
+          <p className="text-xs text-muted-foreground sm:col-span-2">{t("ownerPayNowHint")}</p>
 
           <FormField label={t("paymentMethod")} htmlFor="ownerPaymentMethod" className="sm:col-span-2">
             <Select

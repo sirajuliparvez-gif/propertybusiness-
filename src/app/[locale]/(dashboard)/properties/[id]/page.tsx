@@ -131,13 +131,13 @@ export default async function PropertyDetailPage({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4 xl:grid-cols-7">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4 2xl:grid-cols-7">
         <StatTile
           label={t("expectedIncome")}
           value={formatTaka(property.expectedIncome)}
           icon={TrendingUp}
           tone="default"
-          hint={`${formatTaka(property.collectedIncome)} / ${formatTaka(property.expectedIncome)} ${t("thisMonth").toLowerCase()}`}
+          hint={t("receivedThisMonth", { amount: formatTaka(property.collectedIncome) })}
         />
         <StatTile
           label={t("leaseCost")}
@@ -245,7 +245,7 @@ export default async function PropertyDetailPage({
                   <RecordOwnerRentPaymentDialog
                     propertyId={property.id}
                     ownerLeaseAgreementId={property.activeAgreement.id}
-                    defaultAmount={property.monthlyOwnerRent}
+                    defaultAmount={property.ownerRentUnpaid}
                     units={property.allUnits}
                   />
                   <EndLeaseAgreementButton
@@ -561,7 +561,12 @@ export default async function PropertyDetailPage({
           />
         </CardHeader>
         <CardContent>
-          <p className="mb-3 text-xs text-muted-foreground">{t("unitTypeVsUnitHint")}</p>
+          <p className="mb-2 text-sm text-muted-foreground">{t("unitListHint")}</p>
+          <p className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            <span className="flex items-center gap-1.5"><span className="size-3 rounded-sm border border-success/40 bg-success/25" />{t("unitLegendRented")}</span>
+            <span className="flex items-center gap-1.5"><span className="size-3 rounded-sm border border-warning/40 bg-warning/25" />{t("unitLegendVacant")}</span>
+            <span className="flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-primary" />{t("unitLegendCustom")}</span>
+          </p>
           {property.unitTypes.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">{t("noUnitTypes")}</p>
           ) : (
@@ -590,8 +595,8 @@ export default async function PropertyDetailPage({
                       />
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {ut.units.map((u) => {
+                  {(() => {
+                    const unitChip = (u: (typeof ut.units)[number]) => {
                       const isCustomRent =
                         u.sizeValue !== ut.sizeValue ||
                         u.sizeUnit !== ut.sizeUnit ||
@@ -627,7 +632,7 @@ export default async function PropertyDetailPage({
                           propertyType={property.type}
                           tenants={allTenants}
                           triggerClassName={cn(
-                            "relative rounded-md border px-2 py-1 text-xs font-medium",
+                            "relative inline-flex min-h-9 min-w-9 items-center justify-center rounded-md border px-2.5 text-sm font-medium",
                             u.status === "INACTIVE"
                               ? "border-muted-foreground/20 bg-muted text-muted-foreground opacity-60 hover:opacity-80"
                               : u.occupied
@@ -646,8 +651,21 @@ export default async function PropertyDetailPage({
                           ) : null}
                         </UnitDetailDialog>
                       );
-                    })}
-                  </div>
+                    };
+                    // Switched-off units (out of use, or split up) stay out of the way until asked for.
+                    const off = ut.units.filter((u) => u.status === "INACTIVE");
+                    return (
+                      <>
+                        <div className="flex flex-wrap gap-1.5">{ut.units.filter((u) => u.status !== "INACTIVE").map(unitChip)}</div>
+                        {off.length ? (
+                          <details className="mt-2">
+                            <summary className="cursor-pointer text-xs text-muted-foreground">{t("closedUnits", { count: off.length })}</summary>
+                            <div className="mt-2 flex flex-wrap gap-1.5">{off.map(unitChip)}</div>
+                          </details>
+                        ) : null}
+                      </>
+                    );
+                  })()}
                 </div>
               ))}
             </div>

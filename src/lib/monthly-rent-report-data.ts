@@ -11,7 +11,9 @@ export async function getMonthlyRentReport(requestedMonth?: string, propertyId?:
   const [year, number] = month.split("-").map(Number);
   // Use the Dhaka boundary rather than the server's local timezone.
   const nextMonth = new Date(Date.UTC(year, number, 1, -6));
-  const [leases, recordedMonths] = await prisma.$transaction([
+  // Not one $transaction: Prisma then runs the relation reads side by side on that single
+  // connection, which pg deprecates. These are independent reads, so each takes its own.
+  const [leases, recordedMonths] = await Promise.all([
     prisma.tenantLease.findMany({
       where: {
         ...(propertyId ? { unit: { unitType: { propertyId: typeof propertyId === "string" ? propertyId : { in: propertyId } } } } : {}),

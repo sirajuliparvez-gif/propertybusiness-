@@ -36,7 +36,7 @@ export function EndLeaseAgreementButton({
 }) {
   const t = useTranslations("Properties");
   const [isPending, startTransition] = useTransition();
-  const [refundMethod, setRefundMethod] = useState("NONE");
+  const [refundMethod, setRefundMethod] = useState("CASH");
   const hasDownpayment = !!downpaymentAmount && downpaymentAmount > 0;
 
   return (

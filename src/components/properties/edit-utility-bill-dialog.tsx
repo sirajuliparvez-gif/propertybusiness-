@@ -137,7 +137,7 @@ export function EditUtilityBillDialog({
     ELECTRICITY: t("utilityTypeElectricity"),
     WATER: t("utilityTypeWater"),
     WASTE: t("utilityTypeWaste"),
-    SECURITY: t("utilityTypeSecurity"),
+    SECURITY: t("utilityTypeSecurity"), SERVICE_TAX: t("utilityTypeServiceTax"),
     OTHER: t("utilityTypeOther"),
   };
 

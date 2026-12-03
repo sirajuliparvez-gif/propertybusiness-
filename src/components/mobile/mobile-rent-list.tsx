@@ -9,12 +9,14 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { InitialAvatar } from "@/components/properties/initial-avatar";
 import { StatusPill, isRentSettled, rentPillStatus } from "@/components/properties/status-pill";
 import { RentBillDates, RentBillRowActions } from "@/components/properties/rent-bill-row-actions";
+import { groupRentRows } from "@/lib/combined-rent";
+import { Button } from "@/components/ui/button";
 import { formatTaka } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { RentCollectionData } from "@/lib/tenants-data";
 import { RentMonthSelect } from "@/components/properties/rent-month-select";
 
-type Filter = "pending" | "all" | "paid" | "overdue";
+type Filter = "pending" | "all" | "paid" | "overdue" | "ready";
 
 export function MobileRentList({
   payments,
@@ -38,37 +40,46 @@ export function MobileRentList({
     ADJUSTED_FROM_DOWNPAYMENT: t("paid"),
   };
 
+  const rows = useMemo(() => groupRentRows(payments), [payments]);
+  const [openRows, setOpenRows] = useState<string[]>([]);
+
   const counts = useMemo(
     () => ({
-      all: payments.length,
-      pending: payments.filter((p) => !isRentSettled(p.rentStatus, p.overdueAmount)).length,
-      paid: payments.filter((p) => isRentSettled(p.rentStatus, p.overdueAmount)).length,
-      overdue: payments.filter((p) => p.pastDueAmount > 0).length,
+      all: rows.length,
+      pending: rows.filter((p) => !isRentSettled(p.rentStatus, p.overdueAmount)).length,
+      paid: rows.filter((p) => isRentSettled(p.rentStatus, p.overdueAmount)).length,
+      overdue: rows.filter((p) => p.pastDueAmount > 0).length,
+      ready: rows.filter((p) => p.readyAt).length,
     }),
-    [payments]
+    [rows]
   );
 
+  const searching = query.trim() !== "";
   const filtered = useMemo(() => {
     const byStatus =
       filter === "pending"
-        ? payments.filter((p) => !isRentSettled(p.rentStatus, p.overdueAmount))
+        ? rows.filter((p) => !isRentSettled(p.rentStatus, p.overdueAmount))
         : filter === "paid"
-        ? payments.filter((p) => isRentSettled(p.rentStatus, p.overdueAmount))
-        : filter === "overdue"
-          ? payments.filter((p) => p.pastDueAmount > 0)
-          : payments;
+        ? rows.filter((p) => isRentSettled(p.rentStatus, p.overdueAmount))
+        : filter === "ready"
+          ? rows.filter((p) => p.readyAt)
+          : filter === "overdue"
+          ? rows.filter((p) => p.pastDueAmount > 0)
+          : rows;
     const q = query.trim().toLowerCase();
     if (!q) return byStatus;
-    return byStatus.filter((p) =>
+    // A tenant who has already paid must still be findable while the "unpaid" tab is on.
+    return rows.filter((p) =>
       `${p.tenantName} ${p.contactInfo ?? ""} ${p.propertyName} ${p.unitLabel}`.toLowerCase().includes(q)
     );
-  }, [payments, filter, query]);
+  }, [rows, filter, query]);
 
   const filters: { key: Filter; label: string }[] = [
     { key: "pending", label: t("filterCollectionPending") },
     { key: "all", label: t("filterAll") },
     { key: "paid", label: t("filterPaid") },
     { key: "overdue", label: t("filterPastDue") },
+    { key: "ready", label: t("filterBillReady") },
   ];
 
   return (
@@ -131,7 +142,7 @@ export function MobileRentList({
             onClick={() => setFilter(f.key)}
             aria-pressed={filter === f.key}
             className={cn(
-              "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+              "rounded-full border px-3 py-1 text-xs font-medium transition-colors max-md:px-3.5 max-md:py-2",
               filter === f.key
                 ? "border-primary bg-primary/10 text-primary"
                 : "border-input text-muted-foreground hover:bg-muted"
@@ -142,13 +153,17 @@ export function MobileRentList({
         ))}
       </div>
 
+      {searching ? <p className="text-xs text-muted-foreground">{t("rentSearchAllTabs")}</p> : null}
+
       {filtered.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">{t("noRentSearchResults")}</p>
       ) : (
         <Card className="overflow-hidden p-0">
           <ul className="divide-y">
-            {filtered.map((p) => (
-              <li key={p.id} className={cn("space-y-2 px-4 py-3", p.pastDueAmount > 0 ? "bg-destructive/5" : undefined)}>
+            {filtered.flatMap((row) =>
+              row.shops && openRows.includes(row.id) ? [row, ...row.shops.map((shop) => ({ ...shop, shops: null }))] : [row]
+            ).map((p) => (
+              <li key={p.shops ? `group-${p.id}` : p.id} className={cn("space-y-2 px-4 py-3", p.pastDueAmount > 0 ? "bg-destructive/5" : undefined)}>
                 <div className="flex min-w-0 items-center gap-3">
                   <InitialAvatar name={p.tenantName} />
                   <div className="min-w-0 flex-1">
@@ -165,12 +180,25 @@ export function MobileRentList({
                         : formatTaka(p.selectedDueAmount, 2)}
                     </p>
                     <StatusPill status={rentPillStatus(p.rentStatus, p.rentPastDue)} labels={rentStatusLabels} />
+                    {p.olderDueAmount > 0 ? (
+                      <p className="mt-1 text-xs font-semibold text-destructive">{t("olderDueNote", { amount: formatTaka(p.olderDueAmount, 2) })}</p>
+                    ) : null}
                   </div>
                 </div>
-                {p.lastPrintedAt || p.lastReceivedAt ? (
-                  <RentBillDates lastPrintedAt={p.lastPrintedAt} lastReceivedAt={p.lastReceivedAt} />
+                {p.lastPrintedAt || p.lastReceivedAt || p.readyAt ? (
+                  <RentBillDates readyAt={p.readyAt} lastPrintedAt={p.lastPrintedAt} lastReceivedAt={p.lastReceivedAt} />
                 ) : null}
-                <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} scoped={!!tenantLeaseId} />
+                {p.shops ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Button type="button" size="sm" variant="ghost" className="px-0 text-primary" aria-expanded={openRows.includes(p.id)}
+                      onClick={() => setOpenRows((ids) => ids.includes(p.id) ? ids.filter((id) => id !== p.id) : [...ids, p.id])}>
+                      {t(openRows.includes(p.id) ? "togetherHideShops" : "togetherShowShops", { count: p.shops.length })}
+                    </Button>
+                    <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={false} together className="ms-auto" />
+                  </div>
+                ) : (
+                  <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={!!tenantLeaseId} />
+                )}
               </li>
             ))}
           </ul>

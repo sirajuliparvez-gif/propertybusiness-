@@ -18,11 +18,12 @@ import { Button } from "@/components/ui/button";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
 import { StatusPill, isRentSettled, rentPillStatus } from "@/components/properties/status-pill";
 import { RentBillDates, RentBillRowActions } from "@/components/properties/rent-bill-row-actions";
+import { groupRentRows } from "@/lib/combined-rent";
 import { formatTaka } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { RentCollectionData } from "@/lib/tenants-data";
 
-type Filter = "pending" | "all" | "paid" | "overdue";
+type Filter = "pending" | "all" | "paid" | "overdue" | "ready";
 const ALL_PROPERTIES = "ALL";
 
 export function RentCollectionTable({
@@ -58,32 +59,40 @@ export function RentCollectionTable({
     return Array.from(byId, ([id, name]) => ({ id, name }));
   }, [payments]);
 
+  // One row per tenant and market; a page already narrowed to one lease keeps its single row.
+  const rows = useMemo(() => groupRentRows(payments), [payments]);
+  const [openRows, setOpenRows] = useState<string[]>([]);
+
   const counts = useMemo(
     () => ({
-      all: payments.length,
-      pending: payments.filter((p) => !isRentSettled(p.rentStatus, p.overdueAmount)).length,
-      paid: payments.filter((p) => isRentSettled(p.rentStatus, p.overdueAmount)).length,
-      overdue: payments.filter((p) => p.pastDueAmount > 0).length,
+      all: rows.length,
+      pending: rows.filter((p) => !isRentSettled(p.rentStatus, p.overdueAmount)).length,
+      paid: rows.filter((p) => isRentSettled(p.rentStatus, p.overdueAmount)).length,
+      overdue: rows.filter((p) => p.pastDueAmount > 0).length,
+      ready: rows.filter((p) => p.readyAt).length,
     }),
-    [payments]
+    [rows]
   );
 
   const filtered = useMemo(() => {
     const byProperty =
-      propertyFilter === ALL_PROPERTIES ? payments : payments.filter((p) => p.propertyId === propertyFilter);
+      propertyFilter === ALL_PROPERTIES ? rows : rows.filter((p) => p.propertyId === propertyFilter);
     const byStatus =
       filter === "pending"
         ? byProperty.filter((p) => !isRentSettled(p.rentStatus, p.overdueAmount))
         : filter === "paid"
         ? byProperty.filter((p) => isRentSettled(p.rentStatus, p.overdueAmount))
-        : filter === "overdue"
+        : filter === "ready"
+          ? byProperty.filter((p) => p.readyAt)
+          : filter === "overdue"
           ? byProperty.filter((p) => p.pastDueAmount > 0)
           : byProperty;
 
     const q = query.trim().toLowerCase();
+    // Search looks through every tab (the chosen property still applies).
     const byQuery = !q
       ? byStatus
-      : byStatus.filter((p) =>
+      : byProperty.filter((p) =>
           `${p.tenantName} ${p.contactInfo ?? ""} ${p.propertyName} ${p.unitLabel}`.toLowerCase().includes(q)
         );
 
@@ -97,7 +106,7 @@ export function RentCollectionTable({
       const due = new Date(p.currentDueDate);
       return (!rangeStart || due >= rangeStart) && (!rangeEnd || due < rangeEnd);
     });
-  }, [payments, filter, propertyFilter, query, dateFrom, dateTo]);
+  }, [rows, filter, propertyFilter, query, dateFrom, dateTo]);
 
   if (payments.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">{t("noTenants")}</p>;
@@ -108,6 +117,7 @@ export function RentCollectionTable({
     { key: "all", label: t("filterAll") },
     { key: "paid", label: t("filterPaid") },
     { key: "overdue", label: t("filterPastDue") },
+    { key: "ready", label: t("filterBillReady") },
   ];
 
   return (
@@ -121,7 +131,7 @@ export function RentCollectionTable({
               onClick={() => setFilter(f.key)}
               aria-pressed={filter === f.key}
               className={cn(
-                "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                "rounded-full border px-3 py-1 text-xs font-medium transition-colors max-md:px-3.5 max-md:py-2",
                 filter === f.key
                   ? "border-primary bg-primary/10 text-primary"
                   : "border-input text-muted-foreground hover:bg-muted"
@@ -147,6 +157,8 @@ export function RentCollectionTable({
           </InputGroup>
         </div>
       </div>
+      {query.trim() ? <p className="text-xs text-muted-foreground">{t("rentSearchAllTabs")}</p> : null}
+
       <details className="text-sm">
         <summary className="w-fit cursor-pointer text-muted-foreground">
           {arrears("moreFilters")}
@@ -215,32 +227,46 @@ export function RentCollectionTable({
           <TableHeader>
             <TableRow>
               <TableHead>{t("tenant")}</TableHead>
-              <TableHead>{t("propertyLabel")}</TableHead>
-              <TableHead>{t("unit")}</TableHead>
-              <TableHead className="text-right">{t("rentAmountColumn")}</TableHead>
+              <TableHead className="hidden 2xl:table-cell">{t("propertyLabel")}</TableHead>
+              <TableHead className="hidden 2xl:table-cell">{t("unit")}</TableHead>
+              <TableHead className="text-right whitespace-normal 2xl:whitespace-nowrap">{t("rentAmountColumn")}</TableHead>
               <TableHead className="text-right">{t("invoiceSimplePaid")}</TableHead>
               <TableHead className="text-right">{t("remaining")}</TableHead>
               <TableHead>{t("status")}</TableHead>
-              <TableHead>{t("rentBillDates")}</TableHead>
+              <TableHead className="hidden 2xl:table-cell">{t("rentBillDates")}</TableHead>
               <TableHead className="sticky right-0 bg-background text-right">{t("actions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.map((p) => {
+            {filtered.flatMap((row) =>
+              row.shops && openRows.includes(row.id) ? [row, ...row.shops.map((shop) => ({ ...shop, shops: null }))] : [row]
+            ).map((p) => {
               return (
-                <TableRow key={p.id} className={p.pastDueAmount > 0 ? "bg-destructive/5" : undefined}>
+                <TableRow key={p.shops ? `group-${p.id}` : p.id} className={p.pastDueAmount > 0 ? "bg-destructive/5" : undefined}>
                   <TableCell>
                     <Link href={`/tenants/${p.id}`} className="flex items-center gap-2 hover:underline">
                       <InitialAvatar name={p.tenantName} />
                       <div className="flex flex-col">
                         {p.tenantName}
+                        <span className="text-xs text-muted-foreground 2xl:hidden">{p.propertyName} · {p.unitLabel}</span>
                         {p.contactInfo ? (
                           <span className="font-mono text-xs text-muted-foreground">{p.contactInfo}</span>
                         ) : null}
+                        {p.lastPrintedAt || p.lastReceivedAt || p.readyAt ? (
+                          <div className="mt-1 2xl:hidden">
+                            <RentBillDates readyAt={p.readyAt} lastPrintedAt={p.lastPrintedAt} lastReceivedAt={p.lastReceivedAt} />
+                          </div>
+                        ) : null}
                       </div>
                     </Link>
+                    {p.shops ? (
+                      <button type="button" aria-expanded={openRows.includes(p.id)} className="mt-1 text-xs font-medium text-primary hover:underline"
+                        onClick={() => setOpenRows((ids) => ids.includes(p.id) ? ids.filter((id) => id !== p.id) : [...ids, p.id])}>
+                        {t(openRows.includes(p.id) ? "togetherHideShops" : "togetherShowShops", { count: p.shops.length })}
+                      </button>
+                    ) : null}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="hidden 2xl:table-cell">
                     <Link
                       href={`/properties/${p.propertyId}`}
                       className="text-muted-foreground hover:text-foreground hover:underline"
@@ -248,7 +274,7 @@ export function RentCollectionTable({
                       {p.propertyName}
                     </Link>
                   </TableCell>
-                  <TableCell className="font-mono text-muted-foreground">{p.unitLabel}</TableCell>
+                  <TableCell className="hidden max-w-40 whitespace-normal font-mono text-muted-foreground 2xl:table-cell">{p.unitLabel}</TableCell>
                   <TableCell className="text-right font-mono tabular-nums">
                     {formatTaka(p.selectedDueAmount, 2)}
                   </TableCell>
@@ -257,6 +283,9 @@ export function RentCollectionTable({
                   </TableCell>
                   <TableCell className={cn("text-right font-mono tabular-nums", p.overdueAmount > 0 && "font-semibold", p.pastDueAmount > 0 ? "text-destructive" : p.overdueAmount > 0 && "text-warning")}>
                     {formatTaka(p.overdueAmount, 2)}
+                    {p.olderDueAmount > 0 ? (
+                      <span className="block text-xs font-semibold text-destructive">{t("olderDueNote", { amount: formatTaka(p.olderDueAmount, 2) })}</span>
+                    ) : null}
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-col gap-0.5">
@@ -268,11 +297,15 @@ export function RentCollectionTable({
                       ) : null}
                     </div>
                   </TableCell>
-                  <TableCell>
-                    <RentBillDates lastPrintedAt={p.lastPrintedAt} lastReceivedAt={p.lastReceivedAt} />
+                  <TableCell className="hidden 2xl:table-cell">
+                    <RentBillDates readyAt={p.readyAt} lastPrintedAt={p.lastPrintedAt} lastReceivedAt={p.lastReceivedAt} />
                   </TableCell>
                   <TableCell className="sticky right-0 bg-background text-right">
-                    <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} scoped={!!tenantLeaseId} />
+                    {p.shops ? (
+                      <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={false} together className="flex-col items-end 2xl:flex-row 2xl:items-center" />
+                    ) : (
+                      <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={!!tenantLeaseId} className="flex-col items-end 2xl:flex-row 2xl:items-center" />
+                    )}
                   </TableCell>
                 </TableRow>
               );

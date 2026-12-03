@@ -47,7 +47,7 @@ export function PropertiesGrid({ properties }: { properties: Property[] }) {
               type="button"
               onClick={() => setTypeFilter(f.key)}
               className={cn(
-                "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                "rounded-full border px-3 py-1 text-xs font-medium transition-colors max-md:px-3.5 max-md:py-2",
                 typeFilter === f.key
                   ? "border-primary bg-primary/10 text-primary"
                   : "border-input text-muted-foreground hover:bg-muted"

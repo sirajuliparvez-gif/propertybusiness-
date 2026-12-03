@@ -47,7 +47,7 @@ function HistoryTable({ title, columns, rows, numberFrom, empty, headingLevel = 
 
 const utilityLabels = {
   GAS: "utilityTypeGas", ELECTRICITY: "utilityTypeElectricity", WATER: "utilityTypeWater",
-  WASTE: "utilityTypeWaste", SECURITY: "utilityTypeSecurity", OTHER: "utilityTypeOther",
+  WASTE: "utilityTypeWaste", SECURITY: "utilityTypeSecurity", SERVICE_TAX: "utilityTypeServiceTax", OTHER: "utilityTypeOther",
 } as const;
 const documentLabels = {
   NID_CARD: "nidPhoto", TENANT_PHOTO: "tenantPhoto", AGREEMENT_COPY: "agreementCopyLabel",

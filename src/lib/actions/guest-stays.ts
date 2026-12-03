@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { redirect } from "@/i18n/navigation";
 
 import { requireCurrentUser } from "@/lib/auth/session";
-import { parseMoneyAmount, isPastOrTodayDate } from "@/lib/money-input";
+import { assertAmounts, parseMoneyAmount, isPastOrTodayDate } from "@/lib/money-input";
 function str(formData: FormData, key: string) {
   const v = formData.get(key);
   return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
@@ -22,7 +22,7 @@ function parseMethod(formData: FormData, key: string) {
 // (front desk marks it when the guest actually walks in), never inferred
 // just because the check-in date has arrived.
 export async function createGuestStay(formData: FormData) {
-  await requireCurrentUser();
+  const user = await requireCurrentUser();
   const locale = await getLocale();
   const propertyId = formData.get("propertyId") as string;
   const unitId = formData.get("unitId") as string;
@@ -44,6 +44,10 @@ export async function createGuestStay(formData: FormData) {
   const depositAmount = str(formData, "depositAmount");
   const idDocumentUrl = str(formData, "idDocumentUrl");
   const idDocumentFileType = str(formData, "idDocumentFileType");
+  assertAmounts(ratePerNight, totalAmount, depositAmount);
+  if (!await prisma.unit.findFirst({ where: { id: unitId, unitType: { propertyId } }, select: { id: true } })) {
+    throw new Error("Unit does not belong to this property");
+  }
 
   await prisma.$transaction(async (tx) => {
     const stay = await tx.guestStay.create({
@@ -63,6 +67,21 @@ export async function createGuestStay(formData: FormData) {
         notes: str(formData, "notes"),
       },
     });
+
+    // The guest's deposit is money held, not income; written down so its refund has a matching entry.
+    if (Number(depositAmount ?? 0) > 0) {
+      await tx.transaction.create({
+        data: {
+          recordedByUserId: user.id,
+          propertyId,
+          type: "GUEST_DEPOSIT_RECEIVED",
+          direction: "INCOMING",
+          amount: depositAmount!,
+          guestStayId: stay.id,
+          date: dhakaToday(),
+        },
+      });
+    }
 
     if (idDocumentUrl) {
       await tx.document.create({
@@ -101,6 +120,7 @@ export async function updateGuestStay(formData: FormData) {
     guestIdTypeRaw === "NID" || guestIdTypeRaw === "PASSPORT" || guestIdTypeRaw === "OTHER" ? guestIdTypeRaw : null;
   const numberOfGuestsRaw = str(formData, "numberOfGuests");
   const checkOutDate = str(formData, "checkOutDate");
+  assertAmounts(ratePerNight, totalAmount, str(formData, "depositAmount"));
 
   await prisma.guestStay.update({
     where: { id: guestStayId },
@@ -164,7 +184,7 @@ export async function checkOutGuestStay(formData: FormData) {
 
   await prisma.$transaction(async (tx) => {
     const stay = await tx.guestStay.findFirst({
-      where: { id: guestStayId, status: "CHECKED_IN" },
+      where: { id: guestStayId, status: "CHECKED_IN", unit: { unitType: { propertyId } } },
       select: { depositAmount: true },
     });
     if (!stay) return;
@@ -214,6 +234,9 @@ export async function recordGuestStayPayment(formData: FormData) {
   const method = parseMethod(formData, "method");
   const dateStr = str(formData, "date");
   if (dateStr && !isPastOrTodayDate(dateStr)) throw new Error("Invalid guest payment date");
+  if (!await prisma.guestStay.findFirst({ where: { id: guestStayId, unit: { unitType: { propertyId } } }, select: { id: true } })) {
+    throw new Error("Booking does not belong to this property");
+  }
 
   await prisma.transaction.create({
     data: {

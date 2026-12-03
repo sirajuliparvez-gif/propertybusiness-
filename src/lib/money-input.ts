@@ -22,3 +22,18 @@ export function parseMoneyAmount(raw: string | null | undefined): string | null 
 export function isPastOrTodayDate(value: string | null | undefined, today: string = dhakaTodayISO()): boolean {
   return typeof value === "string" && isValidTransactionDate(value) && value <= today;
 }
+
+// For figures that may be left blank (a rent, a deposit, a default): refuses negative numbers,
+// text and absurdly large values, whatever sent them.
+export function assertAmounts(...values: (string | null | undefined)[]) {
+  for (const value of values) {
+    if (value == null || value.trim() === "") continue;
+    const amount = Number(value);
+    if (!Number.isFinite(amount) || amount < 0 || amount > MAX_MONEY_AMOUNT) throw new Error("Invalid amount");
+  }
+}
+
+// Money recorded today for something that starts later is still received today.
+export function moneyDate(startDate: string, today: string = dhakaTodayISO()) {
+  return new Date(startDate > today ? today : startDate);
+}

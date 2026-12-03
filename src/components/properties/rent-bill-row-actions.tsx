@@ -2,35 +2,54 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Check, Pencil, Printer } from "lucide-react";
+import { Check, FileText, Pencil, Printer } from "lucide-react";
 import { useRouter } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { dhakaTodayISO } from "@/lib/dhaka-time";
 import { formatDate } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 type BillPopup = "print" | "receive" | "printed";
 
-export function RentBillDates({ lastPrintedAt, lastReceivedAt }: {
+export function RentBillDates({ lastPrintedAt, lastReceivedAt, readyAt = null }: {
+  readyAt?: Date | null;
   lastPrintedAt: Date | null;
   lastReceivedAt: Date | null;
 }) {
   const t = useTranslations("Properties");
   const locale = useLocale();
 
+  // Only what has happened, side by side: a row with nothing yet shows nothing.
+  const items = [
+    readyAt ? { label: t("rentBillReady"), date: readyAt, strong: true } : null,
+    lastPrintedAt ? { label: t("rentBillLastPrintDate"), date: lastPrintedAt, strong: false } : null,
+    lastReceivedAt ? { label: t("rentBillLastReceivedDate"), date: lastReceivedAt, strong: false } : null,
+  ].flatMap((item) => (item ? [item] : []));
+  if (!items.length) return null;
   return (
-    <dl className="grid w-fit grid-cols-[auto_auto] gap-x-3 gap-y-0.5 whitespace-nowrap text-xs">
-      <dt className="text-muted-foreground">{t("rentBillLastPrintDate")}</dt>
-      <dd>{lastPrintedAt ? formatDate(lastPrintedAt, locale) : "—"}</dd>
-      <dt className="text-muted-foreground">{t("rentBillLastReceivedDate")}</dt>
-      <dd>{lastReceivedAt ? formatDate(lastReceivedAt, locale) : "—"}</dd>
+    <dl className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
+      {items.map((item) => (
+        <div key={item.label} className={cn("flex gap-1 whitespace-nowrap", item.strong && "font-semibold text-success")}>
+          <dt className={item.strong ? undefined : "text-muted-foreground"}>{item.label}:</dt>
+          <dd>{formatDate(item.date, locale)}</dd>
+        </div>
+      ))}
     </dl>
   );
 }
 
-export function RentBillRowActions({ leaseId, month, revision, scoped, arrearsOnly = false }: {
+export function RentBillRowActions({ leaseId, month, revision, scoped, arrearsOnly = false, together = false, ready = false, due = false, className }: {
   leaseId: string; month: string; revision: number; scoped: boolean;
   // Only a "print bill for the earlier dues" button, used on the arrears page.
   arrearsOnly?: boolean;
+  // The row stands for several units of one tenant: one bill and one collection for all of them.
+  together?: boolean;
+  // Someone has prepared this bill and it is waiting to be printed.
+  ready?: boolean;
+  // Rent of this row is still owed; with an unprinted bill, receiving asks first.
+  due?: boolean;
+  className?: string;
 }) {
   const t = useTranslations("Properties");
   const locale = useLocale();
@@ -42,9 +61,16 @@ export function RentBillRowActions({ leaseId, month, revision, scoped, arrearsOn
   const query = new URLSearchParams({ month, embed: "1", ...(scoped ? { tenant: "1" } : {}) });
   if (popup === "print" || popup === "receive") query.set(popup, "1");
   if (arrearsOnly) query.set("arrears", "1");
-  const href = `/rent/${leaseId}/invoice?${query}`;
+  const href = !together ? `/rent/${leaseId}/invoice?${query}`
+    : popup === "receive" ? `/rent/together/${leaseId}?month=${month}&embed=1` : `/rent/together/${leaseId}/bill?month=${month}&embed=1`;
   const title = arrearsOnly ? t("rentBillPrintArrears") : popup === "receive" ? t("rentBillReceive")
-    : popup === "printed" ? t("rentBillPrinted") : t(revision ? "rentBillCorrection" : "invoicePrintBill");
+    : popup === "printed" ? t("rentBillPrinted") : t(ready ? "rentBillReadyPrint" : revision ? "rentBillCorrection" : "rentBillPrepare");
+  // One button stands out: the next step. Prepare the bill, print it, then receive the rent.
+  // Receiving stays available all along, for a tenant who pays without a bill, but for this month's
+  // rent it first says the bill has not been printed. Earlier months are collected as they come.
+  const unprinted = due && (!revision || ready) && month === dhakaTodayISO().slice(0, 7);
+  const receiveVariant = revision && !ready ? "default" : "outline";
+  const [askUnprinted, setAskUnprinted] = useState(false);
 
   useEffect(() => {
     if (!popup) return;
@@ -68,10 +94,14 @@ export function RentBillRowActions({ leaseId, month, revision, scoped, arrearsOn
   }, [popup, router]);
 
   return (
-    <div className="flex flex-wrap items-center justify-end gap-1.5">
+    <div className={cn("flex flex-wrap items-center justify-end gap-1.5", className)}>
       {arrearsOnly ? (
         <Button type="button" size="sm" variant="outline" onClick={() => setPopup("print")}>
           <Printer className="size-4" />{t("rentBillPrintArrears")}
+        </Button>
+      ) : ready ? (
+        <Button type="button" size="sm" className="bg-success font-semibold text-background hover:bg-success/90" onClick={() => setPopup("print")}>
+          <Printer className="size-4" />{t("rentBillReadyPrint")}
         </Button>
       ) : revision ? (
         <>
@@ -79,19 +109,35 @@ export function RentBillRowActions({ leaseId, month, revision, scoped, arrearsOn
             <Check className="size-4" />{t("rentBillPrinted")}
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={() => setPopup("print")}>
-            <Pencil className="size-3.5" />{t("rentBillCorrectionCount", { count: revision - 1 })}
+            <Pencil className="size-3.5" />{revision > 1 ? t("rentBillCorrectionCount", { count: revision - 1 }) : t("rentBillCorrectionShort")}
           </Button>
         </>
       ) : (
-        <Button type="button" size="sm" variant="outline" onClick={() => setPopup("print")}>
-          <Printer className="size-4" />{t("invoicePrintBill")}
+        <Button type="button" size="sm" onClick={() => setPopup("print")}>
+          <FileText className="size-4" />{t("rentBillPrepare")}
         </Button>
       )}
       {arrearsOnly ? null : (
-        <Button type="button" size="sm" onClick={() => setPopup("receive")}>
+        <Button type="button" size="sm" variant={receiveVariant}
+          className={unprinted ? "border-dashed text-muted-foreground" : undefined}
+          onClick={() => (unprinted ? setAskUnprinted(true) : setPopup("receive"))}>
           {t("rentBillReceive")}
         </Button>
       )}
+      <Dialog open={askUnprinted} onOpenChange={setAskUnprinted}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader><DialogTitle>{t("receiveUnprintedTitle")}</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">{t("receiveUnprintedBody")}</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" onClick={() => { setAskUnprinted(false); setPopup("receive"); }}>
+              {t("receiveUnprintedAnyway")}
+            </Button>
+            <Button onClick={() => { setAskUnprinted(false); setPopup("print"); }}>
+              <Printer className="size-4" />{t("receiveUnprintedPrint")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={popup != null} onOpenChange={(open) => {
         if (open) return;
         if (dirty.current) { setConfirmClose(true); return; }

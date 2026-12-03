@@ -3,10 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
+import { isPastOrTodayDate } from "@/lib/money-input";
 import { localizedMutationPaths } from "@/lib/localized-revalidation";
 import {
   isDirectlyEditableTransactionType,
-  isValidTransactionDate,
 } from "@/lib/transaction-edit";
 
 import { requireCurrentUser, requireAdmin } from "@/lib/auth/session";
@@ -53,7 +53,7 @@ export async function updateManualTransaction(
   if (!Number.isFinite(amount) || amount <= 0) {
     return { ok: false, error: "invalidAmount" };
   }
-  if (!isValidTransactionDate(dateRaw)) {
+  if (!isPastOrTodayDate(dateRaw)) {
     return { ok: false, error: "invalidDate" };
   }
 

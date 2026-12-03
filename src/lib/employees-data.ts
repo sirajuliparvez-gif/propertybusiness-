@@ -2,8 +2,9 @@ import { resolveListMonth, listMonthOptions } from "@/lib/list-month";
 import { buildMonthlySalaryReport } from "@/lib/monthly-salary-report";
 import { paymentMonthRange } from "@/lib/payment-month";
 import { cache } from "react";
-import { dhakaNow } from "@/lib/dhaka-time";
+import { dhakaNow, dhakaISO } from "@/lib/dhaka-time";
 import { prisma } from "@/lib/prisma";
+import { onTimeSummary } from "@/lib/payment-progress";
 import {
   buildRentLedger,
   overdueEntries,
@@ -239,8 +240,7 @@ export async function getEmployeeProfile(employeeId: string) {
   // payment habits matter more than the full history for these stats.
   const tracked = payments.slice(0, 6);
   const settled = tracked.filter((p) => p.paidAt != null);
-  const onTimeCount = settled.filter((p) => p.paidAt! <= p.dueDate).length;
-  const onTimeRate = settled.length > 0 ? Math.round((onTimeCount / settled.length) * 100) : null;
+  const { judged: judgedMonths, rate: onTimeRate } = onTimeSummary(tracked, dhakaISO);
   const avgPaymentDay =
     settled.length > 0
       ? Math.round(settled.reduce((sum, p) => sum + p.paidAt!.getDate(), 0) / settled.length)
@@ -284,7 +284,7 @@ export async function getEmployeeProfile(employeeId: string) {
     durationMonths,
     payments,
     overdueMonths,
-    trackedMonths: tracked.length,
+    trackedMonths: judgedMonths,
     totalDue,
     totalPaid,
     remaining,

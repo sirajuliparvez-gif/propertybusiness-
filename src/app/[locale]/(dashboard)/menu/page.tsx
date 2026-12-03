@@ -12,9 +12,11 @@ import {
   Building2,
   Wallet,
   Settings,
+  Crown,
 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { prisma } from "@/lib/prisma";
+import { requireCurrentUser } from "@/lib/auth/session";
 import { formatTaka } from "@/lib/format";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
 import { getYearlyFinancials } from "@/lib/dashboard-data";
@@ -41,9 +43,10 @@ async function getMenuData() {
 export default async function MenuPage() {
   const t = await getTranslations("Mobile");
   const nav = await getTranslations("Nav");
-  const data = await getMenuData();
+  const [data, user] = await Promise.all([getMenuData(), requireCurrentUser()]);
 
   const navItems = [
+    ...(user.role === "ADMIN" ? [{ href: "/owner-report", label: nav("ownerReport"), icon: Crown }] : []),
     { href: "/vacant-units", label: nav("vacantUnits"), icon: DoorOpen },
     { href: "/tenants", label: nav("tenants"), icon: Users },
     { href: "/utility-bills", label: nav("utilityBills"), icon: Zap },

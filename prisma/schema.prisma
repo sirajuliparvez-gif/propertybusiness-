@@ -62,6 +62,9 @@ enum UtilityType {
   OTHER
   WASTE
   SECURITY
+  // A percentage of the rent, charged to some tenants. Kept as a bill so it prints, is
+  // collected and can be overdue like any other charge.
+  SERVICE_TAX
 }
 
 enum BillStatus {
@@ -90,6 +93,8 @@ enum TransactionType {
   SERVICE_CHARGE_RECEIVED_FROM_TENANT
   GUEST_STAY_PAYMENT_RECEIVED
   GUEST_DEPOSIT_REFUND
+  // The guest's own money held for them: not income, given back at check-out.
+  GUEST_DEPOSIT_RECEIVED
   PAYROLL_EXPENSE
   UTILITY_EXPENSE
   MAINTENANCE_EXPENSE
@@ -424,6 +429,8 @@ model TenantLease {
   // item — see recordTenantRentPayment.
   serviceChargeType         ServiceChargeType?
   serviceChargeValue        Decimal?
+  // Remembered service tax rate; null means this tenant is not charged any.
+  serviceTaxPercent         Decimal?
   startDate                 DateTime
   endDate                   DateTime?
   status                    TenantLeaseStatus  @default(ACTIVE)
@@ -443,6 +450,7 @@ model TenantLease {
   rentBillNumbers        RentBillNumber[]
   rentBillPrints         RentBillPrint[]
   rentBillReceiptChecks  RentBillReceiptCheck[]
+  rentBillReadies        RentBillReady[]
 
   @@index([unitId])
   @@index([tenantId])
@@ -479,6 +487,19 @@ model RentBillPrint {
   printedAt     DateTime @default(now())
 
   @@id([tenantLeaseId, month, revision])
+}
+
+// A bill one person has prepared (which charges and earlier dues go on it) for another to print later.
+model RentBillReady {
+  tenantLeaseId  String
+  tenantLease    TenantLease @relation(fields: [tenantLeaseId], references: [id], onDelete: Cascade)
+  month          String
+  selected       Json
+  arrearsIds     Json
+  preparedByName String?
+  preparedAt     DateTime    @default(now())
+
+  @@id([tenantLeaseId, month])
 }
 
 model RentBillReceiptCheck {

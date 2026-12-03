@@ -4,6 +4,7 @@ import { dhakaToday } from "@/lib/dhaka-time";
 import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
+import { assertAmounts } from "@/lib/money-input";
 import { redirect } from "@/i18n/navigation";
 
 import { requireCurrentUser } from "@/lib/auth/session";
@@ -62,6 +63,7 @@ export async function createEmployee(formData: FormData) {
   const role = str(formData, "role");
   const salaryAmount = str(formData, "salaryAmount");
   if (!name || !role || !salaryAmount) throw new Error("Missing required employee fields");
+  assertAmounts(salaryAmount);
 
   const contactInfo = str(formData, "contactInfo");
   const nidNumber = str(formData, "nidNumber");
@@ -101,6 +103,7 @@ export async function updateEmployee(formData: FormData) {
   const role = str(formData, "role");
   const salaryAmount = str(formData, "salaryAmount");
   if (!name || !role || !salaryAmount) throw new Error("Missing required employee fields");
+  assertAmounts(salaryAmount);
 
   const contactInfo = str(formData, "contactInfo");
   const nidNumber = str(formData, "nidNumber");

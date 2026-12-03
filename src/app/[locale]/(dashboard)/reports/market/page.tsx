@@ -47,7 +47,8 @@ export default async function MonthlyMarketReportPage({
   ) ?? [];
   const utilityCosts = { ELECTRICITY: 0, WATER: 0, GAS: 0, WASTE: 0, SECURITY: 0, OTHER: 0 };
   for (const entry of utilities) {
-    utilityCosts[entry.utilityBill?.type ?? "OTHER"] += Math.round(entry.outgoing * 100);
+    const type = entry.utilityBill?.type ?? "OTHER";
+    utilityCosts[type === "SERVICE_TAX" ? "OTHER" : type] += Math.round(entry.outgoing * 100);
   }
   const utilityCents = Object.values(utilityCosts).reduce((sum, amount) => sum + amount, 0);
   const salaryCents = salaries.reduce((sum, entry) => sum + Math.round(entry.outgoing * 100), 0);
@@ -274,7 +275,7 @@ export default async function MonthlyMarketReportPage({
                     <tr key={entry.id} className={styles.tenant}>
                       <td className="whitespace-nowrap">{formatDate(entry.date, locale)}</td>
                       <th scope="row" className={`${styles.name} break-words text-left`}>
-                        {t(transactionTypeLabels[entry.type] ?? "expenseTypeOther")}
+                        {t(entry.utilityBill?.type === "SERVICE_TAX" ? "utilityTypeServiceTax" : transactionTypeLabels[entry.type] ?? "expenseTypeOther")}
                         {entry.detail && <span className={styles.billDetail}>{entry.detail}</span>}
                       </th>
                       <td className={`${styles.number} ${styles.collected}`}>{entry.direction === "INCOMING" ? money(entry.incoming) : "—"}</td>

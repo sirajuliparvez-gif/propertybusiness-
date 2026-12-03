@@ -6,7 +6,7 @@ import { dhakaNow } from "@/lib/dhaka-time";
 import { lettableUnitWhere, occupiedUnitWhere, vacantUnitWhere } from "@/lib/unit-scope";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
-import { isIncomeType, isExpenseType } from "@/lib/finance-types";
+import { isIncome, isExpenseType } from "@/lib/finance-types";
 import { getDashboardLedgerData } from "@/lib/dashboard-ledger-data";
 import { isMonthPastDue, SALARY_DUE_DAY } from "@/lib/rent-ledger";
 import { reportingMonthKey } from "@/lib/reporting-period";
@@ -340,13 +340,11 @@ export async function getMonthlyFinancials(monthsBack = 12, requestedMonth?: str
   const months = dashboardMonthKeys(month, monthsBack);
   const start = resolveListMonth(months[0]).start;
   const transactions = await prisma.transaction.findMany({
-    // Later receipts can settle an earlier rent month, so the date query
-    // deliberately does not end at the selected month's calendar boundary.
-    where: { OR: [{ date: { gte: start } }, { rentPayment: { month: { gte: months[0] } } }] },
-    select: { date: true, amount: true, type: true, rentPayment: { select: { month: true } } },
+    where: { date: { gte: start } },
+    select: { date: true, amount: true, type: true, utilityBill: { select: { type: true } } },
   });
   return dashboardFinancialBuckets(transactions.map((transaction) => ({
-    ...transaction, amount: Number(transaction.amount), rentPaymentMonth: transaction.rentPayment?.month,
+    ...transaction, amount: Number(transaction.amount), billType: transaction.utilityBill?.type,
   })), months);
 }
 
@@ -373,7 +371,7 @@ export async function getPropertyPerformance(selectedMonth?: string) {
       id: true,
       name: true,
       transactions: {
-        select: { type: true, direction: true, amount: true, date: true, rentPayment: { select: { month: true } } },
+        select: { type: true, direction: true, amount: true, date: true, utilityBill: { select: { type: true } } },
       },
     },
   });
@@ -384,9 +382,9 @@ export async function getPropertyPerformance(selectedMonth?: string) {
     const expenseByCategory: Record<string, number> = {};
 
     for (const tx of p.transactions) {
-      if (selectedMonth && reportingMonthKey({ transactionType: tx.type, transactionDate: tx.date, rentPaymentMonth: tx.rentPayment?.month }) !== selectedMonth) continue;
+      if (selectedMonth && reportingMonthKey(tx.date) !== selectedMonth) continue;
       const amount = Number(tx.amount);
-      if (isIncomeType(tx.type)) {
+      if (isIncome(tx.type, tx.utilityBill?.type)) {
         income += amount;
       } else if (isExpenseType(tx.type)) {
         expense += amount;
@@ -456,8 +454,7 @@ export async function getOccupancyStats() {
 
 export async function getCashFlowForecast() {
   const now = dhakaNow();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  const { start: monthStart, end: monthEnd } = resolveListMonth(undefined, now);
 
   const [ledgerData, companyBillAgg, ownerRentPaid, ownerRentDue] = await Promise.all([
     getDashboardLedgerData(),

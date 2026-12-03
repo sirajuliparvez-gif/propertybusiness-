@@ -32,6 +32,7 @@ import { updateUnitStatus } from "@/lib/actions/units";
 import { AddTenantWarningPanel, useAddTenantSubmit } from "@/components/properties/add-tenant-warning";
 import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
 import { ShiftTenantDialog } from "@/components/properties/shift-tenant-dialog";
+import { isCombinedUnitLabel } from "@/lib/unit-label-key";
 import { SplitUnitDialog } from "@/components/properties/split-unit-dialog";
 import type { PropertyDetail } from "@/lib/properties-data";
 
@@ -60,7 +61,7 @@ export function UnitDetailDialog({
   const [showAddTenant, setShowAddTenant] = useState(false);
   const [tenantMode, setTenantMode] = useState<"existing" | "new">("existing");
   const [newTenantType, setNewTenantType] = useState<"INDIVIDUAL" | "BUSINESS">("INDIVIDUAL");
-  const [downpaymentMethod, setDownpaymentMethod] = useState("NONE");
+  const [downpaymentMethod, setDownpaymentMethod] = useState("CASH");
   const [serviceChargeType, setServiceChargeType] = useState("NONE");
   const [serviceChargeValue, setServiceChargeValue] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -109,63 +110,68 @@ export function UnitDetailDialog({
             <Badge
               className={cn(
                 "ml-auto border-transparent",
-                unit.status === "ACTIVE" ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"
+                unit.status !== "ACTIVE" ? "bg-muted text-muted-foreground"
+                  : unit.occupied ? "bg-success/15 text-success" : "bg-warning/15 text-warning"
               )}
             >
-              {unit.status === "ACTIVE" ? t("unitStatusActive") : t("unitStatusInactive")}
+              {unit.status !== "ACTIVE" ? t("unitStatusInactive") : unit.occupied ? t("unitLegendRented") : t("unitLegendVacant")}
             </Badge>
           </DialogTitle>
         </DialogHeader>
 
         <div className="flex flex-col gap-4 text-sm">
-          <div className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-lg border bg-muted/40 p-4">
-            {unit.sizeValue != null ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("sizeValue")}</span>
-                <span className="font-mono font-medium tabular-nums">
-                  {unit.sizeValue} {unit.sizeUnit ?? ""}
-                </span>
-              </div>
-            ) : null}
-            {unit.ownerRentAmount != null ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("ownerRentAmount")}</span>
-                <span className="font-mono font-medium tabular-nums">
-                  {formatTaka(unit.ownerRentAmount)}
-                </span>
-              </div>
-            ) : null}
-            {unit.ownerDownpaymentAmount != null ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("ownerDownpaymentAmount")}</span>
-                <span className="font-mono font-medium tabular-nums">
-                  {formatTaka(unit.ownerDownpaymentAmount)}
-                </span>
-              </div>
-            ) : null}
-            {unit.tenantDefaultRentAmount != null ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("tenantDefaultRentAmount")}</span>
-                <span className="font-mono font-medium tabular-nums">
-                  {formatTaka(unit.tenantDefaultRentAmount)}
-                </span>
-              </div>
-            ) : null}
-            {isHotel && unit.tenantDefaultNightlyRateAmount != null ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("tenantDefaultNightlyRateAmount")}</span>
-                <span className="font-mono font-medium tabular-nums">
-                  {formatTaka(unit.tenantDefaultNightlyRateAmount)}
-                </span>
-              </div>
-            ) : null}
-          </div>
+          {/* No figures recorded for this unit: no empty box. */}
+          {unit.sizeValue != null || unit.ownerRentAmount != null || unit.ownerDownpaymentAmount != null
+            || unit.tenantDefaultRentAmount != null || (isHotel && unit.tenantDefaultNightlyRateAmount != null) ? (
+            <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2 rounded-lg border bg-muted/40 p-4">
+              {unit.sizeValue != null ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">{t("sizeValue")}</span>
+                  <span className="font-mono font-medium tabular-nums">
+                    {unit.sizeValue} {unit.sizeUnit ?? ""}
+                  </span>
+                </div>
+              ) : null}
+              {unit.ownerRentAmount != null ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">{t("ownerRentAmount")}</span>
+                  <span className="font-mono font-medium tabular-nums">
+                    {formatTaka(unit.ownerRentAmount)}
+                  </span>
+                </div>
+              ) : null}
+              {unit.ownerDownpaymentAmount != null ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">{t("ownerDownpaymentAmount")}</span>
+                  <span className="font-mono font-medium tabular-nums">
+                    {formatTaka(unit.ownerDownpaymentAmount)}
+                  </span>
+                </div>
+              ) : null}
+              {unit.tenantDefaultRentAmount != null ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">{t("tenantDefaultRentAmount")}</span>
+                  <span className="font-mono font-medium tabular-nums">
+                    {formatTaka(unit.tenantDefaultRentAmount)}
+                  </span>
+                </div>
+              ) : null}
+              {isHotel && unit.tenantDefaultNightlyRateAmount != null ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">{t("tenantDefaultNightlyRateAmount")}</span>
+                  <span className="font-mono font-medium tabular-nums">
+                    {formatTaka(unit.tenantDefaultNightlyRateAmount)}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
           {unit.occupied && unit.currentTenant ? (
             <div className="rounded-lg border border-success/30 bg-success/5 p-4">
               <p className="mb-2 text-xs font-semibold text-success">{t("currentTenant")}</p>
               <p className="text-base font-medium">{unit.currentTenant.name}</p>
-              <div className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2">
+              <div className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">{t("monthlyRent")}</span>
                   <span className="font-mono font-medium tabular-nums">
@@ -248,7 +254,7 @@ export function UnitDetailDialog({
                 <>
                   <p className="mb-1 text-xs font-medium text-muted-foreground">{t("lastTenant")}</p>
                   <p className="text-base font-medium">{unit.lastTenant.name}</p>
-                  <div className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2">
+                  <div className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
                     <div className="flex items-center justify-between">
                       <span className="text-muted-foreground">{t("monthlyRent")}</span>
                       <span className="font-mono font-medium tabular-nums">
@@ -277,8 +283,8 @@ export function UnitDetailDialog({
               {!showAddTenant ? (
                 <Button
                   type="button"
-                  variant="outline"
-                  size="sm"
+                  size="lg"
+                  className="w-full"
                   onClick={() => setShowAddTenant(true)}
                 >
                   <UserPlus className="size-3.5" />
@@ -533,27 +539,30 @@ export function UnitDetailDialog({
           ) : null}
         </div>
 
-        <DialogFooter>
-          {!unit.currentTenant && unit.status === "ACTIVE" ? (
+        <DialogFooter className="items-center">
+          {unit.currentTenant && unit.status === "ACTIVE" ? null : <span className="me-auto text-xs text-muted-foreground">{t("unitOtherActions")}</span>}
+          {!unit.currentTenant && unit.status === "ACTIVE" && isCombinedUnitLabel(unit.label) ? (
             <SplitUnitDialog unitId={unit.id} propertyId={propertyId} unitLabel={unit.label} />
           ) : null}
-          <form
-            action={(formData: FormData) => startTransition(() => updateUnitStatus(formData))}
-          >
-            <input type="hidden" name="unitId" value={unit.id} />
-            <input type="hidden" name="propertyId" value={propertyId} />
-            <input type="hidden" name="status" value={unit.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"} />
-            <Button
-              type="submit"
-              variant="outline"
-              size="sm"
-              disabled={isPending}
-              className={unit.status === "ACTIVE" ? "text-destructive hover:text-destructive" : ""}
+          {unit.currentTenant && unit.status === "ACTIVE" ? null : (
+            <form
+              action={(formData: FormData) => startTransition(() => updateUnitStatus(formData))}
             >
-              {isPending ? <Loader2 className="size-3.5 animate-spin" /> : null}
-              {unit.status === "ACTIVE" ? t("deactivateUnit") : t("activateUnit")}
-            </Button>
-          </form>
+              <input type="hidden" name="unitId" value={unit.id} />
+              <input type="hidden" name="propertyId" value={propertyId} />
+              <input type="hidden" name="status" value={unit.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"} />
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                disabled={isPending}
+                className={unit.status === "ACTIVE" ? "text-destructive hover:text-destructive" : ""}
+              >
+                {isPending ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                {unit.status === "ACTIVE" ? t("deactivateUnit") : t("activateUnit")}
+              </Button>
+            </form>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

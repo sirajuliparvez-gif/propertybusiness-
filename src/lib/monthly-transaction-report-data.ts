@@ -10,7 +10,9 @@ export async function getMonthlyTransactionReport(requestedMonth?: string) {
   const requested = requestedMonth?.trim();
   const month = isPaymentMonth(requested) && requested <= currentMonth ? requested : currentMonth;
   const { start, end } = transactionReportRange(month);
-  const [transactions, previous, earliest] = await prisma.$transaction([
+  // Not one $transaction: Prisma then runs the relation reads side by side on that single
+  // connection, which pg deprecates. These are independent reads, so each takes its own.
+  const [transactions, previous, earliest] = await Promise.all([
     prisma.transaction.findMany({
       where: { date: { gte: start, lt: end } },
       select: {
@@ -21,7 +23,7 @@ export async function getMonthlyTransactionReport(requestedMonth?: string) {
         payrollRecord: { select: { employee: { select: { name: true } } } },
         guestStay: { select: { guestName: true } },
         utilityBill: { select: {
-          dueDate: true, tenantLease: { select: { tenant: { select: { name: true } } } },
+          type: true, dueDate: true, tenantLease: { select: { tenant: { select: { name: true } } } },
           unit: { select: { label: true, tenantLeases: { select: { startDate: true, endDate: true, movedOutAt: true, status: true, tenant: { select: { name: true } } } } } },
         } },
       },

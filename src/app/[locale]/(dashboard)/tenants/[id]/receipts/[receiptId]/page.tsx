@@ -11,7 +11,10 @@ import { paymentMethodLabel } from "@/lib/payment-method";
 import { prisma } from "@/lib/prisma";
 import { requireCurrentUser } from "@/lib/auth/session";
 import type { ReceiptCheckLine } from "@/lib/invoice-payment";
-import { dhakaISO } from "@/lib/dhaka-time";
+import { dhakaISO, dhakaTodayISO } from "@/lib/dhaka-time";
+import { getCombinedRentDue } from "@/lib/combined-rent-data";
+import { groupReceiptLines, joinUnits } from "@/lib/combined-rent";
+import { sortByUnitLabel } from "@/lib/unit-label-key";
 
 export default async function MoneyReceiptPage({ params, searchParams }: {
   params: Promise<{ id: string; receiptId: string }>;
@@ -20,13 +23,16 @@ export default async function MoneyReceiptPage({ params, searchParams }: {
   await requireCurrentUser();
   const { id, receiptId } = await params;
   const { from, month, tenant, embed, back } = await searchParams;
-  const embedded = from === "rent-invoice" && embed === "1";
+  const embedded = (from === "rent-invoice" || from === "together") && embed === "1";
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(receiptId)) notFound();
 
+  const lease = await prisma.tenantLease.findUnique({ where: { id }, select: { tenantId: true } });
+  if (!lease) notFound();
+  // One receipt can cover several shops of the same tenant.
   const entries = await prisma.transaction.findMany({
     where: {
-      paymentReceiptId: receiptId, tenantLeaseId: id, direction: "INCOMING",
-      type: { in: ["RENT_RECEIVED_FROM_TENANT", "UTILITY_REIMBURSEMENT_FROM_TENANT", "DOWNPAYMENT_RECEIVED_FROM_TENANT"] },
+      paymentReceiptId: receiptId, tenantLease: { tenantId: lease.tenantId }, direction: "INCOMING",
+      type: { in: ["RENT_RECEIVED_FROM_TENANT", "UTILITY_REIMBURSEMENT_FROM_TENANT", "UTILITY_PROFIT_FROM_TENANT", "DOWNPAYMENT_RECEIVED_FROM_TENANT"] },
     },
     orderBy: { id: "asc" },
     select: {
@@ -48,7 +54,7 @@ export default async function MoneyReceiptPage({ params, searchParams }: {
   const utilityLabels = {
     ELECTRICITY: t("utilityTypeElectricity"), GAS: t("utilityTypeGas"),
     WATER: t("utilityTypeWater"), WASTE: t("utilityTypeWaste"),
-    SECURITY: t("utilityTypeSecurity"), OTHER: t("cashMemoOtherCharges"),
+    SECURITY: t("utilityTypeSecurity"), SERVICE_TAX: t("utilityTypeServiceTax"), OTHER: t("cashMemoOtherCharges"),
   };
   // Money already received for the same rent month / bill before this receipt, so a balance reads as one.
   const placedAt = entries.reduce((min, entry) => entry.createdAt < min ? entry.createdAt : min, entries[0].createdAt);
@@ -76,11 +82,30 @@ export default async function MoneyReceiptPage({ params, searchParams }: {
   const lines = entries.map((entry) => ({
     ...entry,
     label: entry.type === "DOWNPAYMENT_RECEIVED_FROM_TENANT" ? t("rentBillAdvanceLabel")
-      : entry.utilityBill ? utilityLabels[entry.utilityBill.type] + (meterName(entry.utilityBill) ? ` · ${meterName(entry.utilityBill)}` : "") : t("invoiceRentLabel"),
+      : entry.utilityBill ? utilityLabels[entry.utilityBill.type] + (meterName(entry.utilityBill) ? ` · ${meterName(entry.utilityBill)}` : "")
+        + (entry.type === "UTILITY_PROFIT_FROM_TENANT" ? ` · ${t("receiptOverBill")}` : "") : t("invoiceRentLabel"),
     month: entry.rentPayment?.month ?? entry.utilityBill?.month ?? "",
-    earlier: earlierFor(entry.rentPaymentId ?? entry.utilityBillId),
+    // Money over the bill is not part of the bill, so it gets no "of the bill's total" note.
+    earlier: entry.type === "UTILITY_PROFIT_FROM_TENANT" ? 0 : earlierFor(entry.rentPaymentId ?? entry.utilityBillId),
     chargeTotal: Number(entry.rentPayment?.dueAmount ?? entry.utilityBill?.amount ?? 0),
   })).sort((a, b) => a.month.localeCompare(b.month));
+  const units = sortByUnitLabel([...new Set(entries.map((entry) => entry.tenantLease?.unit.label ?? ""))], (label) => label);
+  const several = units.length > 1;
+  const receiptLines = several
+    ? groupReceiptLines(lines.map((line) => ({ ...line, amount: Number(line.amount), unit: line.tenantLease?.unit.label ?? "" })), dhakaISO)
+    : lines.map((line) => ({ ...line, amount: Number(line.amount), units: [] as string[] }));
+  // When one total covers several units, list everything those units still owe (rent and bills up to
+  // this month), including months and charges that were not collected this time.
+  const today = dhakaTodayISO();
+  const owing = several ? (await getCombinedRentDue(id))?.lines.filter((line) => line.month <= today.slice(0, 7)) ?? [] : [];
+  const stillDue = owing.map((line) => ({
+    key: line.billId ?? `${line.leaseId}|${line.month}`,
+    unit: line.unitLabel,
+    label: line.type ? utilityLabels[line.type] + (line.meterName ? ` · ${line.meterName}` : "") : t("invoiceRentLabel"),
+    month: line.month,
+    remaining: line.remainingCents / 100,
+  }));
+  const stillDueTotal = stillDue.reduce((sum, line) => sum + Math.round(line.remaining * 100), 0) / 100;
   const total = entries.slice(1).reduce((sum, entry) => sum.plus(entry.amount), first.amount);
   const selectedMonth = isPaymentMonth(month) ? `?month=${month}` : "";
   const rentScope = tenant === "1" ? `${selectedMonth ? "&" : "?"}tenant=${encodeURIComponent(id)}` : "";
@@ -88,7 +113,8 @@ export default async function MoneyReceiptPage({ params, searchParams }: {
   const arrearsBack = from === "overdue" && back?.startsWith("/") && !back.startsWith("//") ? back : null;
   const backHref = arrearsBack ? arrearsBack : from === "invoice" ? `/tenants/${id}/invoice${selectedMonth}`
     : from === "rent-invoice" ? `/rent/${id}/invoice${selectedMonth}${tenant === "1" ? `${selectedMonth ? "&" : "?"}tenant=1` : ""}`
-    : from === "rent" ? `/rent${selectedMonth}${rentScope}` : `/transactions?month=${dhakaISO(first.date).slice(0, 7)}`;
+    : from === "rent" ? `/rent${selectedMonth}${rentScope}`
+    : from === "together" ? `/rent${selectedMonth}` : `/transactions?month=${dhakaISO(first.date).slice(0, 7)}`;
 
   return (
     <div data-rent-bill-embed={embedded || undefined} className="mx-auto w-full max-w-2xl">
@@ -117,7 +143,7 @@ export default async function MoneyReceiptPage({ params, searchParams }: {
           <div><dt className="text-xs text-muted-foreground">{t("receiptNumber")}</dt><dd className="font-medium">{receiptId.slice(0, 13).toUpperCase()}</dd></div>
           {dates.size === 1 ? <div><dt className="text-xs text-muted-foreground">{t("cashMemoDate")}</dt><dd>{formatDate(first.date, locale)}</dd></div> : null}
           <div><dt className="text-xs text-muted-foreground">{t("cashMemoName")}</dt><dd className="font-semibold">{first.tenantLease.tenant.name}</dd></div>
-          <div><dt className="text-xs text-muted-foreground">{t("cashMemoUnit")}</dt><dd>{first.tenantLease.unit.label}</dd></div>
+          <div><dt className="text-xs text-muted-foreground">{t("cashMemoUnit")}</dt><dd>{joinUnits(units)}</dd></div>
         </dl>
         {shortLines?.length ? (
           <table className="w-full text-start">
@@ -148,13 +174,14 @@ export default async function MoneyReceiptPage({ params, searchParams }: {
             <tr><th scope="col" className="px-2 py-1.5 text-start">{t("cashMemoCharge")}</th><th scope="col" className="px-2 py-1.5 text-end">{t("receiptReceived")}</th></tr>
           </thead>
           <tbody>
-            {lines.map((line) => (
+            {receiptLines.map((line) => (
               <tr key={line.id} className="break-inside-avoid border-b">
                 <td className="px-2 py-1.5">{line.label}{line.month ? ` · ${monthLabel(line.month, locale)}` : ""}
+                  {several && line.units.length < units.length ? <span className="block text-xs text-muted-foreground">{t("cashMemoUnit")}: {joinUnits(sortByUnitLabel(line.units, (label) => label))}</span> : null}
                   {dates.size > 1 ? <span className="block text-xs text-muted-foreground">{formatDate(line.date, locale)}</span> : null}
                   {line.earlier > 0 ? <span className="block text-xs text-muted-foreground">{t("receiptBalanceNote", { total: formatTaka(line.chargeTotal, 2), earlier: formatTaka(line.earlier, 2) })}</span> : null}
                 </td>
-                <td className="whitespace-nowrap px-2 py-1.5 text-end tabular-nums">{formatTaka(Number(line.amount), 2)}</td>
+                <td className="whitespace-nowrap px-2 py-1.5 text-end tabular-nums">{formatTaka(line.amount, 2)}</td>
               </tr>
             ))}
           </tbody>
@@ -168,6 +195,22 @@ export default async function MoneyReceiptPage({ params, searchParams }: {
           </div>
           <strong className="text-xl tabular-nums" data-testid="receipt-total">{formatTaka(Number(total), 2)}</strong>
         </div>
+        {stillDue.length ? (
+          <div className="break-inside-avoid rounded-md border px-3 py-2">
+            <p className="flex justify-between gap-3 font-semibold">
+              <span>{t("receiptStillDue")} ({formatDate(today, locale)})</span>
+              <span className="whitespace-nowrap tabular-nums">{formatTaka(stillDueTotal, 2)}</span>
+            </p>
+            <ul className="mt-1 space-y-0.5">
+              {stillDue.map((line) => (
+                <li key={line.key} className="flex justify-between gap-3">
+                  <span>{t("cashMemoUnit")} {line.unit} · {line.label} · {monthLabel(line.month, locale)}</span>
+                  <span className="whitespace-nowrap tabular-nums">{formatTaka(line.remaining, 2)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <div className="break-inside-avoid">
           <CashMemoSignatures tenant={t("cashMemoTenantSignature")} company={t("cashMemoCompanySignature")} />
         </div>

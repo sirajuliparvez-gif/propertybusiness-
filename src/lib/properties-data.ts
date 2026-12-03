@@ -2,8 +2,8 @@ import { meterNames } from "@/lib/meter-names";
 import { sortByUnitLabel } from "@/lib/unit-label-key";
 import { dhakaISO, dhakaNow, dhakaMonthKey } from "@/lib/dhaka-time";
 import { prisma } from "@/lib/prisma";
-import { isExpenseType, isIncomeType } from "@/lib/finance-types";
-import { reportingMonthKey } from "@/lib/reporting-period";
+import { isExpenseType, isIncome } from "@/lib/finance-types";
+import { resolveListMonth } from "@/lib/list-month";
 import { computeServiceChargeAmount } from "@/lib/service-charge";
 import { attachElectricityConsumption } from "@/lib/electricity-consumption";
 import { serializeUtilityBillDefaults } from "@/lib/utility-bill-defaults";
@@ -34,28 +34,25 @@ import {
 // FROM_TENANT is.
 const NON_CORE_EXPENSE_TYPES = ["UTILITY_EXPENSE", "MAINTENANCE_EXPENSE", "OTHER"] as const;
 
+// The edges of this month by Bangladesh time, whatever clock the server keeps.
 function monthRange(now: Date) {
-  return {
-    monthStart: new Date(now.getFullYear(), now.getMonth(), 1),
-    monthEnd: new Date(now.getFullYear(), now.getMonth() + 1, 1),
-  };
+  const { start, end } = resolveListMonth(dhakaMonthKey(now), now);
+  return { monthStart: start, monthEnd: end };
 }
 
 // What each property actually earned and spent this month, on the same basis as the
-// dashboard and reports: rent counts in the month it was billed for, other money in the
-// month it moved, and only real income/expense types (never pass-through reimbursements).
+// dashboard and reports: money counts in the month it changed hands (Bangladesh time), and
+// only real income/expense types (never pass-through reimbursements).
 async function currentMonthResult(now: Date) {
-  const { monthStart, monthEnd } = monthRange(now);
-  const month = dhakaMonthKey(now);
+  const { start, end } = resolveListMonth(dhakaMonthKey(now), now);
   const rows = await prisma.transaction.findMany({
-    where: { propertyId: { not: null }, OR: [{ date: { gte: monthStart, lt: monthEnd } }, { rentPayment: { month } }] },
-    select: { type: true, amount: true, date: true, propertyId: true, rentPayment: { select: { month: true } } },
+    where: { propertyId: { not: null }, date: { gte: start, lt: end } },
+    select: { type: true, amount: true, date: true, propertyId: true, utilityBill: { select: { type: true } } },
   });
   const result = new Map<string, { income: number; expense: number; ownerRentPaid: number }>();
   for (const t of rows) {
-    if (reportingMonthKey({ transactionType: t.type, transactionDate: t.date, rentPaymentMonth: t.rentPayment?.month }) !== month) continue;
     const entry = result.get(t.propertyId!) ?? { income: 0, expense: 0, ownerRentPaid: 0 };
-    if (isIncomeType(t.type)) entry.income += Number(t.amount);
+    if (isIncome(t.type, t.utilityBill?.type)) entry.income += Number(t.amount);
     else if (isExpenseType(t.type)) {
       entry.expense += Number(t.amount);
       if (t.type === "RENT_PAID_TO_OWNER") entry.ownerRentPaid += Number(t.amount);

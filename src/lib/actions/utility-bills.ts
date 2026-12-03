@@ -8,6 +8,7 @@ import { getLocale } from "next-intl/server";
 import type { Prisma } from "@/generated/prisma/client";
 import { hasMonthlyTenantUtilityBill, hasMonthlyTenantUtilityBillAmong, prepareTenantUtilityBillRows, readMeterLabel, readUtilityBillFields, validateTenantUtilityBills, validMeterReadings } from "@/lib/utility-bill-entry";
 import { prisma } from "@/lib/prisma";
+import { MAX_MONEY_AMOUNT } from "@/lib/money-input";
 import { redirect } from "@/i18n/navigation";
 import { applyUtilityBillInstallment } from "@/lib/payment-progress";
 import { requireCurrentUser, requireAdmin } from "@/lib/auth/session";
@@ -87,6 +88,13 @@ export async function addUtilityBill(formData: FormData) {
   }
 
   const unitId = str(formData, "unitId");
+  const billAmount = Number(fields.amount);
+  if (!Number.isFinite(billAmount) || billAmount <= 0 || billAmount > MAX_MONEY_AMOUNT) {
+    return { ok: false, error: "utilityBillInvalidAmount" } as const;
+  }
+  if (unitId && !await prisma.unit.findFirst({ where: { id: unitId, unitType: { propertyId } }, select: { id: true } })) {
+    return { ok: false, error: "billErrUnitNotInProperty" } as const;
+  }
   const dueDate = new Date(fields.dueDate);
   const month = fields.dueDate.slice(0, 7);
   try {
@@ -259,6 +267,8 @@ export async function payUtilityBill(formData: FormData) {
       : null;
   const tenantAmountStr = str(formData, "tenantAmount");
   const companyCoversRest = formData.get("companyCoversRest") === "true";
+  const typedAmount = tenantAmountStr == null ? 0 : Number(tenantAmountStr);
+  if (!Number.isFinite(typedAmount) || typedAmount > MAX_MONEY_AMOUNT) throw new Error("Invalid payment amount");
 
   // A payment the tenant makes toward this bill also gets a money receipt.
   const paymentReceiptId = randomUUID();
@@ -274,6 +284,7 @@ export async function payUtilityBill(formData: FormData) {
         tenantLeaseId: true,
         status: true,
         paidByCompany: true,
+        propertyId: true,
         unit: {
           select: {
             tenantLeases: { where: { status: "ACTIVE" }, select: { id: true }, take: 1 },
@@ -283,7 +294,7 @@ export async function payUtilityBill(formData: FormData) {
     });
     // Bill already fully paid or gone (stale reference) — silent no-op, the
     // redirect below still refreshes the page to the current true state.
-    if (!bill || bill.status === "PAID") return;
+    if (!bill || bill.status === "PAID" || bill.propertyId !== propertyId) return;
 
     const totalAmount = Number(bill.amount);
     const alreadyPaid = Number(bill.paidAmount);
@@ -339,8 +350,7 @@ export async function payUtilityBill(formData: FormData) {
           date: paidDate,
         },
       });
-      // The receipt shows the bill portion only, so it is offered when nothing else was paid on top.
-      receiptLeaseId = profitAmount === 0 ? (bill.tenantLeaseId ?? bill.unit?.tenantLeases[0]?.id ?? null) : null;
+      receiptLeaseId = bill.tenantLeaseId ?? bill.unit?.tenantLeases[0]?.id ?? null;
     }
     if (profitAmount > 0) {
       // Tenant paid more than the actual bill — a real gain for the company,
@@ -356,6 +366,7 @@ export async function payUtilityBill(formData: FormData) {
           unitId: bill.unitId,
           tenantLeaseId: bill.tenantLeaseId ?? bill.unit?.tenantLeases[0]?.id ?? null,
           utilityBillId: billId,
+          paymentReceiptId,
           date: paidDate,
         },
       });
@@ -438,7 +449,8 @@ export async function updateUtilityBill(
         paidAmount: true, previousMeterReadingOverride: true, meterLabel: true, type: true, paidByCompany: true, amount: true, meterReading: true,
       },
     });
-    if (!bill || bill.propertyId !== propertyId) return "notFound" as const;
+    // A service tax bill follows the rent and its rate; it is not edited by hand.
+    if (!bill || bill.propertyId !== propertyId || bill.type === "SERVICE_TAX") return "notFound" as const;
     auditBefore = {
       type: bill.type, amount: Number(bill.amount), dueDate: bill.dueDate, unitId: bill.unitId,
       paidByCompany: bill.paidByCompany, meterReading: bill.meterReading == null ? null : Number(bill.meterReading),
@@ -596,6 +608,7 @@ export async function deleteUtilityBill(formData: FormData): Promise<UtilityBill
         dueDate: true,
         unitId: true,
         paidAmount: true,
+        tenantLeaseId: true,
         transactions: { select: { id: true }, take: 1 },
         documents: { select: { id: true } },
       },
@@ -609,6 +622,11 @@ export async function deleteUtilityBill(formData: FormData): Promise<UtilityBill
       await tx.document.deleteMany({ where: { utilityBillId: billId } });
     }
     await tx.utilityBill.delete({ where: { id: billId } });
+    // This month's service tax is added automatically from the remembered rate, so deleting
+    // it has to forget the rate. Removing an older month leaves the rate as it is.
+    if (bill.type === "SERVICE_TAX" && bill.tenantLeaseId && bill.month === dhakaTodayISO().slice(0, 7)) {
+      await tx.tenantLease.update({ where: { id: bill.tenantLeaseId }, data: { serviceTaxPercent: null } });
+    }
     return null;
   });
   if (problem) return { ok: false, error: problem };

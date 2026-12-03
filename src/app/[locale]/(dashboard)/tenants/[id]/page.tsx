@@ -202,7 +202,7 @@ export default async function TenantProfilePage({
         </section>
       ) : null}
 
-      <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${hasDownpaymentHistory ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
+      <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${hasDownpaymentHistory ? "xl:grid-cols-4" : "lg:grid-cols-3"}`}>
         <StatTile
           label={t("leaseMonthlyRent")}
           value={formatTaka(tenant.monthlyRentAmount + tenant.serviceChargeAmount)}
@@ -217,7 +217,7 @@ export default async function TenantProfilePage({
           tone="success"
           hint={tenant.advancePaid > 0
             ? t("advancePaidHint", { amount: formatTaka(tenant.advancePaid) })
-            : `${tenant.payments.length} ${t("entries")}`}
+            : `${tenant.payments.filter((p) => p.paidAmount > 0).length} ${t("months")}`}
         />
         {hasDownpaymentHistory ? (
           <StatTile
@@ -577,29 +577,32 @@ export default async function TenantProfilePage({
                 {tenant.payments.map((p) => (
                   <li
                     key={p.id}
-                    className={`flex items-center gap-3 px-4 py-3 ${p.pastDue ? "bg-destructive/5" : ""}`}
+                    className={`flex flex-col gap-1.5 px-4 py-3 ${p.pastDue ? "bg-destructive/5" : ""}`}
                   >
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium">{monthLabel(p.month, locale)}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {p.isVirtual
-                          ? t("noRecordYet")
-                          : p.status === "ADJUSTED_FROM_DOWNPAYMENT"
-                            ? t("adjustFromDownpayment")
-                            : paymentMethodLabel(t, p.method)}
-                        {p.paidAt ? ` · ${formatDate(p.paidAt, locale)}` : ""}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p className="font-mono text-sm font-semibold tabular-nums">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">{monthLabel(p.month, locale)}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {p.isVirtual
+                            ? t("noRecordYet")
+                            : p.status === "ADJUSTED_FROM_DOWNPAYMENT"
+                              ? t("adjustFromDownpayment")
+                              : paymentMethodLabel(t, p.method)}
+                          {p.paidAt ? ` · ${formatDate(p.paidAt, locale)}` : ""}
+                        </p>
+                      </div>
+                      <p className="shrink-0 font-mono text-sm font-semibold tabular-nums">
                         {formatTaka(p.paidAmount)}
                       </p>
-                      {p.installments.length ? <p className="text-xs text-muted-foreground">{p.installments.map((part) => `${formatTaka(part.amount)} · ${formatDate(part.date, locale)}`).join(" + ")}</p> : null}
-                      <div className="mt-1 flex items-center justify-end gap-2">
-                        <StatusPill status={rentPillStatus(p.status, p.pastDue)} labels={rentStatusLabels} />
+                    </div>
+                    {p.installments.length ? <p className="text-xs text-muted-foreground">{p.installments.map((part) => `${formatTaka(part.amount)} · ${formatDate(part.date, locale)}`).join(" + ")}</p> : null}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <StatusPill status={rentPillStatus(p.status, p.pastDue)} labels={rentStatusLabels} />
+                      <div className="flex items-center gap-2">
                         {p.editable && p.transactionAmount != null && p.transactionDate ? (
                           <>
                             <EditRentPaymentDialog
+                              leaseStartMonth={leaseStartMonth}
                               payment={{
                                 id: p.id,
                                 month: p.month,
@@ -664,6 +667,7 @@ export default async function TenantProfilePage({
                       {p.editable && p.transactionAmount != null && p.transactionDate ? (
                         <div className="flex items-center justify-end gap-1">
                           <EditRentPaymentDialog
+                            leaseStartMonth={leaseStartMonth}
                             payment={{
                               id: p.id,
                               month: p.month,

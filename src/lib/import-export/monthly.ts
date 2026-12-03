@@ -124,7 +124,8 @@ export async function generateMonthlyWorkbook(
         include: { transactions: { orderBy: { date: "desc" }, take: 1, select: { method: true } } },
       }),
       prisma.utilityBill.findMany({
-        where: { propertyId, month: monthKey, meterLabel: null },
+        // Service tax follows the rent and is collected in the app, so it is not part of the sheet.
+        where: { propertyId, month: monthKey, meterLabel: null, type: { not: "SERVICE_TAX" } },
         include: { transactions: { orderBy: { date: "desc" }, take: 1, select: { method: true, date: true } } },
       }),
       // Full electricity-reading history for this property — needed to chain

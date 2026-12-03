@@ -102,7 +102,7 @@ export function ActionRequired({ data, month, initialTab }: {
     ELECTRICITY: tp("utilityTypeElectricity"),
     WATER: tp("utilityTypeWater"),
     WASTE: tp("utilityTypeWaste"),
-    SECURITY: tp("utilityTypeSecurity"),
+    SECURITY: tp("utilityTypeSecurity"), SERVICE_TAX: tp("utilityTypeServiceTax"),
     OTHER: tp("utilityTypeOther"),
   };
 

@@ -1,5 +1,5 @@
 import { dhakaTodayISO } from "@/lib/dhaka-time";
-import { EXPENSE_TYPES, INCOME_TYPES } from "@/lib/finance-types";
+import { EXPENSE_TYPES, INCOME_TYPES, SERVICE_TAX_PAYMENT_WHERE } from "@/lib/finance-types";
 import { getMonthlyRentReport } from "@/lib/monthly-rent-report-data";
 import { buildMonthlyTransactionReport, transactionReportRange } from "@/lib/monthly-transaction-report";
 import { isPaymentMonth, previousPaymentMonth } from "@/lib/payment-month";
@@ -27,6 +27,7 @@ export async function getMonthlyMarketReport(requestedMonth?: string, propertyId
         date: { gte: start, lt: end },
         OR: [
           { direction: "INCOMING", type: { in: [...INCOME_TYPES] } },
+          { direction: "INCOMING", ...SERVICE_TAX_PAYMENT_WHERE },
           { direction: "OUTGOING", type: { in: [...EXPENSE_TYPES] } },
         ],
       },

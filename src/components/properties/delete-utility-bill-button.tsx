@@ -25,11 +25,13 @@ export function DeleteUtilityBillButton({
   propertyId,
   paidAmount,
   returnTo,
+  serviceTax = false,
 }: {
   billId: string;
   propertyId: string;
   paidAmount: number;
   returnTo: string;
+  serviceTax?: boolean;
 }) {
   const t = useTranslations("Properties");
   const [open, setOpen] = useState(false);
@@ -72,7 +74,7 @@ export function DeleteUtilityBillButton({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("confirmDeleteBillTitle")}</DialogTitle>
-          <DialogDescription>{t("confirmDeleteBillDesc")}</DialogDescription>
+          <DialogDescription>{t(serviceTax ? "confirmDeleteTaxBillDesc" : "confirmDeleteBillDesc")}</DialogDescription>
         </DialogHeader>
         <form
           action={(formData: FormData) =>

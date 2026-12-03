@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
+import { assertAmounts } from "@/lib/money-input";
 import { redirect } from "@/i18n/navigation";
 import { dhakaISO, dhakaTodayISO } from "@/lib/dhaka-time";
 import { isPaymentMonth } from "@/lib/payment-month";
@@ -122,6 +123,7 @@ export async function updateTenantLease(formData: FormData) {
     serviceChargeTypeRaw === "FLAT" || serviceChargeTypeRaw === "PERCENTAGE" ? serviceChargeTypeRaw : null;
   const serviceChargeValue = serviceChargeType ? str(formData, "serviceChargeValue") : null;
   const rentEffectiveMonth = str(formData, "rentEffectiveMonth");
+  assertAmounts(monthlyRentAmount, initialDownpaymentAmount, currentDownpaymentBalance, serviceChargeValue);
 
   const existingLease = await prisma.tenantLease.findUnique({
     where: { id: leaseId },

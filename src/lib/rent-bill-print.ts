@@ -5,7 +5,8 @@ import { dhakaISO } from "@/lib/dhaka-time";
 
 import { utilityBillTypes } from "@/lib/utility-bill-defaults";
 
-export const rentBillPrintKeys = ["RENT", ...utilityBillTypes] as const;
+// Service tax is last and has its own control: it is never typed in like the other charges.
+export const rentBillPrintKeys = ["RENT", ...utilityBillTypes, "SERVICE_TAX"] as const;
 export type RentBillPrintKey = (typeof rentBillPrintKeys)[number];
 // "ARREARS" is the extra row of chosen unpaid dues from earlier months.
 export type RentBillPrintRowKey = RentBillPrintKey | "ARREARS";
@@ -57,6 +58,25 @@ export function arrearsCandidates(tenant: TenantProfile, month: string): Arrears
     .sort((a, b) => a.month.localeCompare(b.month) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
 }
 
+// A long list of earlier dues would push the office copy onto a second sheet, so past this many
+// the paper lists one line per charge (and unit) with its months, instead of one entry per month.
+export const DUES_LISTED_ONE_BY_ONE = 4;
+
+export function groupDues<T extends { month: string; remainingCents: number; kind: string; type?: string; meterLabel?: string | null; unit?: string | null }>(dues: T[]) {
+  const groups = new Map<string, T[]>();
+  for (const due of dues) {
+    const key = [due.unit ?? "", due.kind, due.type ?? "", due.meterLabel ?? ""].join("|");
+    groups.set(key, [...(groups.get(key) ?? []), due]);
+  }
+  return [...groups.values()].map((items) => {
+    const months = items.map((item) => item.month).sort();
+    return {
+      sample: items[0], count: items.length, first: months[0], last: months[months.length - 1],
+      remainingCents: items.reduce((sum, item) => sum + item.remainingCents, 0),
+    };
+  });
+}
+
 // The bill's "previous dues" row for the chosen candidates (null when none is chosen).
 export function arrearsRow(candidates: ArrearsCandidate[], chosenIds: readonly string[]): RentBillPrintRow | null {
   const chosen = candidates.filter(({ id }) => chosenIds.includes(id));
@@ -97,8 +117,10 @@ export function rentBillPrintRows(tenant: TenantProfile, month: string, arrearsI
       }]),
     };
   });
+  // A tenant who pays no service tax gets no line for it, not even a blank one to write on.
+  const charged = base.filter((row) => row.key !== "SERVICE_TAX" || row.dueCents != null);
   const arrears = arrearsRow(arrearsCandidates(tenant, month), arrearsIds);
-  return arrears ? [...base, arrears] : base;
+  return arrears ? [...charged, arrears] : charged;
 }
 
 export function limitToPrintedBill(lines: InvoicePaymentLine[], rows: RentBillPrintRow[]) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -25,8 +25,10 @@ function readCents(value: string) {
 }
 
 export function InvoicePaymentDialog({
-  tenantName, unitLabel, propertyName, tenantLeaseId, propertyId, month, returnTo, lines, reconciliation, inline = false,
+  tenantName, unitLabel, propertyName, tenantLeaseId, propertyId, month, returnTo, lines, reconciliation, inline = false, extra,
 }: {
+  // Shown just under the name and unit, before the money.
+  extra?: ReactNode;
   tenantName: string;
   // Shown with the name so whoever takes the money can check it is the right shop.
   unitLabel?: string;
@@ -104,6 +106,7 @@ export function InvoicePaymentDialog({
           <p className="text-sm font-semibold">{unitLabel ? `${t("rentCardShop", { unit: unitLabel })} · ` : ""}{tenantName}</p>
           <p className="text-xs text-muted-foreground">{[propertyName, monthLabel(month, locale)].filter(Boolean).join(" · ")}</p>
         </div>
+        {extra}
         <form className="grid gap-4" action={(formData) => {
           if (!valid || !validSplit || pending || session?.blocked) return;
           startTransition(async () => {
