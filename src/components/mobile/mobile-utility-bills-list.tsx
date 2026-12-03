@@ -76,7 +76,7 @@ export function MobileUtilityBillsList({
             type="button"
             onClick={() => setFilter(f.key)}
             className={cn(
-              "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+              "rounded-full border px-3 py-1 text-xs font-medium transition-colors max-md:px-3.5 max-md:py-2",
               filter === f.key
                 ? "border-primary bg-primary/10 text-primary"
                 : "border-input text-muted-foreground hover:bg-muted"
@@ -158,11 +158,12 @@ export function MobileUtilityBillsList({
                       <span className="sr-only">{t("invoicePrint")}</span>
                     </Link>
                     <div className="flex w-12 items-center justify-center">
-                      <EditUtilityBillDialog bill={b} returnTo={returnTo} />
+                      {b.type === "SERVICE_TAX" ? null : <EditUtilityBillDialog bill={b} returnTo={returnTo} />}
                     </div>
                     {b.status !== "PAID" ? (
                       <div className="flex w-12 items-center justify-center">
                         <DeleteUtilityBillButton
+                          serviceTax={b.type === "SERVICE_TAX"}
                           billId={b.id}
                           propertyId={b.propertyId}
                           paidAmount={b.paidAmount}

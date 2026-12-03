@@ -49,6 +49,7 @@ export async function getAllGuestStaysData() {
       select: {
         id: true,
         name: true,
+        type: true,
         unitTypes: {
           select: {
             label: true,
@@ -110,7 +111,10 @@ export async function getAllGuestStaysData() {
     };
   });
 
+  // Market shops and offices are not rooms: offer hotels, and anywhere with a nightly rate set.
   const propertiesWithUnits = properties
+    .filter((p) => p.type === "HOTEL" || p.unitTypes.some((ut) =>
+      ut.tenantDefaultNightlyRateAmount != null || ut.units.some((u) => u.tenantDefaultNightlyRateAmount != null)))
     .map((p) => ({
       id: p.id,
       name: p.name,

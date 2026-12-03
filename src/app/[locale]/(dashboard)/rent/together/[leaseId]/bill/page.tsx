@@ -4,13 +4,15 @@ import { BillFormSession, BillMonthContent } from "@/components/properties/bill-
 import { InvoiceMonthSelect } from "@/components/properties/invoice-month-select";
 import { RentBillPrintForm } from "@/components/properties/rent-bill-print-form";
 import { utilityBillEditors } from "@/components/properties/utility-bill-editors";
+import { ServiceTaxControl } from "@/components/properties/service-tax-control";
+import { getServiceTaxUnits } from "@/lib/service-tax-data";
 import { Button } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
 import { requireCurrentUser } from "@/lib/auth/session";
 import { combineBillRows } from "@/lib/combined-bill";
 import { joinUnits } from "@/lib/combined-rent";
 import { dhakaISO, dhakaNow, dhakaTodayISO } from "@/lib/dhaka-time";
-import { formatDate, monthLabel } from "@/lib/format";
+import { formatDate, formatTaka, monthLabel } from "@/lib/format";
 import { isPaymentMonth, paymentMonthRange, previousPaymentMonth } from "@/lib/payment-month";
 import { prisma } from "@/lib/prisma";
 import { arrearsCandidates, rentBillPrintKeys, rentBillPrintRows, type RentBillPrintKey } from "@/lib/rent-bill-print";
@@ -92,17 +94,25 @@ export default async function CombinedBillPage({ params, searchParams }: {
     getLocale(),
   ]);
   const [first] = units;
+  const taxUnits = await getServiceTaxUnits(units.map((unit) => unit.leaseId), month);
   const unitText = joinUnits(units.map(({ unit }) => unit));
   const firstStart = units.map((unit) => unit.leaseStartMonth).sort()[0];
   // Under each charge, one block of entry fields per unit.
-  const editors = Object.fromEntries(rentBillPrintKeys.filter((key) => key !== "RENT").map((key) => [key, (
+  const editors = Object.fromEntries(rentBillPrintKeys.filter((key) => key !== "RENT" && key !== "SERVICE_TAX").map((key) => [key, (
     <div key={key} className="mt-1 divide-y">
-      {units.map((unit) => (
-        <div key={unit.leaseId} className="py-2">
-          <p className="mb-1 text-sm font-semibold">{t("unit")} {unit.unit}</p>
-          {unit.editors[key as RentBillPrintKey]}
-        </div>
-      ))}
+      {units.map((unit) => {
+        const due = unit.rows.find((row) => row.key === key)?.dueCents;
+        return (
+          <details key={unit.leaseId}>
+            <summary className="flex cursor-pointer items-center gap-2 py-1.5 text-sm">
+              <span className="font-semibold">{t("unit")} {unit.unit}</span>
+              <span className="ms-auto tabular-nums">{due == null ? t("billNoneYet") : formatTaka(due / 100, 2)}</span>
+              <span className="text-primary underline-offset-2 hover:underline">{t(due == null ? "billAdd" : "billChange")}</span>
+            </summary>
+            <div className="pb-2">{unit.editors[key as RentBillPrintKey]}</div>
+          </details>
+        );
+      })}
     </div>
   )]));
 
@@ -130,6 +140,7 @@ export default async function CombinedBillPage({ params, searchParams }: {
             readyNote={units.every((unit) => unit.ready)
               ? t("rentBillReadyNote", { name: first.ready!.by ?? "—", date: formatDate(first.ready!.at, locale) }) : undefined}
             utilityEditors={editors}
+            taxControl={<ServiceTaxControl key={taxUnits.map((unit) => `${unit.percent}-${unit.amount}`).join()} units={taxUnits} month={month} currentMonth={current} />}
             header={{
               brand: nav("brand"),
               title: t("cashMemoRentTitle"),

@@ -3,11 +3,11 @@ import test from "node:test";
 import { dashboardFinancialBuckets, dashboardMonthKeys, dashboardYearlyBuckets, dashboardYears, latestMonthOfYear, monthsOfYear } from "@/lib/dashboard-period";
 import { reportingMonthKey } from "@/lib/reporting-period";
 
-const transaction = (type: string, amount: number, date: string, rentPaymentMonth?: string) => ({ type, amount, date: new Date(date), rentPaymentMonth });
+const transaction = (type: string, amount: number, date: string) => ({ type, amount, date: new Date(date) });
 
 test("shared chart history preserves monthly and year-to-selected-month totals", () => {
   const points = dashboardFinancialBuckets([
-    transaction("RENT_RECEIVED_FROM_TENANT", 1000, "2026-10-03", "2026-09"),
+    transaction("RENT_RECEIVED_FROM_TENANT", 1000, "2026-09-03"),
     transaction("MAINTENANCE_EXPENSE", 100, "2025-12-12"),
     transaction("UTILITY_PROFIT_FROM_TENANT", 30, "2026-10-05"),
   ], dashboardMonthKeys("2026-09", 33));
@@ -27,15 +27,14 @@ test("dashboard trend ends on the selected month across year boundaries", () => 
   assert.throws(() => dashboardMonthKeys("2026-13"), /Invalid dashboard period/);
 });
 
-test("selected period retains late rent receipts without showing later months", () => {
+test("rent received after the selected month belongs to the later month", () => {
   const points = dashboardFinancialBuckets([
-    transaction("RENT_RECEIVED_FROM_TENANT", 1000, "2026-10-03", "2026-09"),
-    transaction("MAINTENANCE_EXPENSE", 100, "2026-09-12"),
-    transaction("UTILITY_PROFIT_FROM_TENANT", 30, "2026-10-05"),
+    transaction("RENT_RECEIVED_FROM_TENANT", 1000, "2026-10-03"),
+    transaction("RENT_RECEIVED_FROM_TENANT", 400, "2026-09-12"),
   ], ["2026-08", "2026-09"]);
   assert.deepEqual(points, [
     { month: "2026-08", income: 0, expense: 0, net: 0 },
-    { month: "2026-09", income: 1000, expense: 100, net: 900 },
+    { month: "2026-09", income: 400, expense: 0, net: 400 },
   ]);
 });
 
@@ -58,9 +57,9 @@ test("year-to-selected-month window does not include future months of that year"
   assert.ok(!keys.includes("2026-10"));
 });
 
-test("non-rent financial entries use Dhaka's calendar at month boundaries", () => {
-  assert.equal(reportingMonthKey({ transactionType: "PAYROLL_EXPENSE", transactionDate: new Date("2026-09-30T18:00:00Z") }), "2026-10");
-  assert.equal(reportingMonthKey({ transactionType: "PAYROLL_EXPENSE", transactionDate: new Date("2026-09-30T17:59:59Z") }), "2026-09");
+test("financial entries use Dhaka's calendar at month boundaries", () => {
+  assert.equal(reportingMonthKey(new Date("2026-09-30T18:00:00Z")), "2026-10");
+  assert.equal(reportingMonthKey(new Date("2026-09-30T17:59:59Z")), "2026-09");
 });
 
 test("the dashboard picker lists a year's months, never past this month", () => {

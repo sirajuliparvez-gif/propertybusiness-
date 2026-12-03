@@ -14,7 +14,7 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  await requireCurrentUser();
+  const user = await requireCurrentUser();
 
   const notifications = (
     <Suspense fallback={<NotificationBell items={[]} pending />}>
@@ -26,7 +26,7 @@ export default async function DashboardLayout({
     <SidebarProvider>
       <RentActionFeedback />
       <div data-dashboard-navigation className="print:hidden">
-        <AppSidebar />
+        <AppSidebar owner={user.role === "ADMIN"} />
       </div>
       <SidebarInset>
         <div data-dashboard-topbar className="hidden print:hidden md:block">

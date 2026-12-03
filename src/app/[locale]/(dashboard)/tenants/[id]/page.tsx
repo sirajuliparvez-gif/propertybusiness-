@@ -202,7 +202,7 @@ export default async function TenantProfilePage({
         </section>
       ) : null}
 
-      <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${hasDownpaymentHistory ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
+      <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${hasDownpaymentHistory ? "xl:grid-cols-4" : "lg:grid-cols-3"}`}>
         <StatTile
           label={t("leaseMonthlyRent")}
           value={formatTaka(tenant.monthlyRentAmount + tenant.serviceChargeAmount)}
@@ -217,7 +217,7 @@ export default async function TenantProfilePage({
           tone="success"
           hint={tenant.advancePaid > 0
             ? t("advancePaidHint", { amount: formatTaka(tenant.advancePaid) })
-            : `${tenant.payments.length} ${t("entries")}`}
+            : `${tenant.payments.filter((p) => p.paidAmount > 0).length} ${t("months")}`}
         />
         {hasDownpaymentHistory ? (
           <StatTile
@@ -602,6 +602,7 @@ export default async function TenantProfilePage({
                         {p.editable && p.transactionAmount != null && p.transactionDate ? (
                           <>
                             <EditRentPaymentDialog
+                              leaseStartMonth={leaseStartMonth}
                               payment={{
                                 id: p.id,
                                 month: p.month,
@@ -666,6 +667,7 @@ export default async function TenantProfilePage({
                       {p.editable && p.transactionAmount != null && p.transactionDate ? (
                         <div className="flex items-center justify-end gap-1">
                           <EditRentPaymentDialog
+                            leaseStartMonth={leaseStartMonth}
                             payment={{
                               id: p.id,
                               month: p.month,

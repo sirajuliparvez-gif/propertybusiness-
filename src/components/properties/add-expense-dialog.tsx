@@ -39,7 +39,7 @@ export function AddExpenseDialog({
   const [isPending, startTransition] = useTransition();
   const [type, setType] = useState<"MAINTENANCE_EXPENSE" | "OTHER">("MAINTENANCE_EXPENSE");
   const [unitId, setUnitId] = useState(NONE_VALUE);
-  const [method, setMethod] = useState(NONE_VALUE);
+  const [method, setMethod] = useState("CASH");
   const todayValue = dhakaTodayISO();
 
   return (
@@ -84,7 +84,7 @@ export function AddExpenseDialog({
             <Input id="expenseAmount" name="amount" type="number" step="any" min={0} required />
           </FormField>
           <FormField label={t("date")} htmlFor="expenseDate" required>
-            <Input id="expenseDate" name="date" type="date" defaultValue={todayValue} required />
+            <Input id="expenseDate" name="date" type="date" max={dhakaTodayISO()} defaultValue={todayValue} required />
           </FormField>
 
           <FormField label={t("unitOptional")} htmlFor="expenseUnit">

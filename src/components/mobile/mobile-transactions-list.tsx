@@ -27,6 +27,7 @@ const TYPE_LABEL_KEYS: Record<string, string> = {
   SERVICE_CHARGE_RECEIVED_FROM_TENANT: "transactionTypeServiceCharge",
   GUEST_STAY_PAYMENT_RECEIVED: "transactionTypeGuestStayPayment",
   GUEST_DEPOSIT_REFUND: "transactionTypeGuestDepositRefund",
+  GUEST_DEPOSIT_RECEIVED: "transactionTypeGuestDepositReceived",
   PAYROLL_EXPENSE: "transactionTypePayrollExpense",
   UTILITY_EXPENSE: "transactionTypeUtilityExpense",
   MAINTENANCE_EXPENSE: "expenseTypeMaintenance",
@@ -69,7 +70,7 @@ export function MobileTransactionsList({
             type="button"
             onClick={() => setDirection(d.key)}
             className={cn(
-              "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+              "rounded-full border px-3 py-1 text-xs font-medium transition-colors max-md:px-3.5 max-md:py-2",
               direction === d.key
                 ? "border-primary bg-primary/10 text-primary"
                 : "border-input text-muted-foreground hover:bg-muted"
@@ -101,7 +102,7 @@ export function MobileTransactionsList({
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">
-                    {t(TYPE_LABEL_KEYS[tx.type] ?? tx.type)}
+                    {t(tx.isServiceTax ? "utilityTypeServiceTax" : TYPE_LABEL_KEYS[tx.type] ?? tx.type)}
                   </p>
                   <p className="truncate text-xs text-muted-foreground">
                     {tx.propertyId ? (

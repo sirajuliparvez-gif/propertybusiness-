@@ -47,6 +47,10 @@ export async function addExpense(formData: FormData) {
   if (!validAmount) throw new Error("Invalid expense amount");
   if (!isPastOrTodayDate(date)) throw new Error("Invalid expense date");
 
+  if (unitId && !await prisma.unit.findFirst({ where: { id: unitId, unitType: { propertyId: propertyId! } }, select: { id: true } })) {
+    throw new Error("Unit does not belong to this property");
+  }
+
   await prisma.transaction.create({
     data: {
       recordedByUserId: user.id,

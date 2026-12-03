@@ -11,7 +11,9 @@ export async function getMonthlySalaryReport(requestedMonth?: string) {
   const month = isPaymentMonth(requested) && requested <= currentMonth ? requested : currentMonth;
   const [year, number] = month.split("-").map(Number);
   const nextMonth = new Date(Date.UTC(year, number, 1, -6));
-  const [employees, recordedMonths] = await prisma.$transaction([
+  // Not one $transaction: Prisma then runs the relation reads side by side on that single
+  // connection, which pg deprecates. These are independent reads, so each takes its own.
+  const [employees, recordedMonths] = await Promise.all([
     prisma.employee.findMany({
       where: { OR: [{ joinedAt: { lt: nextMonth } }, { payrollRecords: { some: { month } } }] },
       select: {

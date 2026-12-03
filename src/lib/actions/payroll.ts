@@ -7,10 +7,10 @@ import { prisma } from "@/lib/prisma";
 import { redirect } from "@/i18n/navigation";
 import { buildRentLedger, overdueEntries, totalOverdue, LEDGER_START_MONTH, SALARY_DUE_DAY } from "@/lib/rent-ledger";
 import { resolvePaymentMonth } from "@/lib/payment-month";
-import { isValidTransactionDate } from "@/lib/transaction-edit";
 
 import { requireCurrentUser } from "@/lib/auth/session";
-import { parseMoneyAmount } from "@/lib/money-input";
+import { parseMoneyAmount, isPastOrTodayDate } from "@/lib/money-input";
+import { isRentPaymentSettled, remainingAmount } from "@/lib/payment-progress";
 function str(formData: FormData, key: string) {
   const v = formData.get(key);
   return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
@@ -34,7 +34,7 @@ export async function recordPayrollPayment(formData: FormData) {
   const amountStr = str(formData, "amount");
   if (!dateStr || !amountStr) throw new Error("Missing required payment fields");
   const validAmount = parseMoneyAmount(amountStr);
-  if (!isValidTransactionDate(dateStr) || !validAmount) {
+  if (!isPastOrTodayDate(dateStr) || !validAmount) {
     throw new Error("Invalid salary payment");
   }
   const amount = Number(validAmount);
@@ -76,14 +76,14 @@ export async function recordPayrollPayment(formData: FormData) {
     }
     // The cap applies with or without a billing month: a payment can never exceed what is still owed
     // for the month, otherwise the expense is booked higher than the salary.
-    if (amount > dueAmount - alreadyPaid) {
+    if (amount > remainingAmount(dueAmount, alreadyPaid)) {
       throw new Error("Salary payment exceeds the outstanding amount for this month");
     }
-    if (existing && alreadyPaid >= dueAmount) {
+    if (existing && isRentPaymentSettled(dueAmount, alreadyPaid)) {
       throw new Error("Salary for this month is already fully paid");
     }
-    const totalPaid = alreadyPaid + amount;
-    const status = totalPaid >= dueAmount ? "PAID" : "PARTIAL";
+    const totalPaid = Math.round((alreadyPaid + amount) * 100) / 100;
+    const status = isRentPaymentSettled(dueAmount, totalPaid) ? "PAID" : "PARTIAL";
 
     const payrollRecord = await tx.payrollRecord.upsert({
       where: { employeeId_month: { employeeId, month } },
@@ -103,7 +103,7 @@ export async function recordPayrollPayment(formData: FormData) {
     await tx.transaction.create({
       data: {
         recordedByUserId: user.id,
-        propertyId: billingMonth ? employee.propertyId : propertyId,
+        propertyId: employee.propertyId,
         type: "PAYROLL_EXPENSE",
         direction: "OUTGOING",
         amount,
@@ -136,6 +136,7 @@ export async function recordOverduePayrollPayment(formData: FormData) {
   if (!dateStr || !amountStr) throw new Error("Missing required payment fields");
   const validAmount = parseMoneyAmount(amountStr);
   if (!validAmount) throw new Error("Invalid salary payment amount");
+  if (!isPastOrTodayDate(dateStr)) throw new Error("Invalid salary payment date");
   let remaining = Number(validAmount);
   const paidDate = new Date(dateStr);
 
@@ -181,9 +182,9 @@ export async function recordOverduePayrollPayment(formData: FormData) {
 
     for (const entry of overdue) {
       if (remaining <= 0) break;
-      const payThisMonth = Math.min(remaining, entry.gap);
-      const newPaidAmount = entry.paidAmount + payThisMonth;
-      const newStatus = newPaidAmount >= entry.dueAmount ? "PAID" : "PARTIAL";
+      const payThisMonth = Math.min(remaining, remainingAmount(entry.dueAmount, entry.paidAmount));
+      const newPaidAmount = Math.round((entry.paidAmount + payThisMonth) * 100) / 100;
+      const newStatus = isRentPaymentSettled(entry.dueAmount, newPaidAmount) ? "PAID" : "PARTIAL";
 
       const payrollRecord = entry.rentPaymentId
         ? await tx.payrollRecord.update({
@@ -205,7 +206,7 @@ export async function recordOverduePayrollPayment(formData: FormData) {
       await tx.transaction.create({
         data: {
           recordedByUserId: user.id,
-          propertyId,
+          propertyId: employee.propertyId,
           type: "PAYROLL_EXPENSE",
           direction: "OUTGOING",
           amount: payThisMonth,
@@ -215,7 +216,7 @@ export async function recordOverduePayrollPayment(formData: FormData) {
         },
       });
 
-      remaining -= payThisMonth;
+      remaining = remainingAmount(remaining, payThisMonth);
     }
   }, { isolationLevel: "Serializable" });
 

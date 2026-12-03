@@ -4,6 +4,10 @@ import { createContext, useContext, useEffect, useState, useTransition, type Dis
 import { useTranslations } from "next-intl";
 import { useRouter } from "@/i18n/navigation";
 
+// Called first, in one go, to take down what is typed (the fields are switched off while
+// saving, and a switched-off field posts nothing); what it returns then does the saving.
+export type BillSaver = () => () => Promise<boolean>;
+
 type Session = {
   month: string;
   requestedMonth: string;
@@ -12,6 +16,8 @@ type Session = {
   loading: boolean;
   navigate: (href: string) => void;
   drafts: Map<string, unknown>;
+  // Fields with something typed but not saved put their own save here.
+  savers: Map<string, BillSaver>;
   clear: (prefix: string) => void;
   update: (key: string, initial: unknown, change: (previous: unknown) => unknown) => void;
 };
@@ -25,6 +31,7 @@ export function BillFormSession({ month, children }: { month: string; children: 
   const [requestedMonth, setRequestedMonth] = useState(month);
   const [loading, startTransition] = useTransition();
   const [drafts, setDrafts] = useState<Map<string, unknown>>(() => new Map());
+  const [savers] = useState<Map<string, BillSaver>>(() => new Map());
   const blocked = loading || requestedMonth !== month;
   const dirty = drafts.size > 0;
   useEffect(() => {
@@ -39,7 +46,7 @@ export function BillFormSession({ month, children }: { month: string; children: 
     return () => { notify(false); window.removeEventListener("beforeunload", warn); };
   }, [dirty]);
   return <BillSession.Provider value={{
-    month, requestedMonth, setRequestedMonth, blocked, loading, drafts,
+    month, requestedMonth, setRequestedMonth, blocked, loading, drafts, savers,
     clear: (prefix) => setDrafts((previous) => new Map([...previous].filter(([key]) => !key.startsWith(prefix)))),
     navigate: (href) => startTransition(() => router.push(href)),
     update: (key, initial, change) => setDrafts((previous) => {
@@ -51,6 +58,17 @@ export function BillFormSession({ month, children }: { month: string; children: 
 }
 
 export function useBillSession() { return useContext(BillSession); }
+
+// Registers how to save what is typed under `scope`. It resolves false when what is typed
+// cannot be saved as it is, so the caller can stop.
+export function useBillSaver(scope: string, save: BillSaver) {
+  const savers = useContext(BillSession)?.savers;
+  useEffect(() => {
+    if (!savers) return;
+    savers.set(scope, save);
+    return () => { savers.delete(scope); };
+  });
+}
 
 export function useBillDraft<T>(key: string, initial: T | (() => T)): [T, Dispatch<SetStateAction<T>>] {
   const session = useBillSession();

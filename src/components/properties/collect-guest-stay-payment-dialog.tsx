@@ -40,7 +40,7 @@ export function CollectGuestStayPaymentDialog({
 }) {
   const t = useTranslations("Properties");
   const [isPending, startTransition] = useTransition();
-  const [method, setMethod] = useState("NONE");
+  const [method, setMethod] = useState("CASH");
   const [amount, setAmount] = useState(String(defaultAmount || ""));
   const todayValue = dhakaTodayISO();
 
@@ -88,7 +88,7 @@ export function CollectGuestStayPaymentDialog({
           </FormField>
 
           <FormField label={t("paymentDate")} htmlFor="guestPaymentDate" required>
-            <Input id="guestPaymentDate" name="date" type="date" defaultValue={todayValue} required />
+            <Input id="guestPaymentDate" name="date" type="date" max={dhakaTodayISO()} defaultValue={todayValue} required />
           </FormField>
 
           <FormField label={t("paymentMethod")} htmlFor="guestPaymentMethod">

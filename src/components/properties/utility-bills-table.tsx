@@ -38,7 +38,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
 import { formatTaka, formatDate } from "@/lib/format";
-import { applyUtilityBillInstallment } from "@/lib/payment-progress";
+import { applyUtilityBillInstallment, remainingAmount } from "@/lib/payment-progress";
 import { paymentMethodLabel } from "@/lib/payment-method";
 import { cn } from "@/lib/utils";
 import { payUtilityBill } from "@/lib/actions/utility-bills";
@@ -100,7 +100,7 @@ export const UTILITY_TYPE_LABEL_KEYS: Record<string, string> = {
   ELECTRICITY: "utilityTypeElectricity",
   WATER: "utilityTypeWater",
   WASTE: "utilityTypeWaste",
-  SECURITY: "utilityTypeSecurity",
+  SECURITY: "utilityTypeSecurity", SERVICE_TAX: "utilityTypeServiceTax",
   OTHER: "utilityTypeOther",
 };
 
@@ -134,7 +134,7 @@ export function PayUtilityBillButton({
   const t = useTranslations("Properties");
   const [isPending, startTransition] = useTransition();
   const [method, setMethod] = useState("CASH");
-  const remaining = Math.max(0, amount - paidAmount);
+  const remaining = remainingAmount(amount, paidAmount);
   // Water is company policy: always the company's own cost, tenant never
   // pays — locked here too (not just the Add Bill form), same rule enforced
   // again server-side in payUtilityBill.
@@ -150,7 +150,7 @@ export function PayUtilityBillButton({
     tenantPaymentAmount: tenantAmountNum,
     companyCoversRest: isWater || companyCoversRest,
   });
-  const remainingAfterPayment = Math.max(0, amount - newPaidAmount);
+  const remainingAfterPayment = remainingAmount(amount, newPaidAmount);
 
   return (
     <Dialog>
@@ -395,7 +395,7 @@ export function UtilityBillsTable({
               type="button"
               onClick={() => setFilter(f.key)}
               className={cn(
-                "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                "rounded-full border px-3 py-1 text-xs font-medium transition-colors max-md:px-3.5 max-md:py-2",
                 filter === f.key
                   ? "border-primary bg-primary/10 text-primary"
                   : "border-input text-muted-foreground hover:bg-muted"
@@ -573,7 +573,7 @@ export function UtilityBillsTable({
                       <Printer className="size-3.5" />
                       <span className="sr-only">{t("invoicePrint")}</span>
                     </Button>
-                    <EditUtilityBillDialog bill={b} returnTo={rowReturnTo} />
+                    {b.type === "SERVICE_TAX" ? null : <EditUtilityBillDialog bill={b} returnTo={rowReturnTo} />}
                     {allowPayment && b.status !== "PAID" ? (
                       <PayUtilityBillButton
                         billId={b.id}
@@ -588,6 +588,7 @@ export function UtilityBillsTable({
                     ) : null}
                     {b.status !== "PAID" ? (
                       <DeleteUtilityBillButton
+                        serviceTax={b.type === "SERVICE_TAX"}
                         billId={b.id}
                         propertyId={b.propertyId}
                         paidAmount={b.paidAmount}

@@ -4,6 +4,8 @@ import test from "node:test";
 import {
   applyRentInstallment,
   applyUtilityBillInstallment,
+  remainingAmount,
+  onTimeSummary,
   isRentPaymentSettled,
 } from "@/lib/payment-progress";
 import {
@@ -18,6 +20,9 @@ import {
 import { localizedMutationPaths } from "@/lib/localized-revalidation";
 import { transactionReportRange } from "@/lib/monthly-transaction-report";
 import { reportingMonthKey } from "@/lib/reporting-period";
+import { isServiceTaxLabel } from "@/lib/import-export/enums";
+import { dueTicks } from "@/lib/combined-rent";
+import { formatTaka } from "@/lib/format";
 import { withRentActionFeedback } from "@/lib/rent-action-feedback";
 import { rentTermsDueAmount, resolveRentTermsForMonth } from "@/lib/rent-terms";
 import { allocateInvoicePayment, invoicePaymentSnapshot, reconcileInvoiceAllocation, type InvoicePaymentLine } from "@/lib/invoice-payment";
@@ -72,23 +77,11 @@ test("rent mutations invalidate the return page, rent collection, dashboard, and
   assert.deepEqual(localizedMutationPaths("en", "/"), ["/en", "/en/rent", "/en/reports"]);
 });
 
-test("dashboard and reports attribute late rent payments to their billing month", () => {
-  assert.equal(
-    reportingMonthKey({
-      transactionType: "RENT_RECEIVED_FROM_TENANT",
-      transactionDate: new Date(2026, 9, 10),
-      rentPaymentMonth: "2026-09",
-    }),
-    "2026-09"
-  );
-  assert.equal(
-    reportingMonthKey({
-      transactionType: "MAINTENANCE_EXPENSE",
-      transactionDate: new Date(2026, 9, 10),
-      rentPaymentMonth: null,
-    }),
-    "2026-10"
-  );
+test("late rent counts as income in the month it is received, by Bangladesh time", () => {
+  // September rent received on 10 November is November's income.
+  assert.equal(reportingMonthKey(new Date("2026-11-10T06:00:00Z")), "2026-11");
+  // 00:30 on 1 December in Dhaka is still 30 November in UTC.
+  assert.equal(reportingMonthKey(new Date("2026-11-30T18:30:00Z")), "2026-12");
 });
 
 test("rent feedback keeps the selected collection month in the return URL", () => {
@@ -312,4 +305,43 @@ test("invoice picker opens September even when only August and October have reco
   assert.equal(resolveInvoiceMonth("2026-01", months, "2023-12", "2026-11"), "2026-01");
   assert.equal(resolveInvoiceMonth("2023-11", months, "2023-12", "2026-11"), "2026-11");
   assert.equal(resolveInvoiceMonth("2026-13", months, "2023-12", "2026-11"), "2026-11");
+});
+
+test("a bill paid in two paisa instalments ends up fully paid", () => {
+  const first = applyUtilityBillInstallment({ totalAmount: 3963.98, alreadyPaid: 0, tenantPaymentAmount: 3385.99, companyCoversRest: false });
+  const second = applyUtilityBillInstallment({ totalAmount: 3963.98, alreadyPaid: first.newPaidAmount, tenantPaymentAmount: 577.99, companyCoversRest: false });
+  assert.deepEqual([second.billPortion, second.profitAmount, second.newPaidAmount, second.status], [577.99, 0, 3963.98, "PAID"]);
+});
+
+test("rent paid in paisa instalments is accepted and settles", () => {
+  const rest = applyRentInstallment({ dueAmount: 1777.15, alreadyPaid: 1541.3, paymentAmount: 235.85 });
+  assert.deepEqual([rest.totalPaid, rest.status], [1777.15, "PAID"]);
+  assert.equal(remainingAmount(324.49, 271.53), 52.96);
+});
+
+test("service tax rows in a sheet are recognised, not read as another charge", () => {
+  for (const label of ["SERVICE_TAX", "সার্ভিস ট্যাক্স", " Service Tax "]) assert.equal(isServiceTaxLabel(label), true);
+  for (const label of ["অন্যান্য", "বিদ্যুৎ", null]) assert.equal(isServiceTaxLabel(label), false);
+});
+
+test("on-time share counts a month that was never paid against the tenant", () => {
+  const day = (date: Date) => date.toISOString().slice(0, 10);
+  const month = (status: string, pastDue: boolean, paid: string | null) =>
+    ({ status, pastDue, paidAt: paid ? new Date(paid) : null, dueDate: new Date("2026-10-10") });
+  assert.deepEqual(onTimeSummary([month("PAID", false, "2026-10-10"), month("UNPAID", true, null), month("UNPAID", true, null)], day), { judged: 3, rate: 33 });
+  assert.deepEqual(onTimeSummary([month("UNPAID", false, null)], day), { judged: 0, rate: null });
+});
+
+test("what starts ticked is the bill's month and the older dues put on that bill", () => {
+  const lines = [{ leaseId: "a", month: "2026-10" }, { leaseId: "a", month: "2026-11" }, { leaseId: "a", month: "2026-12" }];
+  assert.deepEqual(dueTicks(lines, "2026-12", "2026-12", new Map()), [false, false, true]);
+  assert.deepEqual(dueTicks(lines, "2026-12", "2026-12", new Map([["a", new Set(["2026-10"])]])), [true, false, true]);
+  assert.deepEqual(dueTicks(lines.slice(0, 2), "2026-12", "2026-12", new Map()), [true, true]);
+});
+
+test("paisa is shown instead of rounded away", () => {
+  assert.equal(formatTaka(777.5), "৳777.50");
+  assert.equal(formatTaka(15000), "৳15,000");
+  assert.equal(formatTaka(777.5, 2), "৳777.50");
+  assert.equal(formatTaka(15000, 2), "৳15,000");
 });

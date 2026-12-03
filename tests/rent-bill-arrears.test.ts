@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { arrearsRow, isSmallLeftover, limitToPrintedBill, type ArrearsCandidate } from "@/lib/rent-bill-print";
+import { arrearsRow, groupDues, isSmallLeftover, limitToPrintedBill, type ArrearsCandidate } from "@/lib/rent-bill-print";
 
 const candidates: ArrearsCandidate[] = [
   { id: "2026-09", month: "2026-09", kind: "rent", remainingCents: 1_500_000, dueCents: 1_500_000, paidCents: 0 },
@@ -32,4 +32,16 @@ test("only a part-paid charge with a balance up to ৳500 counts as a small left
   assert.equal(isSmallLeftover({ paidCents: 1, remainingCents: 50_001 }), false);
   // Nothing received yet: a whole unpaid charge is chosen by hand, however small.
   assert.equal(isSmallLeftover({ paidCents: 0, remainingCents: 30_000 }), false);
+});
+
+test("a long list of older dues is grouped by charge and unit without losing any money", () => {
+  const due = (month: string, kind: "rent" | "utility", remainingCents: number, extra: { type?: string; unit?: string } = {}) =>
+    ({ month, kind, remainingCents, ...extra });
+  const groups = groupDues([
+    due("2026-11", "rent", 100), due("2026-10", "rent", 200), due("2026-10", "utility", 50, { type: "GAS" }),
+    due("2026-10", "rent", 400, { unit: "2" }),
+  ]);
+  assert.deepEqual(groups.map((g) => [g.count, g.first, g.last, g.remainingCents]), [
+    [2, "2026-10", "2026-11", 300], [1, "2026-10", "2026-10", 50], [1, "2026-10", "2026-10", 400],
+  ]);
 });

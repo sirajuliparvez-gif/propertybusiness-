@@ -91,7 +91,7 @@ export function AddUtilityBillDialogGlobal({
     ELECTRICITY: t("utilityTypeElectricity"),
     WATER: t("utilityTypeWater"),
     WASTE: t("utilityTypeWaste"),
-    SECURITY: t("utilityTypeSecurity"),
+    SECURITY: t("utilityTypeSecurity"), SERVICE_TAX: t("utilityTypeServiceTax"),
     OTHER: t("utilityTypeOther"),
   };
 
@@ -251,7 +251,7 @@ export function AddUtilityBillDialogGlobal({
           ) : null}
 
           <FormField label={t("invoiceUtilityBillAmount")} htmlFor="utilityBillAmount" required>
-            <Input id="utilityBillAmount" name="amount" type="number" step="any" min={0}
+            <Input id="utilityBillAmount" name="amount" type="number" step="any" min={0.01}
               value={usingUnitRate ? calculatedAmount : amount} readOnly={usingUnitRate || amountLocked} required
               onChange={(event) => setAmountOverride(event.target.value)} />
           </FormField>

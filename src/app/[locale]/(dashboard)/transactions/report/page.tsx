@@ -48,7 +48,7 @@ export default async function MonthlyTransactionReportPage({ searchParams }: { s
             {rows.length === 0 ? <tr><td colSpan={7} className="py-10 text-center text-muted-foreground">{t("transactionReportEmpty")}</td></tr> : rows.map((entry) => <tr key={entry.id} className={styles.tenant}>
               <td className="whitespace-nowrap">{formatDate(entry.date, locale)}</td>
               <th scope="row" className={`${styles.name} ${styles.transactionDetails} text-left`}>
-                {t(transactionTypeLabels[entry.type] ?? "expenseTypeOther")}
+                {t(entry.utilityBill?.type === "SERVICE_TAX" ? "utilityTypeServiceTax" : transactionTypeLabels[entry.type] ?? "expenseTypeOther")}
                 {entry.relatedName && <span className={styles.billDetail}>{entry.relatedName}</span>}
                 {entry.notes && <span className={styles.billDetail}>{entry.notes}</span>}
               </th>

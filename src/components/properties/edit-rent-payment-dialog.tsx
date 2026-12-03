@@ -35,6 +35,7 @@ export function EditRentPaymentDialog({
   payment,
   tenantLeaseId,
   returnTo,
+  leaseStartMonth,
 }: {
   payment: {
     id: string;
@@ -46,6 +47,7 @@ export function EditRentPaymentDialog({
   };
   tenantLeaseId: string;
   returnTo: string;
+  leaseStartMonth?: string;
 }) {
   const t = useTranslations("Properties");
   const locale = useLocale();
@@ -62,6 +64,7 @@ export function EditRentPaymentDialog({
     amountExceedsDue: t("rentPaymentEditErrAmountExceedsDue"),
     invalidBillingMonth: t("rentPaymentEditErrInvalidBillingMonth"),
     monthAlreadyExists: t("rentPaymentEditErrMonthAlreadyExists"),
+    beforeLeaseStart: t("rentPaymentEditErrBeforeLeaseStart"),
   };
   const options: { value: PaymentMethod | "NONE"; label: string }[] = [
     { value: "NONE", label: t("noPaymentRecord") },
@@ -113,6 +116,7 @@ export function EditRentPaymentDialog({
               id={`editRentMonth-${payment.id}`}
               name="billingMonth"
               type="month"
+              min={leaseStartMonth && leaseStartMonth < payment.month ? leaseStartMonth : payment.month}
               max={dhakaTodayISO().slice(0, 7)}
               defaultValue={payment.month}
               required
@@ -134,7 +138,7 @@ export function EditRentPaymentDialog({
             <Input
               id={`editRentDate-${payment.id}`}
               name="date"
-              type="date"
+              type="date" max={dhakaTodayISO()}
               defaultValue={dhakaISO(payment.date)}
               required
             />

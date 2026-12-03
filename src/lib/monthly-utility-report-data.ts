@@ -10,7 +10,9 @@ export async function getMonthlyUtilityReport(requestedMonth?: string) {
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const requested = requestedMonth?.trim();
   const month = isPaymentMonth(requested) && requested <= currentMonth ? requested : currentMonth;
-  const [bills, recordedMonths] = await prisma.$transaction([
+  // Not one $transaction: Prisma then runs the relation reads side by side on that single
+  // connection, which pg deprecates. These are independent reads, so each takes its own.
+  const [bills, recordedMonths] = await Promise.all([
     prisma.utilityBill.findMany({
       where: { month },
       select: {

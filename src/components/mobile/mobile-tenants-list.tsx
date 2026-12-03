@@ -79,7 +79,7 @@ export function MobileTenantsList({ tenants, directory = false }: { tenants: Pro
             type="button"
             onClick={() => setFilter(f.key)}
             className={cn(
-              "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+              "rounded-full border px-3 py-1 text-xs font-medium transition-colors max-md:px-3.5 max-md:py-2",
               filter === f.key
                 ? "border-primary bg-primary/10 text-primary"
                 : "border-input text-muted-foreground hover:bg-muted"

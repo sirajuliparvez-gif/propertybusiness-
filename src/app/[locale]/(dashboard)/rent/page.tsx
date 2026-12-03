@@ -49,7 +49,7 @@ export default async function RentCollectionPage({
 
   return (
     <>
-    <div className="flex flex-wrap justify-end gap-2 print:hidden">
+    <div className="order-last flex flex-wrap justify-end gap-2 md:order-none print:hidden">
       <Button variant="outline" render={<Link href="/rent/arrears" />} nativeButton={false}>
         <FileText className="size-4" />{arrears("title")}
       </Button>
@@ -65,8 +65,11 @@ export default async function RentCollectionPage({
         </Button>
       </div>
     ) : null}
-    <RentBillSearch markets={markets} month={rentCollection.selectedMonth} months={rentCollection.availableMonths} query={query}
-      marketId={marketId} billMonth={lookupMonth} error={searchError} />
+    {/* Stays on top while a bill-number search is in progress, so its result is seen. */}
+    <div className={query ? undefined : "order-last md:order-none"}>
+      <RentBillSearch markets={markets} month={rentCollection.selectedMonth} months={rentCollection.availableMonths} query={query}
+        marketId={marketId} billMonth={lookupMonth} error={searchError} />
+    </div>
     <MobileRentList key={tenantLeaseId ?? "all"} {...rentCollection} tenantLeaseId={tenantLeaseId} />
     <div className="hidden min-w-0 flex-1 flex-col gap-6 md:flex">
       <div className="flex items-start justify-between gap-3">

@@ -9,7 +9,7 @@
 // just not in the KPI sums. GUEST_STAY_PAYMENT_RECEIVED is real hotel revenue,
 // SERVICE_CHARGE_RECEIVED_FROM_TENANT a real optional fee, and
 // UTILITY_PROFIT_FROM_TENANT (tenant paid more than the actual bill) real
-// income. UTILITY_EXPENSE is only created for a bill the company pays itself,
+// income, as is service tax. UTILITY_EXPENSE is only created for a bill the company pays itself,
 // so it's a real cost — the plain tenant reimbursement stays excluded.
 export const INCOME_TYPES = [
   "RENT_RECEIVED_FROM_TENANT",
@@ -26,8 +26,20 @@ export const EXPENSE_TYPES = [
   "OTHER",
 ] as const;
 
-export function isIncomeType(type: string) {
-  return (INCOME_TYPES as readonly string[]).includes(type);
+// Service tax is collected like a utility bill (same transaction type), but unlike a utility
+// reimbursement it is the company's own income.
+export function isServiceTaxPayment(type: string, billType: string | null | undefined) {
+  return type === "UTILITY_REIMBURSEMENT_FROM_TENANT" && billType === "SERVICE_TAX";
+}
+
+// Database filter for the same rows, to add beside INCOME_TYPES.
+export const SERVICE_TAX_PAYMENT_WHERE = {
+  type: "UTILITY_REIMBURSEMENT_FROM_TENANT", utilityBill: { type: "SERVICE_TAX" },
+} as const;
+
+// The bill's type is asked for on purpose, so a query cannot forget service tax.
+export function isIncome(type: string, billType: string | null | undefined) {
+  return (INCOME_TYPES as readonly string[]).includes(type) || isServiceTaxPayment(type, billType);
 }
 
 export function isExpenseType(type: string) {

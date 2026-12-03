@@ -137,7 +137,7 @@ export async function recordCombinedRentPayment(formData: FormData) {
   for (const path of paths) for (const localized of localizedMutationPaths(locale, path)) revalidatePath(localized);
   const month = text("month");
   redirect({
-    href: `/tenants/${leaseIds[0]}/receipts/${paymentReceiptId}?from=together${/^\d{4}-\d{2}$/.test(month) ? `&month=${month}` : ""}`,
+    href: `/tenants/${leaseIds[0]}/receipts/${paymentReceiptId}?from=together${/^\d{4}-\d{2}$/.test(month) ? `&month=${month}` : ""}${text("embed") === "1" ? "&embed=1" : ""}`,
     locale,
   });
 }

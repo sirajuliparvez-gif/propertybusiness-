@@ -39,7 +39,7 @@ type Defaults = {
 
 function makeRow(index: number, startIndex: number, defaults: Defaults): UnitRow {
   return {
-    label: `Unit ${startIndex + index + 1}`,
+    label: String(startIndex + index + 1),
     sizeValue: defaults.sizeValue,
     sizeUnit: defaults.sizeUnit,
     ownerRent: defaults.ownerRent,

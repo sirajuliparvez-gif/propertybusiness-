@@ -18,6 +18,7 @@ type RentRow = {
   overdueAmount: number;
   pastDueAmount: number;
   pastDueMonthsCount: number;
+  olderDueAmount?: number;
   currentDueDate: Date | null;
   lastPrintedAt: Date | null;
   lastReceivedAt: Date | null;
@@ -53,6 +54,7 @@ export function groupRentRows<T extends RentRow>(rows: T[]): GroupedRentRow<T>[]
       selectedPaidAmount,
       overdueAmount,
       pastDueAmount: sum((row) => row.pastDueAmount),
+      olderDueAmount: sum((row) => row.olderDueAmount ?? 0),
       pastDueMonthsCount: Math.max(...shops.map((row) => row.pastDueMonthsCount)),
       currentDueDate: shops.reduce<Date | null>((best, row) => (row.currentDueDate && (!best || row.currentDueDate < best) ? row.currentDueDate : best), null),
       lastPrintedAt: latest(shops.map((row) => row.lastPrintedAt)),
@@ -63,6 +65,18 @@ export function groupRentRows<T extends RentRow>(rows: T[]): GroupedRentRow<T>[]
       shops,
     } as GroupedRentRow<T>;
   });
+}
+
+// What starts ticked when money is collected: the same things the monthly bill asks for. That is the
+// bill's month (and later months up to the one picked), plus the older dues put on that bill.
+// Older dues left off the bill stay unticked. If nothing at all would be ticked, everything is.
+export function dueTicks<T extends { leaseId: string; month: string; billId?: string }>(
+  lines: T[], billMonth: string, currentMonth: string, onBill: Map<string, Set<string>>,
+) {
+  const first = billMonth < currentMonth ? billMonth : currentMonth;
+  const ticks = lines.map((line) =>
+    (line.month >= first && line.month <= billMonth) || Boolean(onBill.get(line.leaseId)?.has(line.billId ?? line.month)));
+  return ticks.some(Boolean) ? ticks : lines.map(() => true);
 }
 
 // Rent of a unit and month, or (with billId) one utility bill of that unit.

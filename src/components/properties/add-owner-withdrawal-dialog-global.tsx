@@ -66,7 +66,7 @@ export function AddOwnerWithdrawalDialogGlobal({ dismissTo }: { dismissTo?: stri
             <Input id="withdrawalAmount" name="amount" type="number" step="any" min={0} required />
           </FormField>
           <FormField label={t("date")} htmlFor="withdrawalDate" required>
-            <Input id="withdrawalDate" name="date" type="date" defaultValue={todayValue} required />
+            <Input id="withdrawalDate" name="date" type="date" max={dhakaTodayISO()} defaultValue={todayValue} required />
           </FormField>
 
           <FormField label={t("paymentMethod")} htmlFor="withdrawalMethod">

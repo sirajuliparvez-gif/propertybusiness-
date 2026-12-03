@@ -231,7 +231,7 @@ export function AddUtilityBillForm(props: BillFormProps) {
     ELECTRICITY: t("utilityTypeElectricity"),
     WATER: t("utilityTypeWater"),
     WASTE: t("utilityTypeWaste"),
-    SECURITY: t("utilityTypeSecurity"),
+    SECURITY: t("utilityTypeSecurity"), SERVICE_TAX: t("utilityTypeServiceTax"),
     OTHER: t("utilityTypeOther"),
   };
 
@@ -383,7 +383,7 @@ export function AddUtilityBillForm(props: BillFormProps) {
       ) : null}
 
       <FormField label={t(tenantBilling ? "invoiceUtilityBillAmount" : "amount")} htmlFor="utilityBillAmount" required>
-        <Input id="utilityBillAmount" name={embedded ? "utilityAmount" : "amount"} type="number" step="any" min={tenantBilling ? 0.01 : 0}
+        <Input id="utilityBillAmount" name={embedded ? "utilityAmount" : "amount"} type="number" step="any" min={0.01}
           required={!embedded && (!queuedBills.length || !!meterReading)}
           value={billAmount}
           readOnly={usingUnitRate || amountLocked}

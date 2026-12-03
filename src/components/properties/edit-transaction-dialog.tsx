@@ -23,7 +23,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
-import { dhakaISO } from "@/lib/dhaka-time";
+import { dhakaISO, dhakaTodayISO } from "@/lib/dhaka-time";
 import {
   updateManualTransaction,
   type TransactionEditErrorCode,
@@ -127,7 +127,7 @@ export function EditTransactionDialog({
             <Input
               id={`transactionDate-${transaction.id}`}
               name="date"
-              type="date"
+              type="date" max={dhakaTodayISO()}
               defaultValue={dhakaISO(transaction.date)}
               required
             />

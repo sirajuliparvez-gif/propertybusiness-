@@ -27,3 +27,9 @@ export function compareUnitLabels(a: string, b: string): number {
 export function sortByUnitLabel<T>(items: T[], label: (item: T) => string): T[] {
   return [...items].sort((a, b) => compareUnitLabels(label(a), label(b)));
 }
+
+// A number that names several shops at once, like "১২-১৩" or "9, 10". Only these have anything
+// to split; "০৮/এ" is one shop with a letter.
+export function isCombinedUnitLabel(label: string) {
+  return /[^\s]\s*[-–—,+&]\s*[^\s]/.test(label);
+}

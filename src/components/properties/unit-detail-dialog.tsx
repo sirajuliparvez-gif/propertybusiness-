@@ -32,6 +32,7 @@ import { updateUnitStatus } from "@/lib/actions/units";
 import { AddTenantWarningPanel, useAddTenantSubmit } from "@/components/properties/add-tenant-warning";
 import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
 import { ShiftTenantDialog } from "@/components/properties/shift-tenant-dialog";
+import { isCombinedUnitLabel } from "@/lib/unit-label-key";
 import { SplitUnitDialog } from "@/components/properties/split-unit-dialog";
 import type { PropertyDetail } from "@/lib/properties-data";
 
@@ -109,10 +110,11 @@ export function UnitDetailDialog({
             <Badge
               className={cn(
                 "ml-auto border-transparent",
-                unit.status === "ACTIVE" ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"
+                unit.status !== "ACTIVE" ? "bg-muted text-muted-foreground"
+                  : unit.occupied ? "bg-success/15 text-success" : "bg-warning/15 text-warning"
               )}
             >
-              {unit.status === "ACTIVE" ? t("unitStatusActive") : t("unitStatusInactive")}
+              {unit.status !== "ACTIVE" ? t("unitStatusInactive") : unit.occupied ? t("unitLegendRented") : t("unitLegendVacant")}
             </Badge>
           </DialogTitle>
         </DialogHeader>
@@ -281,8 +283,8 @@ export function UnitDetailDialog({
               {!showAddTenant ? (
                 <Button
                   type="button"
-                  variant="outline"
-                  size="sm"
+                  size="lg"
+                  className="w-full"
                   onClick={() => setShowAddTenant(true)}
                 >
                   <UserPlus className="size-3.5" />
@@ -537,27 +539,30 @@ export function UnitDetailDialog({
           ) : null}
         </div>
 
-        <DialogFooter>
-          {!unit.currentTenant && unit.status === "ACTIVE" ? (
+        <DialogFooter className="items-center">
+          {unit.currentTenant && unit.status === "ACTIVE" ? null : <span className="me-auto text-xs text-muted-foreground">{t("unitOtherActions")}</span>}
+          {!unit.currentTenant && unit.status === "ACTIVE" && isCombinedUnitLabel(unit.label) ? (
             <SplitUnitDialog unitId={unit.id} propertyId={propertyId} unitLabel={unit.label} />
           ) : null}
-          <form
-            action={(formData: FormData) => startTransition(() => updateUnitStatus(formData))}
-          >
-            <input type="hidden" name="unitId" value={unit.id} />
-            <input type="hidden" name="propertyId" value={propertyId} />
-            <input type="hidden" name="status" value={unit.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"} />
-            <Button
-              type="submit"
-              variant="outline"
-              size="sm"
-              disabled={isPending}
-              className={unit.status === "ACTIVE" ? "text-destructive hover:text-destructive" : ""}
+          {unit.currentTenant && unit.status === "ACTIVE" ? null : (
+            <form
+              action={(formData: FormData) => startTransition(() => updateUnitStatus(formData))}
             >
-              {isPending ? <Loader2 className="size-3.5 animate-spin" /> : null}
-              {unit.status === "ACTIVE" ? t("deactivateUnit") : t("activateUnit")}
-            </Button>
-          </form>
+              <input type="hidden" name="unitId" value={unit.id} />
+              <input type="hidden" name="propertyId" value={propertyId} />
+              <input type="hidden" name="status" value={unit.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"} />
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                disabled={isPending}
+                className={unit.status === "ACTIVE" ? "text-destructive hover:text-destructive" : ""}
+              >
+                {isPending ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                {unit.status === "ACTIVE" ? t("deactivateUnit") : t("activateUnit")}
+              </Button>
+            </form>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

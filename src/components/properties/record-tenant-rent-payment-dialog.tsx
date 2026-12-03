@@ -129,7 +129,7 @@ export function RecordTenantRentPaymentDialog({
   const billFields = useRef<{ read: (data: FormData) => FormData[] | null }>(null);
   const todayValue = dhakaTodayISO();
   const [mode, setMode] = useState<Mode>(arrearsPeriod ? "overdue" : monthSettled && !initialBillingMonth ? "advance" : "cash");
-  const [method, setMethod] = useState("NONE");
+  const [method, setMethod] = useState("CASH");
   const [paymentDate, setPaymentDate] = useState(todayValue);
   const [billingMonth, setBillingMonth] = useState(initialBillingMonth ?? todayValue.slice(0, 7));
   const fallbackTerms = { monthlyRentAmount, serviceChargeType, serviceChargeValue };
@@ -250,7 +250,7 @@ export function RecordTenantRentPaymentDialog({
     ELECTRICITY: t("utilityTypeElectricity"),
     WATER: t("utilityTypeWater"),
     WASTE: t("utilityTypeWaste"),
-    SECURITY: t("utilityTypeSecurity"),
+    SECURITY: t("utilityTypeSecurity"), SERVICE_TAX: t("utilityTypeServiceTax"),
     OTHER: t("utilityTypeOther"),
   };
   const utilityTotal = utilityArrears?.reduce((sum, bill) => sum + Number(utilityAmounts[bill.id] || 0), 0) ?? 0;

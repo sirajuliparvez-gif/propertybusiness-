@@ -11,12 +11,13 @@ import { requireAdmin, requireCurrentUser } from "@/lib/auth/session";
 import { checkMoveOutDate, isISODate, lastRentMonth, type MoveOutDateError } from "@/lib/move-out-date";
 import { findSimilarTenants, nextMonthStartISO } from "@/lib/tenant-match";
 import { readNewLeaseUnits } from "@/lib/new-lease-units";
+import { splitAmount } from "@/lib/unit-split";
 import { isMoveOutSettleMode, planMoveOutSettlement, type MoveOutSettleMode } from "@/lib/move-out-settlement";
 import { buildRentLedger, overdueEntries, RENT_DUE_DAY } from "@/lib/rent-ledger";
 import { numericRentRates, rentTermsDueAmount, resolveRentTermsForMonth } from "@/lib/rent-terms";
 import { paymentMonthDueDate } from "@/lib/payment-month";
 import { recordAudit } from "@/lib/audit";
-import { parseMoneyAmount } from "@/lib/money-input";
+import { assertAmounts, moneyDate, parseMoneyAmount } from "@/lib/money-input";
 import { localizedMutationPaths } from "@/lib/localized-revalidation";
 import { MAX_UNIT_LABEL_LENGTH, normalizeUnitLabel, sortByUnitLabel, unitLabelKey } from "@/lib/unit-label-key";
 function str(formData: FormData, key: string) {
@@ -33,6 +34,9 @@ export async function updateUnitStatus(formData: FormData) {
   if (!unitId || !propertyId) throw new Error("Missing unit or property id");
 
   const before = await prisma.unit.findUnique({ where: { id: unitId }, select: { label: true, status: true } });
+  if (status === "INACTIVE" && await prisma.tenantLease.findFirst({ where: { unitId, status: "ACTIVE" }, select: { id: true } })) {
+    throw new Error("This unit still has a tenant");
+  }
   await prisma.unit.update({ where: { id: unitId }, data: { status } });
   await recordAudit(user, {
     action: "unit.status",
@@ -405,8 +409,11 @@ export async function shiftTenant(formData: FormData): Promise<ShiftTenantResult
       await tx.tenantLease.update({ where: { id: leaseId }, data: { currentDownpaymentBalance: { decrement: carried } } });
     }
     const totalDeposit = Math.round((carried + extraDeposit) * 100) / 100;
+    // A tenant charged service tax stays charged at the same rate in the new shop.
+    const oldTax = await tx.tenantLease.findUnique({ where: { id: leaseId }, select: { serviceTaxPercent: true } });
     const newLease = await tx.tenantLease.create({
       data: {
+        serviceTaxPercent: oldTax?.serviceTaxPercent ?? null,
         unitId: newUnitId,
         tenantId: done.tenantId,
         monthlyRentAmount: rent,
@@ -577,6 +584,7 @@ export async function addTenantToUnit(formData: FormData): Promise<AddTenantWarn
   // The agreement copy attaches to the LEASE itself, so it applies either way.
   const agreementDocumentUrl = str(formData, "agreementDocumentUrl");
   const agreementDocumentFileType = str(formData, "agreementDocumentFileType");
+  for (const unit of units) assertAmounts(unit.monthlyRentAmount, unit.initialDownpaymentAmount, unit.serviceChargeValue);
   const startMonth = startDate.slice(0, 7);
   const confirmOverlap = formData.get("confirmOverlap") === "1";
   const confirmDuplicate = formData.get("confirmDuplicate") === "1";
@@ -710,7 +718,7 @@ export async function addTenantToUnit(formData: FormData): Promise<AddTenantWarn
             amount: initialDownpaymentAmount,
             method: downpaymentMethod,
             tenantLeaseId: lease.id,
-            date: new Date(startDate),
+            date: moneyDate(startDate),
             recordedByUserId: user.id,
           },
         });
@@ -894,7 +902,10 @@ export async function splitUnit(formData: FormData): Promise<SplitUnitResult> {
   const result = await prisma.$transaction(async (tx): Promise<SplitUnitResult & { oldLabel?: string }> => {
     const unit = await tx.unit.findFirst({
       where: { id: unitId, unitType: { propertyId, property: { deletedAt: null } } },
-      select: { id: true, label: true, unitTypeId: true },
+      select: {
+        id: true, label: true, unitTypeId: true, ownerRentAmount: true, ownerDownpaymentAmount: true,
+        unitType: { select: { ownerRentAmount: true, ownerDownpaymentAmount: true } },
+      },
     });
     if (!unit) return { ok: false, error: "notFound" };
     if (await tx.tenantLease.findFirst({ where: { unitId, status: "ACTIVE" }, select: { id: true } })) {
@@ -909,10 +920,19 @@ export async function splitUnit(formData: FormData): Promise<SplitUnitResult> {
       if (taken.has(key) || seen.has(key)) return { ok: false, error: "duplicateLabel", label };
       seen.add(key);
     }
-    for (const label of labels) {
-      await tx.unit.create({ data: { unitTypeId: unit.unitTypeId, label } });
+    // The owner is paid the same after a split: the old unit's amounts are shared out, and the
+    // switched-off unit (still counted in the owner's total) is set to zero.
+    const rent = unit.ownerRentAmount ?? unit.unitType.ownerRentAmount;
+    const advance = unit.ownerDownpaymentAmount ?? unit.unitType.ownerDownpaymentAmount;
+    const rents = rent == null ? null : splitAmount(Number(rent), labels.length);
+    const advances = advance == null ? null : splitAmount(Number(advance), labels.length);
+    for (const [index, label] of labels.entries()) {
+      await tx.unit.create({ data: { unitTypeId: unit.unitTypeId, label, ownerRentAmount: rents?.[index], ownerDownpaymentAmount: advances?.[index] } });
     }
-    await tx.unit.update({ where: { id: unitId }, data: { status: "INACTIVE" } });
+    await tx.unit.update({
+      where: { id: unitId },
+      data: { status: "INACTIVE", ...(rents ? { ownerRentAmount: 0 } : {}), ...(advances ? { ownerDownpaymentAmount: 0 } : {}) },
+    });
     await tx.unitType.update({
       where: { id: unit.unitTypeId },
       data: { unitCount: await tx.unit.count({ where: { unitTypeId: unit.unitTypeId } }) },

@@ -40,7 +40,7 @@ export function CheckoutGuestStayDialog({
 }) {
   const t = useTranslations("Properties");
   const [isPending, startTransition] = useTransition();
-  const [refundMethod, setRefundMethod] = useState("NONE");
+  const [refundMethod, setRefundMethod] = useState("CASH");
   const hasDeposit = !!depositAmount && depositAmount > 0;
 
   return (

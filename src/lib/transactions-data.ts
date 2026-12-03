@@ -1,7 +1,7 @@
 import { resolveListMonth, listMonthOptions } from "@/lib/list-month";
 import { dhakaISO } from "@/lib/dhaka-time";
 import { prisma } from "@/lib/prisma";
-import { INCOME_TYPES, EXPENSE_TYPES } from "@/lib/finance-types";
+import { EXPENSE_TYPES, isIncome, isServiceTaxPayment } from "@/lib/finance-types";
 import { isDirectlyEditableTransactionType } from "@/lib/transaction-edit";
 
 export async function getAllTransactionsData(requestedMonth?: string) {
@@ -27,6 +27,7 @@ export async function getAllTransactionsData(requestedMonth?: string) {
       paymentReceiptId: true,
       payrollRecordId: true,
       utilityBillId: true,
+      utilityBill: { select: { type: true } },
       ownerRentPaymentId: true,
       tenantLeaseId: true,
       guestStayId: true,
@@ -47,9 +48,9 @@ export async function getAllTransactionsData(requestedMonth?: string) {
   const checkedReceipts = new Set(receiptChecks.map((r) => r.receiptId));
 
   const rows = transactions.map((t) => {
-    const isProfitAffecting =
-      (INCOME_TYPES as readonly string[]).includes(t.type) ||
-      (EXPENSE_TYPES as readonly string[]).includes(t.type);
+    const isServiceTax = isServiceTaxPayment(t.type, t.utilityBill?.type);
+    const isIncomeRow = isIncome(t.type, t.utilityBill?.type);
+    const isProfitAffecting = isIncomeRow || (EXPENSE_TYPES as readonly string[]).includes(t.type);
     return {
       id: t.id,
       type: t.type,
@@ -66,6 +67,8 @@ export async function getAllTransactionsData(requestedMonth?: string) {
       relatedName:
         t.tenantLease?.tenant.name ?? t.payrollRecord?.employee.name ?? t.guestStay?.guestName ?? null,
       isProfitAffecting,
+      isServiceTax,
+      isIncomeRow,
       canEditDirectly:
         isDirectlyEditableTransactionType(t.type) &&
         !(
@@ -96,7 +99,7 @@ export async function getAllTransactionsData(requestedMonth?: string) {
 
   const scopedRows = rows;
   const totalIncome = scopedRows
-    .filter((r) => (INCOME_TYPES as readonly string[]).includes(r.type))
+    .filter((r) => r.isIncomeRow)
     .reduce((sum, r) => sum + r.amount, 0);
   const totalExpense = scopedRows
     .filter((r) => (EXPENSE_TYPES as readonly string[]).includes(r.type))

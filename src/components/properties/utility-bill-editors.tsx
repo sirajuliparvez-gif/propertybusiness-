@@ -17,7 +17,7 @@ export async function utilityBillEditors(tenant: TenantProfile, leaseId: string,
   const leaseEndDay = leaseEnd ? dhakaISO(leaseEnd) : null;
   const labels: Record<string, string> = {
     GAS: t("utilityTypeGas"), ELECTRICITY: t("utilityTypeElectricity"), WATER: t("utilityTypeWater"),
-    WASTE: t("utilityTypeWaste"), SECURITY: t("utilityTypeSecurity"), OTHER: t("utilityTypeOther"),
+    WASTE: t("utilityTypeWaste"), SECURITY: t("utilityTypeSecurity"), SERVICE_TAX: t("utilityTypeServiceTax"), OTHER: t("utilityTypeOther"),
   };
   // Company-paid bills (water, by policy) are never charged to the tenant.
   const paidByCompany = (bill: { paidByCompany: boolean; type: string }) => bill.paidByCompany || bill.type === "WATER";
@@ -35,7 +35,7 @@ export async function utilityBillEditors(tenant: TenantProfile, leaseId: string,
     ? await getPreviousTenantMeterReading(leaseId, newBillDate) : null;
 
   return Object.fromEntries(
-    rentBillPrintKeys.filter((type) => type !== "RENT").map((type): [RentBillPrintKey, ReactNode] => {
+    rentBillPrintKeys.filter((type) => type !== "RENT" && type !== "SERVICE_TAX").map((type): [RentBillPrintKey, ReactNode] => {
       const bills = currentBills.filter((bill) => bill.type === type);
       const fixedAmount = tenant.utilityBillDefaults.find((item) => item.type === type)?.amount ?? null;
       const label = labels[type];

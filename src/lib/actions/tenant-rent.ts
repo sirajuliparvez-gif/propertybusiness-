@@ -21,6 +21,7 @@ import { buildRentArrearsReport } from "@/lib/rent-arrears-report";
 import { requireCurrentUser, requireAdmin } from "@/lib/auth/session";
 import { recordAudit } from "@/lib/audit";
 import { isValidTransactionDate } from "@/lib/transaction-edit";
+import { isPastOrTodayDate } from "@/lib/money-input";
 import { withRentActionFeedback } from "@/lib/rent-action-feedback";
 import { allocateInvoicePayment, invoicePaymentSnapshot, reconcileInvoiceAllocation, type InvoicePaymentLine, type ReceiptCheckLine } from "@/lib/invoice-payment";
 import { tenantUtilityArrearsWhere } from "@/lib/tenant-utility-arrears";
@@ -42,6 +43,7 @@ function revalidateLocalizedPath(locale: string, path: string) {
 }
 
 export type RentPaymentEditErrorCode =
+  | "beforeLeaseStart"
   | "missingFields"
   | "notFound"
   | "notEditable"
@@ -401,6 +403,8 @@ export async function updateTenantRentPayment(formData: FormData): Promise<RentP
         select: { id: true },
       });
       if (targetMonthPayment) return "monthAlreadyExists" as const;
+      const lease = await tx.tenantLease.findUnique({ where: { id: tenantLeaseId }, select: { startDate: true } });
+      if (lease && billingMonth < dhakaISO(lease.startDate).slice(0, 7)) return "beforeLeaseStart" as const;
     }
 
     const status = amount >= Number(payment.dueAmount) ? "PAID" : "PARTIAL";
@@ -471,7 +475,7 @@ export async function deleteTenantRentPayment(formData: FormData): Promise<RentP
         month: true,
         dueAmount: true,
         paidAmount: true,
-        transactions: { select: { id: true, amount: true, date: true, method: true } },
+        transactions: { select: { id: true, amount: true, date: true, method: true, paymentReceiptId: true } },
         downpaymentAdjustments: { select: { id: true }, take: 1 },
       },
     });
@@ -482,7 +486,29 @@ export async function deleteTenantRentPayment(formData: FormData): Promise<RentP
 
     await tx.transaction.delete({ where: { id: payment.transactions[0].id } });
     await tx.rentPayment.delete({ where: { id: rentPaymentId } });
+
+    // The receipt's own tally of what was received must not keep counting money just removed.
+    const receiptId = payment.transactions[0].paymentReceiptId;
+    const check = receiptId ? await tx.rentBillReceiptCheck.findUnique({ where: { receiptId } }) : null;
+    if (receiptId && check) {
+      if (!await tx.transaction.count({ where: { paymentReceiptId: receiptId } })) {
+        await tx.rentBillReceiptCheck.delete({ where: { receiptId } });
+      } else {
+        const lines = Array.isArray(check.lines) ? check.lines.map((line) =>
+          line && typeof line === "object" && !Array.isArray(line) && line.id === payment.month && !line.utilityType
+            ? { ...line, paidCents: 0 }
+            : line) : undefined;
+        await tx.rentBillReceiptCheck.update({ where: { receiptId }, data: {
+          receivedCents: check.receivedCents - Math.round(Number(payment.transactions[0].amount) * 100),
+          ...(lines ? { lines } : {}),
+        } });
+      }
+    }
     return { month: payment.month, dueAmount: payment.dueAmount, paidAmount: payment.paidAmount, transaction: payment.transactions[0] };
+  }).catch((error: unknown) => {
+    const code = error instanceof Error && "code" in error ? error.code : null;
+    if (code === "P2025" || code === "P2034") return "notFound" as const;
+    throw error;
   });
   if (typeof result === "string") return { ok: false, error: result };
   await recordAudit(user, {
@@ -516,6 +542,7 @@ export async function recordTenantRentPayment(formData: FormData) {
   const dateStr = str(formData, "date");
   const amountStr = str(formData, "amount");
   if (!dateStr || !amountStr) throw new Error("Missing required payment fields");
+  if (!isPastOrTodayDate(dateStr)) throw new Error("Invalid payment date");
   const amount = Number(amountStr);
   const month = resolvePaymentMonth(str(formData, "billingMonth"), dateStr);
   const paidDate = new Date(dateStr);
@@ -534,9 +561,12 @@ export async function recordTenantRentPayment(formData: FormData) {
 
   const lease = await prisma.tenantLease.findUnique({
     where: { id: tenantLeaseId },
-    include: { rentRates: { orderBy: { effectiveMonth: "asc" } } },
+    include: {
+      rentRates: { orderBy: { effectiveMonth: "asc" } },
+      unit: { select: { unitType: { select: { propertyId: true } } } },
+    },
   });
-  if (!lease) throw new Error("Tenant lease not found");
+  if (!lease || lease.unit.unitType.propertyId !== propertyId) throw new Error("Tenant lease not found");
 
   if (mode === "downpaymentAdjustment" && amount > Number(lease.currentDownpaymentBalance)) {
     throw new Error("Adjustment amount exceeds available downpayment balance");
@@ -596,10 +626,11 @@ export async function recordTenantRentPayment(formData: FormData) {
           reason: str(formData, "notes"),
         },
       });
-      await tx.tenantLease.update({
-        where: { id: tenantLeaseId },
+      const taken = await tx.tenantLease.updateMany({
+        where: { id: tenantLeaseId, currentDownpaymentBalance: { gte: amount } },
         data: { currentDownpaymentBalance: { decrement: amount } },
       });
+      if (taken.count !== 1) throw new Error("Adjustment amount exceeds available downpayment balance");
     } else {
       await tx.transaction.create({
         data: {
@@ -1210,6 +1241,7 @@ export async function recordAdvanceRentPayment(formData: FormData) {
   if (!Number.isInteger(monthsCount) || monthsCount < 1 || monthsCount > 36) {
     throw new Error("Invalid advance rent duration");
   }
+  if (!isPastOrTodayDate(dateStr)) throw new Error("Invalid payment date");
   const paidDate = new Date(dateStr);
 
   const methodRaw = formData.get("method");
@@ -1225,9 +1257,12 @@ export async function recordAdvanceRentPayment(formData: FormData) {
 
   const lease = await prisma.tenantLease.findUnique({
     where: { id: tenantLeaseId },
-    include: { rentRates: { orderBy: { effectiveMonth: "asc" } } },
+    include: {
+      rentRates: { orderBy: { effectiveMonth: "asc" } },
+      unit: { select: { unitType: { select: { propertyId: true } } } },
+    },
   });
-  if (!lease) throw new Error("Tenant lease not found");
+  if (!lease || lease.unit.unitType.propertyId !== propertyId) throw new Error("Tenant lease not found");
 
   const advanceRates = numericRentRates(lease.rentRates);
   const months = Array.from({ length: monthsCount }, (_, i) => addMonthsToMonthStr(startMonth, i));

@@ -68,14 +68,16 @@ export function VacateTenantDialog({
   const [moveOutDate, setMoveOutDate] = useState(today);
   const [paymentDate, setPaymentDate] = useState(today);
   const [settleMode, setSettleMode] = useState<MoveOutSettleMode>("leave");
-  const [method, setMethod] = useState("NONE");
+  const [method, setMethod] = useState("CASH");
   // null = follow the suggested refund; a string = what the person typed.
   const [refundInput, setRefundInput] = useState<string | null>(null);
 
   const lastMonth = isISODate(moveOutDate) ? lastRentMonth(moveOutDate) : today.slice(0, 7);
   const owed = duesUpTo(dues, lastMonth);
   const plan = planMoveOutSettlement({ dues: owed, deposit: currentDownpaymentBalance, mode: settleMode });
-  const refundValue = refundInput ?? String(plan.depositLeft);
+  // Rent left owing is held back from the suggested refund; the person can still change it.
+  const suggestedRefund = settleMode === "leave" ? Math.max(0, Math.round((plan.depositLeft - plan.total) * 100) / 100) : plan.depositLeft;
+  const refundValue = refundInput ?? String(suggestedRefund);
   const refundNumber = Number(refundValue) || 0;
   const movesMoney = plan.applied > 0 && settleMode === "cash" || refundNumber > 0;
 
@@ -99,7 +101,7 @@ export function VacateTenantDialog({
     setMoveOutDate(now);
     setPaymentDate(now);
     setSettleMode("leave");
-    setMethod("NONE");
+    setMethod("CASH");
     setRefundInput(null);
   }
 
@@ -244,6 +246,11 @@ export function VacateTenantDialog({
             </FormField>
           ) : null}
           {plan.depositLeft > 0 ? <p className="-mt-1 text-xs text-muted-foreground">{t("refundHint")}</p> : null}
+          {settleMode === "leave" && plan.total > 0 && refundNumber > suggestedRefund ? (
+            <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+              {t("refundWithDuesWarning", { amount: formatTaka(plan.total) })}
+            </p>
+          ) : null}
 
           {movesMoney ? (
             <div className="grid gap-3 sm:grid-cols-2">

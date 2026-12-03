@@ -54,6 +54,7 @@ export function MobileRentList({
     [rows]
   );
 
+  const searching = query.trim() !== "";
   const filtered = useMemo(() => {
     const byStatus =
       filter === "pending"
@@ -67,7 +68,8 @@ export function MobileRentList({
           : rows;
     const q = query.trim().toLowerCase();
     if (!q) return byStatus;
-    return byStatus.filter((p) =>
+    // A tenant who has already paid must still be findable while the "unpaid" tab is on.
+    return rows.filter((p) =>
       `${p.tenantName} ${p.contactInfo ?? ""} ${p.propertyName} ${p.unitLabel}`.toLowerCase().includes(q)
     );
   }, [rows, filter, query]);
@@ -140,7 +142,7 @@ export function MobileRentList({
             onClick={() => setFilter(f.key)}
             aria-pressed={filter === f.key}
             className={cn(
-              "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+              "rounded-full border px-3 py-1 text-xs font-medium transition-colors max-md:px-3.5 max-md:py-2",
               filter === f.key
                 ? "border-primary bg-primary/10 text-primary"
                 : "border-input text-muted-foreground hover:bg-muted"
@@ -150,6 +152,8 @@ export function MobileRentList({
           </button>
         ))}
       </div>
+
+      {searching ? <p className="text-xs text-muted-foreground">{t("rentSearchAllTabs")}</p> : null}
 
       {filtered.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">{t("noRentSearchResults")}</p>
@@ -176,6 +180,9 @@ export function MobileRentList({
                         : formatTaka(p.selectedDueAmount, 2)}
                     </p>
                     <StatusPill status={rentPillStatus(p.rentStatus, p.rentPastDue)} labels={rentStatusLabels} />
+                    {p.olderDueAmount > 0 ? (
+                      <p className="mt-1 text-xs font-semibold text-destructive">{t("olderDueNote", { amount: formatTaka(p.olderDueAmount, 2) })}</p>
+                    ) : null}
                   </div>
                 </div>
                 {p.lastPrintedAt || p.lastReceivedAt || p.readyAt ? (
@@ -187,10 +194,10 @@ export function MobileRentList({
                       onClick={() => setOpenRows((ids) => ids.includes(p.id) ? ids.filter((id) => id !== p.id) : [...ids, p.id])}>
                       {t(openRows.includes(p.id) ? "togetherHideShops" : "togetherShowShops", { count: p.shops.length })}
                     </Button>
-                    <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} scoped={false} together className="ms-auto" />
+                    <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={false} together className="ms-auto" />
                   </div>
                 ) : (
-                  <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} scoped={!!tenantLeaseId} />
+                  <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={!!tenantLeaseId} />
                 )}
               </li>
             ))}

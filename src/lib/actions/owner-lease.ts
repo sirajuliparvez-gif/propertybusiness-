@@ -7,7 +7,8 @@ import { prisma } from "@/lib/prisma";
 import { redirect } from "@/i18n/navigation";
 
 import { requireCurrentUser } from "@/lib/auth/session";
-import { parseMoneyAmount, isPastOrTodayDate } from "@/lib/money-input";
+import { assertAmounts, moneyDate, parseMoneyAmount, isPastOrTodayDate } from "@/lib/money-input";
+import { validReceiptRequestId } from "@/lib/receipt-request";
 function str(formData: FormData, key: string) {
   const v = formData.get(key);
   return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
@@ -37,6 +38,8 @@ export async function recordOwnerRentPayment(formData: FormData) {
   if (!isPastOrTodayDate(dateStr)) throw new Error("Invalid owner rent date");
   const month = dateStr.slice(0, 7);
   const paidDate = new Date(dateStr);
+  const requestId = str(formData, "paymentRequestId");
+  if (!validReceiptRequestId(requestId)) throw new Error("Invalid owner rent request");
 
   const methodRaw = formData.get("method");
   const method =
@@ -49,55 +52,64 @@ export async function recordOwnerRentPayment(formData: FormData) {
       : null;
 
   await prisma.$transaction(async (tx) => {
+    // The agreement, and the unit if one is named, must belong to the property being booked.
+    if (!await tx.ownerLeaseAgreement.findFirst({ where: { id: ownerLeaseAgreementId, propertyId }, select: { id: true } }) ||
+        (unitId && !await tx.unit.findFirst({ where: { id: unitId, unitType: { propertyId } }, select: { id: true } }))) {
+      throw new Error("Agreement or unit does not belong to this property");
+    }
+    // The same form sent twice (double click, retry) must not pay twice.
+    if (requestId && await tx.transaction.findFirst({
+      where: { paymentReceiptId: requestId, type: "RENT_PAID_TO_OWNER" }, select: { id: true },
+    })) return;
+
     const existing = await tx.ownerRentPayment.findFirst({
       where: { ownerLeaseAgreementId, month, unitId },
     });
-
-    // `amount` is what has been paid to the owner for this month in total. Only
-    // the increase over what is already recorded moves money: submitting the same
-    // figure again is a harmless no-op, where it used to write a second expense
-    // Transaction while the row still said "paid once". Lowering it is refused —
-    // that would leave the earlier transaction behind and the books disagreeing.
-    const previousPaid = existing ? Number(existing.paidAmount) : 0;
-    const delta = Number(amount) - previousPaid;
-    if (existing && delta < 0) {
-      throw new Error("Owner rent already recorded for this month is higher than this amount");
+    // What the month should come to, so a part payment shows as part paid.
+    const rentOf = (unit: { ownerRentAmount: unknown; unitType: { ownerRentAmount: unknown } }) =>
+      Number(unit.ownerRentAmount ?? unit.unitType.ownerRentAmount ?? 0);
+    const unitSelect = { ownerRentAmount: true, unitType: { select: { ownerRentAmount: true } } } as const;
+    let expected: number;
+    if (unitId) {
+      expected = rentOf(await tx.unit.findUniqueOrThrow({ where: { id: unitId }, select: unitSelect }));
+    } else {
+      const agreement = await tx.ownerLeaseAgreement.findUniqueOrThrow({
+        where: { id: ownerLeaseAgreementId }, select: { fixedMonthlyRentAmount: true },
+      });
+      expected = agreement.fixedMonthlyRentAmount != null
+        ? Number(agreement.fixedMonthlyRentAmount)
+        : (await tx.unit.findMany({ where: { unitType: { propertyId } }, select: unitSelect })).reduce((sum, unit) => sum + rentOf(unit), 0);
     }
+
+    // `amount` is the money handed over this time; it adds to what the month already has.
+    const total = Math.round((Number(existing?.paidAmount ?? 0) + Number(amount)) * 100) / 100;
+    const dueAmount = Math.max(expected, total);
+    const status = total >= dueAmount ? "PAID" : "PARTIAL";
 
     const payment = existing
       ? await tx.ownerRentPayment.update({
           where: { id: existing.id },
-          data: { dueAmount: amount, paidAmount: amount, status: "PAID", paidAt: paidDate },
+          data: { dueAmount, paidAmount: total, status, paidAt: paidDate },
         })
       : await tx.ownerRentPayment.create({
-          data: {
-            ownerLeaseAgreementId,
-            unitId,
-            month,
-            dueDate: paidDate,
-            dueAmount: amount,
-            paidAmount: amount,
-            status: "PAID",
-            paidAt: paidDate,
-          },
+          data: { ownerLeaseAgreementId, unitId, month, dueDate: paidDate, dueAmount, paidAmount: total, status, paidAt: paidDate },
         });
 
-    if (delta > 0) {
-      await tx.transaction.create({
-        data: {
-          recordedByUserId: user.id,
-          propertyId,
-          type: "RENT_PAID_TO_OWNER",
-          direction: "OUTGOING",
-          amount: delta,
-          method,
-          unitId,
-          ownerRentPaymentId: payment.id,
-          date: paidDate,
-        },
-      });
-    }
-  });
+    await tx.transaction.create({
+      data: {
+        recordedByUserId: user.id,
+        propertyId,
+        type: "RENT_PAID_TO_OWNER",
+        direction: "OUTGOING",
+        amount,
+        method,
+        unitId,
+        ownerRentPaymentId: payment.id,
+        paymentReceiptId: requestId,
+        date: paidDate,
+      },
+    });
+  }, { isolationLevel: "Serializable" });
 
   revalidatePath(`/properties/${propertyId}`);
   redirect({ href: `/properties/${propertyId}`, locale });
@@ -128,13 +140,13 @@ export async function endLeaseAgreement(formData: FormData) {
 
   await prisma.$transaction(async (tx) => {
     const agreement = await tx.ownerLeaseAgreement.findFirst({
-      where: { id: agreementId, status: "ACTIVE" },
+      where: { id: agreementId, propertyId, status: "ACTIVE" },
       select: { downpaymentAmount: true },
     });
     if (!agreement) return;
 
     await tx.ownerLeaseAgreement.updateMany({
-      where: { id: agreementId, status: "ACTIVE" },
+      where: { id: agreementId, propertyId, status: "ACTIVE" },
       data: { status: "ENDED", endDate: dhakaToday() },
     });
 
@@ -191,6 +203,7 @@ export async function renewLeaseAgreement(formData: FormData) {
   const endDate = str(formData, "endDate");
   const notes = str(formData, "notes");
   if (!startDate) throw new Error("Missing required agreement fields");
+  assertAmounts(fixedMonthlyRentAmount, downpaymentAmount);
   // Both rent and advance are optional for the fixed mode — the owner may
   // not have settled on a figure (or received an advance) yet when the
   // agreement is renewed.
@@ -198,7 +211,7 @@ export async function renewLeaseAgreement(formData: FormData) {
   await prisma.$transaction(async (tx) => {
     if (oldAgreementId) {
       await tx.ownerLeaseAgreement.updateMany({
-        where: { id: oldAgreementId, status: "ACTIVE" },
+        where: { id: oldAgreementId, propertyId, status: "ACTIVE" },
         data: { status: "ENDED", endDate: new Date(startDate) },
       });
     }
@@ -224,7 +237,7 @@ export async function renewLeaseAgreement(formData: FormData) {
           direction: "OUTGOING",
           amount: downpaymentAmount,
           method: downpaymentMethod,
-          date: new Date(startDate),
+          date: moneyDate(startDate),
         },
       });
     }

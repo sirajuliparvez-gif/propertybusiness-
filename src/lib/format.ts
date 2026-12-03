@@ -1,7 +1,11 @@
 // Grouped the way amounts are read in Bangladesh — lakh and crore: ৳20,51,076, not ৳2,051,076.
-export function formatTaka(amount: number | string, maximumFractionDigits = 0): string {
+export function formatTaka(amount: number | string, maximumFractionDigits?: number): string {
   const n = typeof amount === "string" ? Number(amount) : amount;
-  return "৳" + n.toLocaleString("en-IN", { maximumFractionDigits });
+  // Paisa is never rounded away unless the caller asks (777.50 must not read as 778),
+  // and is always written with both digits.
+  const paisa = Math.round(n * 100) % 100 !== 0;
+  const digits = maximumFractionDigits ?? (paisa ? 2 : 0);
+  return "৳" + n.toLocaleString("en-IN", { maximumFractionDigits: digits, minimumFractionDigits: paisa && digits >= 2 ? 2 : 0 });
 }
 
 // Short amounts for chart axes: ৳4.5 লাখ / ৳1.2 কোটি (৳4.5 lakh / ৳1.2 crore in English).

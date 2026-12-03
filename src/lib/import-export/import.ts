@@ -7,6 +7,7 @@ import { readSheetRows, str, num, dateVal } from "./excel-utils";
 import {
   parsePaymentMethod,
   parseUtilityType,
+  isServiceTaxLabel,
   parseServiceChargeType,
   parseExpenseCategory,
   parseYesNo,
@@ -647,6 +648,10 @@ async function importUtilityBills(
     }
     const unitLabel = str(row, "ইউনিট লেবেল (ঐচ্ছিক)");
     const unitId = unitLabel ? (ctx.unitId.get(`${propertyName}::${unitLabel}`) ?? null) : null;
+    if (isServiceTaxLabel(str(row, "বিলের ধরন (গ্যাস/বিদ্যুৎ/পানি/অন্যান্য)"))) {
+      errors.push({ sheet: SHEET_NAMES.UTILITY_BILLS, row: rowNum, message: "সার্ভিস ট্যাক্স Excel দিয়ে তোলা যায় না। অ্যাপের বিল পাতা থেকে নিন।" });
+      continue;
+    }
     const type = parseUtilityType(str(row, "বিলের ধরন (গ্যাস/বিদ্যুৎ/পানি/অন্যান্য)"));
     const paidByCompanyRaw = str(row, "কোম্পানি নিজে পরিশোধ করে? (হ্যাঁ/না)");
     const paidByCompany = paidByCompanyRaw != null ? parseYesNo(paidByCompanyRaw) : type === "WATER";

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
+import { assertAmounts, moneyDate } from "@/lib/money-input";
 import { redirect } from "@/i18n/navigation";
 
 import { requireCurrentUser, requireAdmin } from "@/lib/auth/session";
@@ -31,7 +32,7 @@ type UnitOverrideRow = {
 // the table's own Add/Remove-row buttons can change this independent of the
 // "unitCount" number field (which the client keeps in sync via a callback,
 // but this must not re-validate against it here). Falls back to uniform
-// "Unit N" labels with no overrides if the field is missing or malformed,
+// plain numbered labels with no overrides if the field is missing or malformed,
 // so a plain create still works even if a client bug drops the field.
 function parseUnitOverrides(
   formData: FormData,
@@ -44,9 +45,12 @@ function parseUnitOverrides(
     try {
       const parsed = JSON.parse(raw) as UnitOverrideRow[];
       if (Array.isArray(parsed) && parsed.length > 0) {
+        for (const row of parsed) {
+          assertAmounts(row.ownerRent, row.ownerDownpayment, row.tenantRent, row.tenantDownpayment, row.nightlyRate);
+        }
         return parsed.map((row, i) => ({
           id: row.id,
-          label: row.label?.trim() || `Unit ${startIndex + i + 1}`,
+          label: row.label?.trim() || String(startIndex + i + 1),
           sizeValue: row.sizeValue?.trim() ? row.sizeValue.trim() : null,
           sizeUnit: row.sizeUnit?.trim() ? row.sizeUnit.trim() : null,
           ownerRentAmount: row.ownerRent?.trim() ? row.ownerRent.trim() : null,
@@ -59,13 +63,14 @@ function parseUnitOverrides(
           tenantLeaseId: row.tenantLeaseId?.trim() ? row.tenantLeaseId.trim() : null,
         }));
       }
-    } catch {
-      // fall through to default generation
+    } catch (error) {
+      // Unreadable JSON falls through to default generation; a refused amount does not.
+      if (!(error instanceof SyntaxError)) throw error;
     }
   }
   return Array.from({ length: fallbackUnitCount }, (_, i) => ({
     id: undefined as string | undefined,
-    label: `Unit ${startIndex + i + 1}`,
+    label: String(startIndex + i + 1),
     sizeValue: null as string | null,
     sizeUnit: null as string | null,
     ownerRentAmount: null as string | null,
@@ -123,6 +128,8 @@ export async function createProperty(formData: FormData) {
   if (!name || !unitTypeLabel || !isValidUnitCount(unitCount) || !startDate) {
     throw new Error("Missing required fields");
   }
+  assertAmounts(ownerRentAmount, ownerDownpaymentAmount, tenantDefaultRentAmount, tenantDefaultDownpaymentAmount,
+    tenantDefaultNightlyRateAmount, fixedMonthlyRentAmount, downpaymentAmount);
   // Owner rent/advance are both optional for the "fixed" mode — a property
   // can be added without knowing (or without the company owing) either yet,
   // same nullability OwnerLeaseAgreement.fixedMonthlyRentAmount/downpaymentAmount
@@ -210,7 +217,7 @@ export async function createProperty(formData: FormData) {
           direction: "OUTGOING",
           amount: downpaymentAmount,
           method: downpaymentMethod,
-          date: new Date(startDate),
+          date: moneyDate(startDate),
         },
       });
     }
@@ -258,6 +265,7 @@ export async function updateProperty(formData: FormData) {
   const documentFileType = str(formData, "documentFileType");
 
   if (!name) throw new Error("Name is required");
+  assertAmounts(fixedMonthlyRentAmount, downpaymentAmount);
 
   await prisma.$transaction(async (tx) => {
     let ownerId = existingOwnerId;
@@ -282,7 +290,7 @@ export async function updateProperty(formData: FormData) {
 
     if (agreementId && startDate) {
       await tx.ownerLeaseAgreement.update({
-        where: { id: agreementId },
+        where: { id: agreementId, propertyId },
         data: {
           // null out in per-unit mode — the total is derived from summing
           // each unit's ownerDownpaymentAmount instead of one lump figure.
@@ -355,6 +363,8 @@ export async function addUnitType(formData: FormData) {
   if (!label || !isValidUnitCount(unitCount)) {
     throw new Error("Missing required fields");
   }
+  assertAmounts(ownerRentAmount, ownerDownpaymentAmount, tenantDefaultRentAmount, tenantDefaultDownpaymentAmount,
+    tenantDefaultNightlyRateAmount);
 
   await prisma.$transaction(async (tx) => {
     const unitType = await tx.unitType.create({
@@ -418,6 +428,8 @@ export async function updateUnitType(formData: FormData) {
   const tenantDefaultDownpaymentAmount = str(formData, "tenantDefaultDownpaymentAmount");
   const tenantDefaultNightlyRateAmount = str(formData, "tenantDefaultNightlyRateAmount");
   if (!label) throw new Error("Missing required fields");
+  assertAmounts(ownerRentAmount, ownerDownpaymentAmount, tenantDefaultRentAmount, tenantDefaultDownpaymentAmount,
+    tenantDefaultNightlyRateAmount);
 
   const totalUnitCount = Number(formData.get("existingTotalUnitCount")) || 0;
   const unitRows = parseUnitOverrides(formData, "unitOverridesJson", 0, totalUnitCount);

@@ -89,9 +89,10 @@ export function RentCollectionTable({
           : byProperty;
 
     const q = query.trim().toLowerCase();
+    // Search looks through every tab (the chosen property still applies).
     const byQuery = !q
       ? byStatus
-      : byStatus.filter((p) =>
+      : byProperty.filter((p) =>
           `${p.tenantName} ${p.contactInfo ?? ""} ${p.propertyName} ${p.unitLabel}`.toLowerCase().includes(q)
         );
 
@@ -130,7 +131,7 @@ export function RentCollectionTable({
               onClick={() => setFilter(f.key)}
               aria-pressed={filter === f.key}
               className={cn(
-                "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                "rounded-full border px-3 py-1 text-xs font-medium transition-colors max-md:px-3.5 max-md:py-2",
                 filter === f.key
                   ? "border-primary bg-primary/10 text-primary"
                   : "border-input text-muted-foreground hover:bg-muted"
@@ -156,6 +157,8 @@ export function RentCollectionTable({
           </InputGroup>
         </div>
       </div>
+      {query.trim() ? <p className="text-xs text-muted-foreground">{t("rentSearchAllTabs")}</p> : null}
+
       <details className="text-sm">
         <summary className="w-fit cursor-pointer text-muted-foreground">
           {arrears("moreFilters")}
@@ -280,6 +283,9 @@ export function RentCollectionTable({
                   </TableCell>
                   <TableCell className={cn("text-right font-mono tabular-nums", p.overdueAmount > 0 && "font-semibold", p.pastDueAmount > 0 ? "text-destructive" : p.overdueAmount > 0 && "text-warning")}>
                     {formatTaka(p.overdueAmount, 2)}
+                    {p.olderDueAmount > 0 ? (
+                      <span className="block text-xs font-semibold text-destructive">{t("olderDueNote", { amount: formatTaka(p.olderDueAmount, 2) })}</span>
+                    ) : null}
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-col gap-0.5">
@@ -296,9 +302,9 @@ export function RentCollectionTable({
                   </TableCell>
                   <TableCell className="sticky right-0 bg-background text-right">
                     {p.shops ? (
-                      <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} scoped={false} together className="flex-col items-end 2xl:flex-row 2xl:items-center" />
+                      <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={false} together className="flex-col items-end 2xl:flex-row 2xl:items-center" />
                     ) : (
-                      <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} scoped={!!tenantLeaseId} className="flex-col items-end 2xl:flex-row 2xl:items-center" />
+                      <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={!!tenantLeaseId} className="flex-col items-end 2xl:flex-row 2xl:items-center" />
                     )}
                   </TableCell>
                 </TableRow>

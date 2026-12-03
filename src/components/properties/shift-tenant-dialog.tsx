@@ -67,7 +67,7 @@ export function ShiftTenantDialog({
   const [extraDeposit, setExtraDeposit] = useState("");
   const [depositChoice, setDepositChoice] = useState<"carry" | "refund">("carry");
   const [settleMode, setSettleMode] = useState<MoveOutSettleMode>("leave");
-  const [method, setMethod] = useState("NONE");
+  const [method, setMethod] = useState("CASH");
   const [paymentDate, setPaymentDate] = useState(today);
   const [failure, setFailure] = useState<ShiftFailure | null>(null);
   const [lastForm, setLastForm] = useState<FormData | null>(null);
@@ -107,7 +107,7 @@ export function ShiftTenantDialog({
     setExtraDeposit("");
     setDepositChoice("carry");
     setSettleMode("leave");
-    setMethod("NONE");
+    setMethod("CASH");
     setPaymentDate(now);
     setFailure(null);
     setLastForm(null);
@@ -323,6 +323,11 @@ export function ShiftTenantDialog({
                 ))}
               </div>
               {depositChoice === "carry" ? <p className="text-xs text-muted-foreground">{t("shiftCarryNote")}</p> : null}
+              {depositChoice === "refund" && settleMode === "leave" && plan.total > 0 ? (
+                <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+                  {t("refundWithDuesWarning", { amount: formatTaka(plan.total) })}
+                </p>
+              ) : null}
             </fieldset>
           ) : null}
 

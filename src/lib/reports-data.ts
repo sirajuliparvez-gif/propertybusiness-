@@ -1,7 +1,8 @@
 import { dhakaNow } from "@/lib/dhaka-time";
 import { prisma } from "@/lib/prisma";
-import { INCOME_TYPES } from "@/lib/finance-types";
+import { isIncome } from "@/lib/finance-types";
 import { reportingMonthKey } from "@/lib/reporting-period";
+import { resolveListMonth } from "@/lib/list-month";
 
 function monthKey(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -57,8 +58,10 @@ function deriveMonth(b: Bucket) {
 
 export async function getReportsData() {
   const now = dhakaNow();
-  const rangeStart = new Date(now.getFullYear(), now.getMonth() - (MONTHS_BACK - 1), 1);
-  const rangeEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  // The window's edges are Bangladesh midnights; the server's own clock (UTC) would drop the
+  // first six hours of the oldest month.
+  const rangeStart = resolveListMonth(monthKey(new Date(now.getFullYear(), now.getMonth() - (MONTHS_BACK - 1), 1)), now).start;
+  const rangeEnd = resolveListMonth(undefined, now).end;
 
   const [transactions, properties] = await Promise.all([
     prisma.transaction.findMany({
@@ -68,7 +71,7 @@ export async function getReportsData() {
         amount: true,
         date: true,
         propertyId: true,
-        rentPayment: { select: { month: true } },
+        utilityBill: { select: { type: true } },
         property: { select: { name: true, type: true } },
       },
     }),
@@ -91,19 +94,12 @@ export async function getReportsData() {
   const byPropertyMonth = new Map<string, Map<string, Bucket>>();
 
   for (const t of transactions) {
-    // Tenant rent belongs to the bill it settles (for example September rent
-    // paid in October updates September's report). Other cash-flow entries
-    // continue to use their actual transaction date.
-    const key = reportingMonthKey({
-      transactionType: t.type,
-      transactionDate: t.date,
-      rentPaymentMonth: t.rentPayment?.month,
-    });
+    const key = reportingMonthKey(t.date);
     const bucket = byMonth.get(key);
     if (!bucket) continue; // outside the 6-month window (shouldn't happen given the query filter)
     const amount = Number(t.amount);
 
-    if ((INCOME_TYPES as readonly string[]).includes(t.type)) bucket.income += amount;
+    if (isIncome(t.type, t.utilityBill?.type)) bucket.income += amount;
     else if (t.type === OWNER_RENT_TYPE) bucket.ownerRent += amount;
     else if (t.type === PAYROLL_TYPE) bucket.payroll += amount;
     else if ((OTHER_EXPENSE_TYPES as readonly string[]).includes(t.type)) {
@@ -119,7 +115,7 @@ export async function getReportsData() {
     const perProperty = byPropertyMonth.get(propertyKey)!;
     if (!perProperty.has(key)) perProperty.set(key, emptyBucket());
     const pBucket = perProperty.get(key)!;
-    if ((INCOME_TYPES as readonly string[]).includes(t.type)) pBucket.income += amount;
+    if (isIncome(t.type, t.utilityBill?.type)) pBucket.income += amount;
     else if (t.type === OWNER_RENT_TYPE) pBucket.ownerRent += amount;
     else if (t.type === PAYROLL_TYPE) pBucket.payroll += amount;
     else if (t.type === UTILITY_EXPENSE_TYPE) pBucket.utility += amount;

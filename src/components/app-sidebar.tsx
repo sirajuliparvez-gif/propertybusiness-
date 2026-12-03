@@ -18,6 +18,7 @@ import {
   FileSpreadsheet,
   HandCoins,
   Receipt,
+  Crown,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -40,7 +41,10 @@ type SidebarItem = {
   prefetch?: boolean;
 };
 
-export function AppSidebar() {
+export function AppSidebar({ owner = false }: {
+  // Shows the owner's own report; the page itself also refuses anyone else.
+  owner?: boolean;
+}) {
   const t = useTranslations("Nav");
   const pathname = usePathname();
   const groups: { label?: string; items: SidebarItem[] }[] = [
@@ -49,6 +53,7 @@ export function AppSidebar() {
         { href: "/", label: t("dashboard"), icon: LayoutDashboard },
       ],
     },
+    ...(owner ? [{ label: t("sidebarOwner"), items: [{ href: "/owner-report", label: t("ownerReport"), icon: Crown }] }] : []),
     {
       label: t("sidebarMonthly"),
       items: [

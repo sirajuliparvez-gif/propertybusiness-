@@ -20,7 +20,7 @@ export function TenantUtilityDefaultsDialog({ leaseId, defaults }: { leaseId: st
     GAS: t("utilityTypeGas"),
     WATER: t("utilityTypeWater"),
     WASTE: t("utilityTypeWaste"),
-    SECURITY: t("utilityTypeSecurity"),
+    SECURITY: t("utilityTypeSecurity"), SERVICE_TAX: t("utilityTypeServiceTax"),
     OTHER: t("utilityTypeOther"),
   };
 
