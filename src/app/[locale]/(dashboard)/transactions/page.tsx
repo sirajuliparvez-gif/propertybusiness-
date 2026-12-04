@@ -11,6 +11,8 @@ import { AddExpenseDialogGlobal } from "@/components/properties/add-expense-dial
 import { AddOwnerWithdrawalDialogGlobal } from "@/components/properties/add-owner-withdrawal-dialog-global";
 import { StatTile } from "@/components/stat-tile";
 import { formatTaka } from "@/lib/format";
+import { TransactionMonths } from "@/components/properties/transaction-months";
+import { summarizeByMonth } from "@/lib/transaction-months";
 
 export default async function TransactionsPage({ searchParams }: { searchParams: Promise<{ month?: string; add?: string }> }) {
   const { month, add } = await searchParams;
@@ -60,7 +62,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
         />
         <StatTile
           label={t("periodOperatingNet")}
-          value={formatTaka(net)}
+          value={`${net < 0 ? "−" : ""}${formatTaka(Math.abs(net))}`}
           icon={Wallet}
           tone={net >= 0 ? "teal" : "destructive"}
         />
@@ -72,10 +74,18 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
         />
       </div>
 
-      <MobileTransactionsList key={selectedMonth ?? "ALL"} transactions={transactions} canReverse={currentUser?.role === "ADMIN"} />
-      <div className="hidden md:block">
-        <TransactionsTable key={selectedMonth ?? "ALL"} transactions={transactions} canReverse={currentUser?.role === "ADMIN"} />
-      </div>
+      {/* All months at once is too long to read, so it is one line per month; a month opens its entries. */}
+      {selectedMonth ? (
+        <>
+          <Link href="/transactions" className="self-start text-sm font-medium text-primary hover:underline">← {t("allMonths")}</Link>
+          <MobileTransactionsList key={selectedMonth} transactions={transactions} canReverse={currentUser?.role === "ADMIN"} />
+          <div className="hidden md:block">
+            <TransactionsTable key={selectedMonth} transactions={transactions} canReverse={currentUser?.role === "ADMIN"} />
+          </div>
+        </>
+      ) : (
+        <TransactionMonths months={summarizeByMonth(transactions)} />
+      )}
     </div>
   );
 }

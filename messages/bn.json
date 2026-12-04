@@ -280,6 +280,11 @@
     "scope": "মোট হিসাবে শুধু এখানে দেখানো ভাড়াটিয়া আর বাছাই করা মাস ধরা হয়েছে। বেশি জমা দেওয়া টাকা আলাদা দেখানো হয়। তা দিয়ে অন্য মাস বা অন্য ভাড়াটিয়ার বাকি কমানো হয়নি।"
   },
   "Properties": {
+    "pickMonth": "যে মাস দেখতে চান, সেটায় চাপ দিন।",
+    "monthEntries": "{count}টা হিসাব",
+    "pagePrev": "আগের",
+    "pageNext": "পরের",
+    "pageRange": "{total}টার মধ্যে {from}–{to}",
     "payrollBillingMonth": "বেতনের মাস: {month}",
     "payrollPaymentDate": "টাকা দেওয়ার তারিখ",
     "utilityPaymentPreview": "জমা দেওয়ার আগের হিসাব",
