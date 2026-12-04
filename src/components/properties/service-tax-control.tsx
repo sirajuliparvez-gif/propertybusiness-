@@ -9,28 +9,33 @@ import { Input } from "@/components/ui/input";
 import { useRouter } from "@/i18n/navigation";
 import { applyRememberedServiceTax, setServiceTax } from "@/lib/actions/service-tax";
 import { formatTaka } from "@/lib/format";
-import { parseTaxPercent, serviceTaxAmount } from "@/lib/service-tax";
+import { parseServiceTaxRate, serviceTaxAmount, type ServiceTaxKind } from "@/lib/service-tax";
 import type { ServiceTaxUnit } from "@/lib/service-tax-data";
 
-// Tick to charge service tax on this month's rent; the rate is typed per tenant and remembered.
+// Tick to add the service charge to this month's bill, as a percentage of rent or a flat amount.
+// What is typed is remembered per tenant.
 export function ServiceTaxControl({ units, month, currentMonth }: { units: ServiceTaxUnit[]; month: string; currentMonth: string }) {
   const t = useTranslations("Properties");
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const charged = units.some((unit) => unit.amount != null || unit.percent != null);
-  const rates = [...new Set(units.map((unit) => unit.percent))];
-  const saved = rates.length === 1 && rates[0] != null ? String(rates[0]) : "";
+  const charged = units.some((unit) => unit.amount != null || unit.rate != null);
+  const rates = [...new Set(units.map((unit) => (unit.rate ? `${unit.rate.kind}:${unit.rate.value}` : "")))];
+  const shared = rates.length === 1 ? units[0]?.rate : null;
+  const savedKind: ServiceTaxKind = units.find((unit) => unit.rate)?.rate?.kind ?? "percent";
+  const saved = shared ? String(shared.value) : "";
   const [ticked, setTicked] = useState(charged);
   const leaseIds = units.map((unit) => unit.leaseId);
   // The "utility:" prefix makes "prepare bill" refuse while a typed rate is still unsaved.
-  const [typed, setTyped] = useBillDraft<string | null>(`utility:${leaseIds.join("+")}:${month}:tax`, null);
-  const value = typed ?? saved;
-  const percent = parseTaxPercent(value);
-  const amount = units.reduce((sum, unit) => sum + (typed == null && unit.amount != null ? unit.amount : percent ? serviceTaxAmount(unit.rent, percent) : 0), 0);
-  const unsaved = units.some((unit) => unit.amount == null) || (typed != null && typed !== saved);
+  const [typed, setTyped] = useBillDraft<{ kind: ServiceTaxKind; value: string } | null>(`utility:${leaseIds.join("+")}:${month}:tax`, null);
+  const kind = typed?.kind ?? savedKind;
+  const value = typed?.value ?? saved;
+  const rate = parseServiceTaxRate(kind, value);
+  const amount = units.reduce((sum, unit) => sum + (typed == null && unit.amount != null ? unit.amount : rate ? serviceTaxAmount(unit.rent, rate) : 0), 0);
+  const unsaved = units.some((unit) => unit.amount == null) || (typed != null && (typed.kind !== savedKind || typed.value !== saved));
+  const invalidKey = kind === "flat" ? "serviceTaxInvalidFlat" : "serviceTaxInvalid";
   const locked = units.some((unit) => unit.paid);
 
-  const missing = month === currentMonth && units.some((unit) => unit.percent != null && unit.amount == null);
+  const missing = month === currentMonth && units.some((unit) => unit.rate != null && unit.amount == null);
   const applied = useRef(false);
   useEffect(() => {
     if (!missing || applied.current) return;
@@ -38,12 +43,12 @@ export function ServiceTaxControl({ units, month, currentMonth }: { units: Servi
     applyRememberedServiceTax(units.map((unit) => unit.leaseId), month).then((added) => { if (added) router.refresh(); });
   }, [missing, units, month, router]);
 
-  function save(next: string | null) {
+  function save(next: { kind: ServiceTaxKind; value: string } | null) {
     startTransition(async () => {
       try {
         const result = await setServiceTax(leaseIds, month, next);
         if (!result.ok) {
-          toast.error(t(result.error === "paid" ? "serviceTaxPaid" : "serviceTaxInvalid"));
+          toast.error(t(result.error === "paid" ? "serviceTaxPaid" : invalidKey));
           setTicked(charged);
           return;
         }
@@ -51,7 +56,7 @@ export function ServiceTaxControl({ units, month, currentMonth }: { units: Servi
         toast.success(t(next == null ? "serviceTaxRemoved" : "serviceTaxSaved"));
         router.refresh();
       } catch {
-        toast.error(t("serviceTaxInvalid"));
+        toast.error(t(invalidKey));
       }
     });
   }
@@ -59,13 +64,13 @@ export function ServiceTaxControl({ units, month, currentMonth }: { units: Servi
   // "Prepare bill" saves a typed rate too; a tick with no rate stops it.
   useBillSaver(`utility:${leaseIds.join("+")}:${month}:tax`, () => async () => {
     if (locked || !ticked || (typed == null && charged)) return true;
-    if (!percent) {
-      toast.error(t("serviceTaxInvalid"));
+    if (!rate) {
+      toast.error(t(invalidKey));
       return false;
     }
-    const result = await setServiceTax(leaseIds, month, value);
+    const result = await setServiceTax(leaseIds, month, { kind, value });
     if (!result.ok) {
-      toast.error(t(result.error === "paid" ? "serviceTaxPaid" : "serviceTaxInvalid"));
+      toast.error(t(result.error === "paid" ? "serviceTaxPaid" : invalidKey));
       return false;
     }
     setTyped(null);
@@ -88,14 +93,25 @@ export function ServiceTaxControl({ units, month, currentMonth }: { units: Servi
         </label>
         {ticked ? (
           <>
-            <span className="flex items-center gap-1.5">
-              <Input type="number" inputMode="decimal" min={0.01} max={100} step="0.01" value={value} disabled={pending || locked}
-                aria-label={t("serviceTaxRate")} placeholder={t("serviceTaxRate")} className="h-8 w-24"
-                onChange={(event) => setTyped(event.target.value)}
-                onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); if (percent) save(value); } }} />
-              %
+            <span className="flex gap-1" role="radiogroup" aria-label={t("serviceTaxKind")}>
+              {(["percent", "flat"] as const).map((option) => (
+                <Button key={option} type="button" size="sm" role="radio" aria-checked={kind === option}
+                  variant={kind === option ? "default" : "outline"} disabled={pending || locked}
+                  // A number typed as a percentage means something else as taka, so it is not carried over.
+                  onClick={() => { if (option !== kind) setTyped(option === savedKind ? null : { kind: option, value: "" }); }}>
+                  {option === "percent" ? "%" : t("serviceTaxFlat")}
+                </Button>
+              ))}
             </span>
-            <Button type="button" size="sm" variant="outline" disabled={pending || locked || !percent || !unsaved} onClick={() => save(value)}>
+            <span className="flex items-center gap-1.5">
+              {kind === "flat" ? "৳" : null}
+              <Input type="number" inputMode="decimal" min={0.01} max={kind === "percent" ? 100 : undefined} step="0.01" value={value} disabled={pending || locked}
+                aria-label={t(kind === "flat" ? "serviceTaxAmountLabel" : "serviceTaxRate")} placeholder={t(kind === "flat" ? "serviceTaxAmountLabel" : "serviceTaxRate")} className="h-8 w-24"
+                onChange={(event) => setTyped({ kind, value: event.target.value })}
+                onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); if (rate) save({ kind, value }); } }} />
+              {kind === "percent" ? "%" : null}
+            </span>
+            <Button type="button" size="sm" variant="outline" disabled={pending || locked || !rate || !unsaved} onClick={() => save({ kind, value })}>
               {t("serviceTaxAdd")}
             </Button>
             <span className="ms-auto font-semibold tabular-nums">{formatTaka(amount, 2)}</span>
@@ -103,7 +119,8 @@ export function ServiceTaxControl({ units, month, currentMonth }: { units: Servi
         ) : null}
       </div>
       {ticked ? <p className="mt-1 text-xs text-muted-foreground">
-        {locked ? t("serviceTaxPaid") : rates.length > 1 ? t("serviceTaxMixed") : t("serviceTaxHint")}
+        {locked ? t("serviceTaxPaid") : rates.length > 1 ? t("serviceTaxMixed")
+          : kind === "percent" ? t("serviceTaxHint") : t(units.length > 1 ? "serviceTaxFlatHintEach" : "serviceTaxFlatHint")}
       </p> : null}
     </div>
   );

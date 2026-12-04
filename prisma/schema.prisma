@@ -429,8 +429,10 @@ model TenantLease {
   // item — see recordTenantRentPayment.
   serviceChargeType         ServiceChargeType?
   serviceChargeValue        Decimal?
-  // Remembered service tax rate; null means this tenant is not charged any.
+  // The monthly service charge billed on its own ("service tax" in code): either a percentage of
+  // rent or a flat amount, never both. Both null means this tenant is not charged any.
   serviceTaxPercent         Decimal?
+  serviceTaxFlatAmount      Decimal?
   startDate                 DateTime
   endDate                   DateTime?
   status                    TenantLeaseStatus  @default(ACTIVE)

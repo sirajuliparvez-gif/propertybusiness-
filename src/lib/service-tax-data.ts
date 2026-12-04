@@ -2,13 +2,14 @@ import { dhakaISO } from "@/lib/dhaka-time";
 import { prisma } from "@/lib/prisma";
 import { numericRentRates, resolveRentTermsForMonth } from "@/lib/rent-terms";
 import { sortByUnitLabel } from "@/lib/unit-label-key";
+import { storedServiceTaxRate, type ServiceTaxRate } from "@/lib/service-tax";
 
 export type ServiceTaxUnit = {
   leaseId: string; unit: string;
-  // The rent the tax is worked out from, and the first day a tax bill may be dated.
+  // The rent a percentage is worked out from, and the first day a charge bill may be dated.
   rent: number; dueDate: string;
-  percent: number | null;
-  // This month's tax bill, if there is one.
+  rate: ServiceTaxRate | null;
+  // This month's charge bill, if there is one.
   amount: number | null; paid: boolean; billId: string | null;
 };
 
@@ -34,7 +35,7 @@ export async function getServiceTaxUnits(leaseIds: string[], month: string): Pro
       unit: lease.unit.label,
       rent: terms.monthlyRentAmount,
       dueDate: start > `${month}-10` ? start : `${month}-10`,
-      percent: lease.serviceTaxPercent == null ? null : Number(lease.serviceTaxPercent),
+      rate: storedServiceTaxRate(lease),
       amount: bill ? Number(bill.amount) : null,
       paid: bill ? Number(bill.paidAmount) > 0 : false,
       billId: bill?.id ?? null,

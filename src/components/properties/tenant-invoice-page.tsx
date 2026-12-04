@@ -240,7 +240,7 @@ export default async function TenantInvoicePage({
   const canCollect = tenant.leaseStatus === "ACTIVE" && selectedMonth <= nowMonth;
   const taxUnits = fromRent && canCollect ? await getServiceTaxUnits([id], selectedMonth) : [];
   const taxControl = taxUnits.length
-    ? <ServiceTaxControl key={`${selectedMonth}:${taxUnits.map((unit) => `${unit.percent}-${unit.amount}`).join()}`} units={taxUnits} month={selectedMonth} currentMonth={nowMonth} />
+    ? <ServiceTaxControl key={`${selectedMonth}:${taxUnits.map((unit) => `${unit.rate?.kind}-${unit.rate?.value}-${unit.amount}`).join()}`} units={taxUnits} month={selectedMonth} currentMonth={nowMonth} />
     : null;
   const receiveForm = canCollect && receiptLines.length > 0 ? (
     <InvoicePaymentDialog

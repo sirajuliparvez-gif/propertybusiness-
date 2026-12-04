@@ -320,7 +320,7 @@ test("rent paid in paisa instalments is accepted and settles", () => {
 });
 
 test("service tax rows in a sheet are recognised, not read as another charge", () => {
-  for (const label of ["SERVICE_TAX", "সার্ভিস ট্যাক্স", " Service Tax "]) assert.equal(isServiceTaxLabel(label), true);
+  for (const label of ["SERVICE_TAX", "সার্ভিস চার্জ", " Service Charge ", "সার্ভিস ট্যাক্স", " Service Tax "]) assert.equal(isServiceTaxLabel(label), true);
   for (const label of ["অন্যান্য", "বিদ্যুৎ", null]) assert.equal(isServiceTaxLabel(label), false);
 });
 

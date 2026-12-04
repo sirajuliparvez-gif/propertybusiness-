@@ -10,11 +10,11 @@ const form = (entries: [string, string][]) => {
 
 test("each unit keeps its own rent, advance and service charge", () => {
   assert.deepEqual(readNewLeaseUnits(form([
-    ["unitId", "a"], ["monthlyRentAmount", "9600"], ["initialDownpaymentAmount", ""], ["serviceChargeValue", "200"],
-    ["unitId", "b"], ["monthlyRentAmount", "6500"], ["initialDownpaymentAmount", "10000"], ["serviceChargeValue", "100"],
+    ["unitId", "a"], ["monthlyRentAmount", "9600"], ["initialDownpaymentAmount", ""],
+    ["unitId", "b"], ["monthlyRentAmount", "6500"], ["initialDownpaymentAmount", "10000"],
   ])), [
-    { unitId: "a", monthlyRentAmount: "9600", initialDownpaymentAmount: null, serviceChargeValue: "200" },
-    { unitId: "b", monthlyRentAmount: "6500", initialDownpaymentAmount: "10000", serviceChargeValue: "100" },
+    { unitId: "a", monthlyRentAmount: "9600", initialDownpaymentAmount: null },
+    { unitId: "b", monthlyRentAmount: "6500", initialDownpaymentAmount: "10000" },
   ]);
 });
 

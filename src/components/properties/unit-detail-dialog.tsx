@@ -62,8 +62,6 @@ export function UnitDetailDialog({
   const [tenantMode, setTenantMode] = useState<"existing" | "new">("existing");
   const [newTenantType, setNewTenantType] = useState<"INDIVIDUAL" | "BUSINESS">("INDIVIDUAL");
   const [downpaymentMethod, setDownpaymentMethod] = useState("CASH");
-  const [serviceChargeType, setServiceChargeType] = useState("NONE");
-  const [serviceChargeValue, setServiceChargeValue] = useState("");
   const [isPending, startTransition] = useTransition();
   const addTenant = useAddTenantSubmit();
   const [existingTenantId, setExistingTenantId] = useState("");
@@ -299,11 +297,6 @@ export function UnitDetailDialog({
                   <input type="hidden" name="unitId" value={unit.id} />
                   <input type="hidden" name="propertyId" value={propertyId} />
                   <input type="hidden" name="tenantMode" value={tenantMode} />
-                  <input
-                    type="hidden"
-                    name="serviceChargeType"
-                    value={serviceChargeType === "NONE" ? "" : serviceChargeType}
-                  />
                   <p className="text-xs font-semibold">{t("addTenantToUnit")}</p>
 
                   <Tabs value={tenantMode} onValueChange={(v) => setTenantMode(v as "existing" | "new")}>
@@ -449,52 +442,6 @@ export function UnitDetailDialog({
                         </SelectContent>
                       </Select>
                     </FormField>
-                    <FormField label={t("serviceChargeTypeLabel")} htmlFor="serviceChargeType">
-                      <Select
-                        value={serviceChargeType}
-                        onValueChange={(v) => setServiceChargeType(v ?? "NONE")}
-                        items={[
-                          { value: "NONE", label: t("serviceChargeNone") },
-                          { value: "FLAT", label: t("serviceChargeFlat") },
-                          { value: "PERCENTAGE", label: t("serviceChargePercentage") },
-                        ]}
-                      >
-                        <SelectTrigger id="serviceChargeType" className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="NONE">{t("serviceChargeNone")}</SelectItem>
-                          <SelectItem value="FLAT">{t("serviceChargeFlat")}</SelectItem>
-                          <SelectItem value="PERCENTAGE">{t("serviceChargePercentage")}</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </FormField>
-                    {serviceChargeType !== "NONE" ? (
-                      <FormField
-                        label={
-                          serviceChargeType === "PERCENTAGE"
-                            ? t("serviceChargeValuePercent")
-                            : t("serviceChargeValueFlat")
-                        }
-                        htmlFor="serviceChargeValue"
-                        required
-                      >
-                        <Input
-                          id="serviceChargeValue"
-                          name="serviceChargeValue"
-                          type="number"
-                          step="any"
-                          min={0}
-                          max={serviceChargeType === "PERCENTAGE" ? 100 : undefined}
-                          required
-                          value={serviceChargeValue}
-                          onChange={(e) => setServiceChargeValue(e.target.value)}
-                        />
-                      </FormField>
-                    ) : (
-                      <div />
-                    )}
-
                     <FormField label={t("leaseStartDate")} htmlFor="startDate" required>
                       <Input id="startDate" name="startDate" type="date" required />
                     </FormField>

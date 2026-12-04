@@ -19,7 +19,7 @@ test("profit is income less expense, and money held or taken by the owner is lef
   ], ["2026-10", "2026-11"]);
 
   assert.deepEqual([report.incomeTotal, report.expenseTotal, report.profit], [1050.5, 500, 550.5]);
-  assert.deepEqual([report.income.rent, report.income.serviceTax], [1000.5, 50]);
+  assert.deepEqual([report.income.rent, report.income.serviceCharge], [1000.5, 50]);
   assert.deepEqual([report.outside.billPaidBack, report.outside.advanceReceived, report.outside.withdrawal], [300, 5000, 200]);
   assert.deepEqual(report.markets.map((m) => [m.id, m.profit]), [["m1", 650.5], [null, -100]]);
   assert.deepEqual(report.trend.map((p) => p.profit), [700, 550.5]);

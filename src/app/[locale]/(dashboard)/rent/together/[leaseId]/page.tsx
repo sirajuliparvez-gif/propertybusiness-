@@ -38,7 +38,7 @@ export default async function CombinedRentPage({ params, searchParams }: {
         <p className="text-sm">{t("cashMemoUnit")}: {due.units}</p>
         <p className="text-xs text-muted-foreground">{due.propertyName}</p>
       </div>
-      <ServiceTaxControl key={taxUnits.map((unit) => `${unit.percent}-${unit.amount}`).join()} units={taxUnits} month={current} currentMonth={current} />
+      <ServiceTaxControl key={taxUnits.map((unit) => `${unit.rate?.kind}-${unit.rate?.value}-${unit.amount}`).join()} units={taxUnits} month={current} currentMonth={current} />
       {due.lines.length ? (
         <CombinedRentForm key={due.lines.map((line) => `${line.billId ?? line.leaseId}-${line.month}-${line.remainingCents}`).join()} leaseId={leaseId} month={selected} embedded={embedded} lines={due.lines} />
       ) : (

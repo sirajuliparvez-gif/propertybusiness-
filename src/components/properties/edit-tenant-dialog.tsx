@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -66,10 +67,7 @@ export function EditTenantDialog({
   const t = useTranslations("Properties");
   const [isPending, startTransition] = useTransition();
   const [tenantType, setTenantType] = useState<"INDIVIDUAL" | "BUSINESS">(initialTenantType);
-  const [serviceChargeType, setServiceChargeType] = useState<string>(initialServiceChargeType ?? "NONE");
-  const [serviceChargeValueInput, setServiceChargeValueInput] = useState(
-    serviceChargeValue != null ? String(serviceChargeValue) : ""
-  );
+  const [stopServiceCharge, setStopServiceCharge] = useState(false);
   const earliestRentEffectiveMonth = earliestRentChangeMonth(dhakaTodayISO(), rentEffectiveMonth);
 
   return (
@@ -89,11 +87,12 @@ export function EditTenantDialog({
           <input type="hidden" name="leaseId" value={leaseId} />
           <input type="hidden" name="tenantId" value={tenantId} />
           <input type="hidden" name="tenantType" value={tenantType} />
-          <input
-            type="hidden"
-            name="serviceChargeType"
-            value={serviceChargeType === "NONE" ? "" : serviceChargeType}
-          />
+          {initialServiceChargeType && !stopServiceCharge ? (
+            <>
+              <input type="hidden" name="serviceChargeType" value={initialServiceChargeType} />
+              <input type="hidden" name="serviceChargeValue" value={serviceChargeValue ?? 0} />
+            </>
+          ) : null}
           {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
 
           <FormField label={t("tenantName")} htmlFor="editTenantName" required className="sm:col-span-2">
@@ -200,47 +199,20 @@ export function EditTenantDialog({
             <p className="mt-1 text-xs text-primary">{t("currentTenantBalanceHint")}</p>
           </FormField>
 
-          <FormField label={t("serviceChargeTypeLabel")} htmlFor="editTenantServiceChargeType">
-            <Select
-              value={serviceChargeType}
-              onValueChange={(v) => setServiceChargeType(v ?? "NONE")}
-              items={[
-                { value: "NONE", label: t("serviceChargeNone") },
-                { value: "FLAT", label: t("serviceChargeFlat") },
-                { value: "PERCENTAGE", label: t("serviceChargePercentage") },
-              ]}
-            >
-              <SelectTrigger id="editTenantServiceChargeType" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="NONE">{t("serviceChargeNone")}</SelectItem>
-                <SelectItem value="FLAT">{t("serviceChargeFlat")}</SelectItem>
-                <SelectItem value="PERCENTAGE">{t("serviceChargePercentage")}</SelectItem>
-              </SelectContent>
-            </Select>
-          </FormField>
-          {serviceChargeType !== "NONE" ? (
-            <FormField
-              label={serviceChargeType === "PERCENTAGE" ? t("serviceChargeValuePercent") : t("serviceChargeValueFlat")}
-              htmlFor="editTenantServiceChargeValue"
-              required
-            >
-              <Input
-                id="editTenantServiceChargeValue"
-                name="serviceChargeValue"
-                type="number"
-                step="any"
-                min={0}
-                max={serviceChargeType === "PERCENTAGE" ? 100 : undefined}
-                required
-                value={serviceChargeValueInput}
-                onChange={(e) => setServiceChargeValueInput(e.target.value)}
-              />
-            </FormField>
-          ) : (
-            <div />
-          )}
+          {/* Set before service charge became its own monthly bill: it can only be kept or stopped. */}
+          {initialServiceChargeType ? (
+            <div className="rounded-lg border p-3 text-sm sm:col-span-2">
+              <p>
+                {initialServiceChargeType === "PERCENTAGE"
+                  ? t("oldServiceChargePercent", { value: String(serviceChargeValue ?? 0) })
+                  : t("oldServiceChargeFlat", { value: String(serviceChargeValue ?? 0) })}
+              </p>
+              <label className="mt-2 flex min-h-9 cursor-pointer items-center gap-2">
+                <Checkbox checked={stopServiceCharge} onCheckedChange={(on) => setStopServiceCharge(on === true)} />
+                {t("oldServiceChargeStop")}
+              </label>
+            </div>
+          ) : null}
 
           <FormField label={t("leaseNotes")} htmlFor="editTenantNotes" className="sm:col-span-2">
             <Textarea id="editTenantNotes" name="notes" rows={2} defaultValue={notes ?? ""} />
