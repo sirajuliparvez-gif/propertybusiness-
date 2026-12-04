@@ -84,7 +84,7 @@ export default async function RentArrearsPage({ searchParams }: {
         {report.totals.credit > 0 && <p>{p("monthlyReportCredit", { amount: formatTaka(report.totals.credit) })}</p>}
         <div className={clean.printSignatures}><span>{p("monthlyReportPreparedBy")}: __________________</span><span>{p("monthlyReportApprovedBy")}: __________________</span></div>
       </div>
-      <RentArrearsLedger key={`${report.from}-${report.to}-${report.property}-${report.tenant}-${report.includeSettled}-${report.query}`} tenants={report.rows} monthLabels={Object.fromEntries(report.months.map((month) => [month, monthLabel(month, locale)]))} billMonth={report.currentMonth} selectedTenant={report.tenant} arrearsPeriod={{ from: report.from, to: report.to }} returnTo={`/rent/arrears?${returnParams}`} />
+      <RentArrearsLedger heldDeposits={report.heldDeposits} key={`${report.from}-${report.to}-${report.property}-${report.tenant}-${report.includeSettled}-${report.query}`} tenants={report.rows} monthLabels={Object.fromEntries(report.months.map((month) => [month, monthLabel(month, locale)]))} billMonth={report.currentMonth} selectedTenant={report.tenant} arrearsPeriod={{ from: report.from, to: report.to }} returnTo={`/rent/arrears?${returnParams}`} />
       <details className={`${clean.notes} print:hidden`}><summary>{t("monthlySummary")}</summary>
       <div className={styles.tableWrap}><table className={styles.table}>
         <caption className="sr-only">{t("monthlySummary")}</caption>

@@ -23,6 +23,7 @@ import { StatTile } from "@/components/stat-tile";
 import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
 import { ShiftTenantDialog } from "@/components/properties/shift-tenant-dialog";
 import { ReactivateLeaseButton } from "@/components/properties/reactivate-lease-button";
+import { SettleDepositDialog } from "@/components/properties/settle-deposit-dialog";
 import { EditMoveOutDateDialog } from "@/components/properties/edit-move-out-date-dialog";
 import { getCurrentUser } from "@/lib/auth/session";
 import { ChangeTenantRentDialog } from "@/components/properties/change-tenant-rent-dialog";
@@ -322,6 +323,15 @@ export default async function TenantProfilePage({
             ) : null}
             {isFormer && tenant.leaseStatus === "VACATED" ? (
               <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
+                {tenant.currentDownpaymentBalance > 0 ? (
+                  <SettleDepositDialog
+                    leaseId={tenant.id}
+                    propertyId={tenant.propertyId}
+                    tenantName={tenant.tenantName}
+                    currentDownpaymentBalance={tenant.currentDownpaymentBalance}
+                    dues={tenant.overdueMonths}
+                  />
+                ) : null}
                 {currentUser?.role === "ADMIN" ? (
                   <EditMoveOutDateDialog
                     leaseId={tenant.id}

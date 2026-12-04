@@ -28,7 +28,7 @@ import { vacateTenantLease, type VacateLeaseErrorCode } from "@/lib/actions/unit
 import { formatTaka, monthLabel } from "@/lib/format";
 import { dhakaISO, dhakaTodayISO } from "@/lib/dhaka-time";
 import { isISODate, lastRentMonth } from "@/lib/move-out-date";
-import { duesUpTo, planMoveOutSettlement, type MoveOutSettleMode } from "@/lib/move-out-settlement";
+import { duesUpTo, planMoveOutSettlement, suggestedRefund, type MoveOutSettleMode } from "@/lib/move-out-settlement";
 import { moveOutErrorKey } from "@/components/properties/move-out-error";
 import { cn } from "@/lib/utils";
 
@@ -75,9 +75,8 @@ export function VacateTenantDialog({
   const lastMonth = isISODate(moveOutDate) ? lastRentMonth(moveOutDate) : today.slice(0, 7);
   const owed = duesUpTo(dues, lastMonth);
   const plan = planMoveOutSettlement({ dues: owed, deposit: currentDownpaymentBalance, mode: settleMode });
-  // Rent left owing is held back from the suggested refund; the person can still change it.
-  const suggestedRefund = settleMode === "leave" ? Math.max(0, Math.round((plan.depositLeft - plan.total) * 100) / 100) : plan.depositLeft;
-  const refundValue = refundInput ?? String(suggestedRefund);
+  const suggested = suggestedRefund(plan, settleMode);
+  const refundValue = refundInput ?? String(suggested);
   const refundNumber = Number(refundValue) || 0;
   const movesMoney = plan.applied > 0 && settleMode === "cash" || refundNumber > 0;
 
@@ -246,7 +245,7 @@ export function VacateTenantDialog({
             </FormField>
           ) : null}
           {plan.depositLeft > 0 ? <p className="-mt-1 text-xs text-muted-foreground">{t("refundHint")}</p> : null}
-          {settleMode === "leave" && plan.total > 0 && refundNumber > suggestedRefund ? (
+          {settleMode === "leave" && plan.total > 0 && refundNumber > suggested ? (
             <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
               {t("refundWithDuesWarning", { amount: formatTaka(plan.total) })}
             </p>

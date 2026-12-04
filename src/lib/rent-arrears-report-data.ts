@@ -22,7 +22,7 @@ export async function getRentArrearsReport(requested: { from?: string; to?: stri
       { rentPayments: { some: { month: { gte: range.from, lte: range.to } } } },
     ] },
     select: {
-      id: true, status: true, startDate: true, endDate: true, movedOutAt: true,
+      id: true, status: true, startDate: true, endDate: true, movedOutAt: true, currentDownpaymentBalance: true,
       monthlyRentAmount: true, serviceChargeType: true, serviceChargeValue: true,
       tenant: { select: { name: true } },
       unit: { select: { label: true, unitType: { select: { property: { select: { id: true, name: true, deletedAt: true } } } } } },
@@ -55,5 +55,9 @@ export async function getRentArrearsReport(requested: { from?: string; to?: stri
       adjustments: payment.downpaymentAdjustments.map((adjustment) => Number(adjustment.amountAdjusted)),
     })),
   })), range.from, range.to, includeSettled, now);
-  return { ...report, ...range, currentMonth, lastMonth, properties, tenantOptions, property, tenant, includeSettled, query };
+  // Deposit still held for tenants who have left, so their dues can point to it.
+  const heldDeposits = Object.fromEntries(leases
+    .filter((lease) => lease.status === "VACATED" && Number(lease.currentDownpaymentBalance ?? 0) > 0)
+    .map((lease) => [lease.id, Number(lease.currentDownpaymentBalance)]));
+  return { ...report, heldDeposits, ...range, currentMonth, lastMonth, properties, tenantOptions, property, tenant, includeSettled, query };
 }
