@@ -140,7 +140,7 @@ export default async function CombinedBillPage({ params, searchParams }: {
             readyNote={units.every((unit) => unit.ready)
               ? t("rentBillReadyNote", { name: first.ready!.by ?? "—", date: formatDate(first.ready!.at, locale) }) : undefined}
             utilityEditors={editors}
-            taxControl={<ServiceTaxControl key={taxUnits.map((unit) => `${unit.percent}-${unit.amount}`).join()} units={taxUnits} month={month} currentMonth={current} />}
+            taxControl={<ServiceTaxControl key={taxUnits.map((unit) => `${unit.rate?.kind}-${unit.rate?.value}-${unit.amount}`).join()} units={taxUnits} month={month} currentMonth={current} />}
             header={{
               brand: nav("brand"),
               title: t("cashMemoRentTitle"),

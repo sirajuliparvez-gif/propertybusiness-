@@ -29,10 +29,10 @@ export function paymentMethodToBengali(method: string | null): string {
   return method ? (map[method] ?? "") : "";
 }
 
-// Service tax cannot be entered through a sheet; without this check it would be read as "other"
+// The service charge billed on its own cannot be entered through a sheet; without this check it would be read as "other"
 // and charged a second time.
 export function isServiceTaxLabel(raw: string | null) {
-  return ["সার্ভিস ট্যাক্স", "service tax", "service_tax"].includes((raw ?? "").trim().toLowerCase());
+  return ["সার্ভিস চার্জ", "service charge", "সার্ভিস ট্যাক্স", "service tax", "service_tax"].includes((raw ?? "").trim().toLowerCase());
 }
 
 export function parseUtilityType(raw: string | null) {
@@ -46,7 +46,7 @@ export function parseUtilityType(raw: string | null) {
 }
 
 export function utilityTypeToBengali(type: string): string {
-  const map: Record<string, string> = { GAS: "গ্যাস", ELECTRICITY: "বিদ্যুৎ", WATER: "পানি", WASTE: "ময়লা বিল", SECURITY: "সিকিউরিটি চার্জ", OTHER: "অন্যান্য", SERVICE_TAX: "সার্ভিস ট্যাক্স" };
+  const map: Record<string, string> = { GAS: "গ্যাস", ELECTRICITY: "বিদ্যুৎ", WATER: "পানি", WASTE: "ময়লা বিল", SECURITY: "সিকিউরিটি চার্জ", OTHER: "অন্যান্য", SERVICE_TAX: "সার্ভিস চার্জ" };
   return map[type] ?? type;
 }
 

@@ -4,7 +4,7 @@ import { reportingMonthKey } from "@/lib/reporting-period";
 // The owner's view of a month: what came in, what went out and what is left, using the same
 // income and expense rules as the dashboard and the profit report (month = the day money moved).
 
-export const OWNER_INCOME_KEYS = ["rent", "serviceTax", "hotel", "overBill", "serviceCharge"] as const;
+export const OWNER_INCOME_KEYS = ["rent", "serviceCharge", "hotel", "overBill"] as const;
 export const OWNER_EXPENSE_KEYS = ["landlordRent", "salary", "bills", "repair", "other"] as const;
 // Money that moved but is neither earned nor spent.
 export const OWNER_OUTSIDE_KEYS = [
@@ -79,7 +79,7 @@ export function summarizeOwnerReport(rows: OwnerReportRow[], months: string[]) {
     else if (spent) point.expense += paisa;
     if (key !== month) continue;
 
-    if (earned) income[isServiceTaxPayment(row.type, row.billType) ? "serviceTax" : INCOME_GROUP[row.type]] += paisa;
+    if (earned) income[isServiceTaxPayment(row.type, row.billType) ? "serviceCharge" : INCOME_GROUP[row.type]] += paisa;
     else if (spent) expense[EXPENSE_GROUP[row.type]] += paisa;
     else if (OUTSIDE_GROUP[row.type]) outside[OUTSIDE_GROUP[row.type]] += paisa;
 

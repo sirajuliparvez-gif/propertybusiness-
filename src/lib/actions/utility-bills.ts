@@ -622,10 +622,10 @@ export async function deleteUtilityBill(formData: FormData): Promise<UtilityBill
       await tx.document.deleteMany({ where: { utilityBillId: billId } });
     }
     await tx.utilityBill.delete({ where: { id: billId } });
-    // This month's service tax is added automatically from the remembered rate, so deleting
+    // This month's service charge is added automatically from what was remembered, so deleting
     // it has to forget the rate. Removing an older month leaves the rate as it is.
     if (bill.type === "SERVICE_TAX" && bill.tenantLeaseId && bill.month === dhakaTodayISO().slice(0, 7)) {
-      await tx.tenantLease.update({ where: { id: bill.tenantLeaseId }, data: { serviceTaxPercent: null } });
+      await tx.tenantLease.update({ where: { id: bill.tenantLeaseId }, data: { serviceTaxPercent: null, serviceTaxFlatAmount: null } });
     }
     return null;
   });

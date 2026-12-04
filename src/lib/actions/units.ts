@@ -409,11 +409,12 @@ export async function shiftTenant(formData: FormData): Promise<ShiftTenantResult
       await tx.tenantLease.update({ where: { id: leaseId }, data: { currentDownpaymentBalance: { decrement: carried } } });
     }
     const totalDeposit = Math.round((carried + extraDeposit) * 100) / 100;
-    // A tenant charged service tax stays charged at the same rate in the new shop.
-    const oldTax = await tx.tenantLease.findUnique({ where: { id: leaseId }, select: { serviceTaxPercent: true } });
+    // A tenant charged a service charge stays charged the same way in the new shop.
+    const oldTax = await tx.tenantLease.findUnique({ where: { id: leaseId }, select: { serviceTaxPercent: true, serviceTaxFlatAmount: true } });
     const newLease = await tx.tenantLease.create({
       data: {
         serviceTaxPercent: oldTax?.serviceTaxPercent ?? null,
+        serviceTaxFlatAmount: oldTax?.serviceTaxFlatAmount ?? null,
         unitId: newUnitId,
         tenantId: done.tenantId,
         monthlyRentAmount: rent,
