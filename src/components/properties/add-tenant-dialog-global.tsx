@@ -69,13 +69,12 @@ export function AddTenantDialogGlobal({
     initialUnit && (initialUnit.id === initialUnitId || initialProperty?.units.length === 1) ? [initialUnit.id] : []
   );
   // Only what the person typed; anything untouched shows the unit's own default.
-  const [terms, setTerms] = useState<Record<string, { rent?: string; advance?: string; charge?: string }>>({});
+  const [terms, setTerms] = useState<Record<string, { rent?: string; advance?: string }>>({});
   const knownInitialTenant = existingTenants.some((tn) => tn.id === initialTenantId);
   const [tenantMode, setTenantMode] = useState<"existing" | "new">(knownInitialTenant ? "existing" : "new");
   const [tenantId, setTenantId] = useState(knownInitialTenant ? initialTenantId! : "");
   const [newTenantType, setNewTenantType] = useState<"INDIVIDUAL" | "BUSINESS">("INDIVIDUAL");
   const [downpaymentMethod, setDownpaymentMethod] = useState("CASH");
-  const [serviceChargeType, setServiceChargeType] = useState("NONE");
   const todayValue = dhakaTodayISO();
 
   const unitsForProperty = useMemo(
@@ -86,7 +85,7 @@ export function AddTenantDialogGlobal({
   const chosenUnits = unitsForProperty.filter((u) => unitIds.includes(u.id));
   // How the advance was paid only matters when there is an advance.
   const hasAdvance = chosenUnits.some((u) => Number(terms[u.id]?.advance ?? u.tenantDefaultDownpaymentAmount ?? 0) > 0);
-  const setTerm = (unitId: string, key: "rent" | "advance" | "charge", value: string) =>
+  const setTerm = (unitId: string, key: "rent" | "advance", value: string) =>
     setTerms((all) => ({ ...all, [unitId]: { ...all[unitId], [key]: value } }));
 
   function handlePropertyChange(v: string | null) {
@@ -124,7 +123,6 @@ export function AddTenantDialogGlobal({
         >
           <input type="hidden" name="propertyId" value={propertyId} />
           <input type="hidden" name="tenantMode" value={tenantMode} />
-          <input type="hidden" name="serviceChargeType" value={serviceChargeType === "NONE" ? "" : serviceChargeType} />
           <input type="hidden" name="returnTo" value={returnTo ?? "/tenants"} />
 
           <FormField label={t("propertyLabel")} htmlFor="addTenantProperty" required>
@@ -174,14 +172,6 @@ export function AddTenantDialogGlobal({
                   <Input id={`addTenantAdvance-${u.id}`} name="initialDownpaymentAmount" type="number" step="any" min={0}
                     value={advance} onChange={(e) => setTerm(u.id, "advance", e.target.value)} />
                 </FormField>
-                {serviceChargeType !== "NONE" ? (
-                  <FormField label={serviceChargeType === "PERCENTAGE" ? t("serviceChargeValuePercent") : t("serviceChargeValueFlat")}
-                    htmlFor={`addTenantCharge-${u.id}`} required>
-                    <Input id={`addTenantCharge-${u.id}`} name="serviceChargeValue" type="number" step="any" min={0}
-                      max={serviceChargeType === "PERCENTAGE" ? 100 : undefined} required
-                      value={terms[u.id]?.charge ?? ""} onChange={(e) => setTerm(u.id, "charge", e.target.value)} />
-                  </FormField>
-                ) : null}
               </fieldset>
             );
           })}
@@ -317,26 +307,6 @@ export function AddTenantDialogGlobal({
                   </FormField>
                 </>
               ) : null}
-              <FormField label={t("serviceChargeTypeLabel")} htmlFor="addTenantServiceChargeType">
-                <Select
-                  value={serviceChargeType}
-                  onValueChange={(v) => setServiceChargeType(v ?? "NONE")}
-                  items={[
-                    { value: "NONE", label: t("serviceChargeNone") },
-                    { value: "FLAT", label: t("serviceChargeFlat") },
-                    { value: "PERCENTAGE", label: t("serviceChargePercentage") },
-                  ]}
-                >
-                  <SelectTrigger id="addTenantServiceChargeType" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="NONE">{t("serviceChargeNone")}</SelectItem>
-                    <SelectItem value="FLAT">{t("serviceChargeFlat")}</SelectItem>
-                    <SelectItem value="PERCENTAGE">{t("serviceChargePercentage")}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </FormField>
               <FormField label={t("leaseEndDateOptional")} htmlFor="addTenantEndDate">
                 <Input id="addTenantEndDate" name="endDate" type="date" />
               </FormField>

@@ -560,10 +560,6 @@ export async function addTenantToUnit(formData: FormData): Promise<AddTenantWarn
   const endDate = str(formData, "endDate");
   const notes = str(formData, "notes");
 
-  const serviceChargeTypeRaw = formData.get("serviceChargeType");
-  const serviceChargeType =
-    serviceChargeTypeRaw === "FLAT" || serviceChargeTypeRaw === "PERCENTAGE" ? serviceChargeTypeRaw : null;
-
   // initialDownpaymentAmount is optional — some tenants aren't asked for an
   // advance at all; monthlyRentAmount and startDate stay required.
   if (!startDate) {
@@ -585,7 +581,7 @@ export async function addTenantToUnit(formData: FormData): Promise<AddTenantWarn
   // The agreement copy attaches to the LEASE itself, so it applies either way.
   const agreementDocumentUrl = str(formData, "agreementDocumentUrl");
   const agreementDocumentFileType = str(formData, "agreementDocumentFileType");
-  for (const unit of units) assertAmounts(unit.monthlyRentAmount, unit.initialDownpaymentAmount, unit.serviceChargeValue);
+  for (const unit of units) assertAmounts(unit.monthlyRentAmount, unit.initialDownpaymentAmount);
   const startMonth = startDate.slice(0, 7);
   const confirmOverlap = formData.get("confirmOverlap") === "1";
   const confirmDuplicate = formData.get("confirmDuplicate") === "1";
@@ -691,7 +687,7 @@ export async function addTenantToUnit(formData: FormData): Promise<AddTenantWarn
     }
     if (!tenantId) throw new Error("Tenant required");
 
-    for (const { unitId, monthlyRentAmount, initialDownpaymentAmount, serviceChargeValue: chargeValue } of units) {
+    for (const { unitId, monthlyRentAmount, initialDownpaymentAmount } of units) {
       const lease = await tx.tenantLease.create({
         data: {
           unitId,
@@ -699,8 +695,6 @@ export async function addTenantToUnit(formData: FormData): Promise<AddTenantWarn
           initialDownpaymentAmount,
           currentDownpaymentBalance: initialDownpaymentAmount,
           monthlyRentAmount,
-          serviceChargeType,
-          serviceChargeValue: serviceChargeType ? chargeValue : null,
           startDate: new Date(startDate),
           endDate: endDate ? new Date(endDate) : undefined,
           notes,
