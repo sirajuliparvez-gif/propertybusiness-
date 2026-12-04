@@ -280,6 +280,11 @@
     "scope": "Totals cover the displayed tenants and selected months. Credits are shown separately and do not cancel another month’s or tenant’s unpaid rent."
   },
   "Properties": {
+    "pickMonth": "Tap a month to see its entries.",
+    "monthEntries": "{count} entries",
+    "pagePrev": "Previous",
+    "pageNext": "Next",
+    "pageRange": "{from}–{to} of {total}",
     "payrollBillingMonth": "Salary month: {month}",
     "payrollPaymentDate": "Date paid",
     "utilityPaymentPreview": "Before you save",

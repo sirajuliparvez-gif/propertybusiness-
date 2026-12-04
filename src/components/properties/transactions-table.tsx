@@ -17,6 +17,7 @@ import {
 import { formatTaka, formatDate } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payment-method";
 import { cn } from "@/lib/utils";
+import { Pager, usePage } from "@/components/pager";
 import type { AllTransactionsData } from "@/lib/transactions-data";
 import { EditTransactionDialog } from "@/components/properties/edit-transaction-dialog";
 import { DeleteTransactionButton } from "@/components/properties/delete-transaction-button";
@@ -87,6 +88,7 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
       return (!dateFrom || day >= dateFrom) && (!dateTo || day <= dateTo);
     });
   }, [transactions, direction, typeFilter, propertyFilter, dateFrom, dateTo]);
+  const { visible, pager } = usePage(filtered, [direction, typeFilter, propertyFilter, dateFrom, dateTo].join("|"));
 
   if (transactions.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">{t("noTransactions")}</p>;
@@ -99,7 +101,7 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
   ];
 
   return (
-    <div className="flex flex-col gap-3">
+    <div data-paged className="flex scroll-mt-20 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
           {directions.map((d) => (
@@ -213,7 +215,7 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.map((tx) => (
+            {visible.map((tx) => (
               <TableRow key={tx.id}>
                 <TableCell className="font-mono text-muted-foreground">{formatDate(tx.date, locale)}</TableCell>
                 <TableCell className="max-w-44 whitespace-normal">
@@ -290,6 +292,7 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
           </TableBody>
         </Table>
       )}
+      <Pager {...pager} />
     </div>
   );
 }

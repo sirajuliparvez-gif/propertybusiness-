@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { formatTaka, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { Pager, usePage } from "@/components/pager";
 import type { AllTransactionsData } from "@/lib/transactions-data";
 import { EditTransactionDialog } from "@/components/properties/edit-transaction-dialog";
 import { DeleteTransactionButton } from "@/components/properties/delete-transaction-button";
@@ -50,6 +51,7 @@ export function MobileTransactionsList({
     () => (direction === "ALL" ? transactions : transactions.filter((tx) => tx.direction === direction)),
     [transactions, direction]
   );
+  const { visible, pager } = usePage(filtered, direction);
 
   if (transactions.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground md:hidden">{t("noTransactions")}</p>;
@@ -62,7 +64,7 @@ export function MobileTransactionsList({
   ];
 
   return (
-    <div className="flex flex-col gap-3 md:hidden">
+    <div data-paged className="flex scroll-mt-20 flex-col gap-3 md:hidden">
       <div className="flex flex-wrap gap-1.5">
         {directions.map((d) => (
           <button
@@ -86,7 +88,7 @@ export function MobileTransactionsList({
       ) : (
         <Card className="overflow-hidden p-0">
           <ul className="divide-y">
-            {filtered.map((tx) => (
+            {visible.map((tx) => (
               <li key={tx.id} className="flex items-center gap-3 px-4 py-3">
                 <span
                   className={cn(
@@ -156,6 +158,7 @@ export function MobileTransactionsList({
           </ul>
         </Card>
       )}
+      <Pager {...pager} />
     </div>
   );
 }
