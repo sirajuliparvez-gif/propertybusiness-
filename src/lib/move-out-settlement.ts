@@ -33,3 +33,8 @@ export function planMoveOutSettlement({ dues, deposit, mode }: { dues: DueMonth[
     depositLeft: round(mode === "deposit" ? available - applied : available),
   };
 }
+
+// The refund the forms fill in. Rent left owing is held back; the person can still change it.
+export function suggestedRefund(plan: { total: number; depositLeft: number }, mode: MoveOutSettleMode) {
+  return mode === "leave" ? Math.max(0, round(plan.depositLeft - plan.total)) : plan.depositLeft;
+}
