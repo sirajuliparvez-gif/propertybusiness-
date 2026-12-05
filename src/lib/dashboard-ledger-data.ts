@@ -1,3 +1,5 @@
+import { splitRentCash } from "@/lib/rent-cash";
+import { getBillCash, getRentReceipts } from "@/lib/rent-cash-data";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { dhakaNow } from "@/lib/dhaka-time";
@@ -56,5 +58,7 @@ export const getDashboardLedgerData = cache(async function getDashboardLedgerDat
 
 export async function getDashboardRentCollection(month: string) {
   const { leases } = await getDashboardLedgerData();
-  return dashboardRentCollection(leases, month, dhakaNow());
+  // `cash` is what arrived in the month, as on the rent page.
+  const [receipts, billCash] = await Promise.all([getRentReceipts(month), getBillCash(month)]);
+  return { ...dashboardRentCollection(leases, month, dhakaNow()), cash: splitRentCash(receipts, month), billCash };
 }

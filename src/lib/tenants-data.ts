@@ -21,6 +21,8 @@ import {
 import { splitUtilityBillTransactions } from "@/lib/utility-bill-split";
 import { paymentMonthRange, resolveRentCollectionMonth } from "@/lib/payment-month";
 import { collectionRatePercent } from "@/lib/collection-rate";
+import { splitRentCash } from "@/lib/rent-cash";
+import { getBillCash, getRentReceipts } from "@/lib/rent-cash-data";
 import { numericRentRates, rentTermsDueAmount, resolveRentTermsForMonth } from "@/lib/rent-terms";
 import { onTimeSummary } from "@/lib/payment-progress";
 
@@ -285,7 +287,7 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
   const selectedMonth = resolveRentCollectionMonth(requestedMonth, currentMonth);
   const activeTenants = data.tenants.filter((t) => t.leaseStatus === "ACTIVE" && (!tenantLeaseId || t.id === tenantLeaseId));
   const leaseFilter = { in: activeTenants.map((tenant) => tenant.id) };
-  const [selectedRows, recordedMonths, printed, received, readied] = await Promise.all([
+  const [selectedRows, recordedMonths, printed, received, readied, receipts, billCash] = await Promise.all([
     prisma.rentPayment.findMany({
       where: { tenantLeaseId: leaseFilter, month: selectedMonth },
       select: {
@@ -326,6 +328,8 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
       where: { tenantLeaseId: leaseFilter, month: selectedMonth },
       select: { tenantLeaseId: true, preparedAt: true },
     }),
+    getRentReceipts(selectedMonth, tenantLeaseId),
+    getBillCash(selectedMonth, tenantLeaseId),
   ]);
   const readyByLease = new Map(readied.map((item) => [item.tenantLeaseId, item.preparedAt]));
   const trackedMonths = currentMonth >= LEDGER_START_MONTH
@@ -369,6 +373,8 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
       readyAt: isBillReady(readyByLease.get(tenant.id), print?.printedAt) ? readyByLease.get(tenant.id)! : null,
       lastPrintedAt: print?.printedAt ?? null,
       lastReceivedAt: receivedByLease.get(tenant.id) ?? null,
+      // Money that arrived in the selected month, for any month's rent.
+      received: receipts.filter((receipt) => receipt.leaseId === tenant.id),
     }];
   });
   const totalDue = payments.reduce((sum, payment) => sum + payment.selectedDueAmount, 0);
@@ -380,6 +386,10 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
     totalCollected,
     totalRemaining,
     collectionRate: collectionRatePercent(totalCollected, totalDue),
+    cash: splitRentCash(receipts, selectedMonth),
+    billCash,
+    // Money from tenants who have no row here because they have since left.
+    departedReceipts: receipts.filter((receipt) => !activeTenants.some((tenant) => tenant.id === receipt.leaseId)),
     selectedMonth,
     availableMonths: Array.from(new Set([currentMonth, ...trackedMonths, ...recordedMonths.map((row) => row.month)])).sort().reverse(),
   };

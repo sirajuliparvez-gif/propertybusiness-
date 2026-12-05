@@ -1,4 +1,5 @@
 import { isPaymentMonth } from "@/lib/payment-month";
+import type { RentReceipt } from "@/lib/rent-cash";
 
 // One tenant holding several shops in the same market: shown as one row, collected in one go,
 // printed on one receipt. Money is still recorded shop by shop.
@@ -24,6 +25,7 @@ type RentRow = {
   lastReceivedAt: Date | null;
   readyAt: Date | null;
   printRevision: number;
+  received?: RentReceipt[];
 };
 
 const latest = (dates: (Date | null)[]) =>
@@ -62,6 +64,7 @@ export function groupRentRows<T extends RentRow>(rows: T[]): GroupedRentRow<T>[]
       // The shared bill counts as ready, or printed, only when every unit's part is.
       readyAt: shops.every((row) => row.readyAt) ? latest(shops.map((row) => row.readyAt)) : null,
       printRevision: Math.min(...shops.map((row) => row.printRevision)),
+      received: shops.flatMap((row) => row.received ?? []),
       shops,
     } as GroupedRentRow<T>;
   });

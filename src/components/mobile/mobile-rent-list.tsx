@@ -2,7 +2,7 @@
 
 import { isMonthPastDue, RENT_DUE_DAY } from "@/lib/rent-ledger";
 import { useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Search } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
@@ -11,10 +11,13 @@ import { StatusPill, isRentSettled, rentPillStatus } from "@/components/properti
 import { RentBillDates, RentBillRowActions } from "@/components/properties/rent-bill-row-actions";
 import { groupRentRows } from "@/lib/combined-rent";
 import { Button } from "@/components/ui/button";
-import { formatTaka } from "@/lib/format";
+import { formatTaka, monthLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { RentCollectionData } from "@/lib/tenants-data";
 import { RentMonthSelect } from "@/components/properties/rent-month-select";
+import { RentReceivedLines } from "@/components/properties/rent-received-lines";
+import { RentCashNote } from "@/components/properties/rent-cash-note";
+import { DepartedReceipts } from "@/components/properties/departed-receipts";
 
 type Filter = "pending" | "all" | "paid" | "overdue" | "ready";
 
@@ -23,12 +26,16 @@ export function MobileRentList({
   totalDue,
   totalCollected,
   totalRemaining,
+  cash,
+  billCash,
+  departedReceipts,
   collectionRate,
   selectedMonth,
   availableMonths,
   tenantLeaseId,
 }: RentCollectionData & { tenantLeaseId?: string }) {
   const t = useTranslations("Properties");
+  const locale = useLocale();
   const [filter, setFilter] = useState<Filter>(tenantLeaseId ? "all" : "pending");
   const [query, setQuery] = useState("");
 
@@ -47,11 +54,12 @@ export function MobileRentList({
     () => ({
       all: rows.length,
       pending: rows.filter((p) => !isRentSettled(p.rentStatus, p.overdueAmount)).length,
-      paid: rows.filter((p) => isRentSettled(p.rentStatus, p.overdueAmount)).length,
+      paid: rows.filter((p) => isRentSettled(p.rentStatus, p.overdueAmount) || p.received.length > 0).length
+        + new Set(departedReceipts.map((receipt) => receipt.leaseId)).size,
       overdue: rows.filter((p) => p.pastDueAmount > 0).length,
       ready: rows.filter((p) => p.readyAt).length,
     }),
-    [rows]
+    [rows, departedReceipts]
   );
 
   const searching = query.trim() !== "";
@@ -60,7 +68,7 @@ export function MobileRentList({
       filter === "pending"
         ? rows.filter((p) => !isRentSettled(p.rentStatus, p.overdueAmount))
         : filter === "paid"
-        ? rows.filter((p) => isRentSettled(p.rentStatus, p.overdueAmount))
+        ? rows.filter((p) => isRentSettled(p.rentStatus, p.overdueAmount) || p.received.length > 0)
         : filter === "ready"
           ? rows.filter((p) => p.readyAt)
           : filter === "overdue"
@@ -101,6 +109,9 @@ export function MobileRentList({
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
             <div className="h-full rounded-full bg-success" style={{ width: `${collectionRate}%` }} />
           </div>
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            {t("rentDuesCollected", { month: monthLabel(selectedMonth, locale), amount: formatTaka(totalCollected) })}
+          </p>
           <div className="mt-3 grid grid-cols-3 gap-2 text-center">
             <div>
               <p className="font-mono text-sm font-bold tabular-nums">{formatTaka(totalDue)}</p>
@@ -108,7 +119,7 @@ export function MobileRentList({
             </div>
             <div>
               <p className="font-mono text-sm font-bold tabular-nums text-success">
-                {formatTaka(totalCollected)}
+                {formatTaka(cash.total)}
               </p>
               <p className="text-[10px] leading-tight text-muted-foreground">{t("collectedForMonth")}</p>
             </div>
@@ -119,6 +130,7 @@ export function MobileRentList({
               <p className="text-[10px] leading-tight text-muted-foreground">{t("collectionPendingAmount")}</p>
             </div>
           </div>
+          <RentCashNote cash={cash} bills={billCash} month={selectedMonth} className="mt-2 text-center" />
         </CardContent>
       </Card>
 
@@ -185,6 +197,7 @@ export function MobileRentList({
                     ) : null}
                   </div>
                 </div>
+                <RentReceivedLines receipts={p.received} />
                 {p.lastPrintedAt || p.lastReceivedAt || p.readyAt ? (
                   <RentBillDates readyAt={p.readyAt} lastPrintedAt={p.lastPrintedAt} lastReceivedAt={p.lastReceivedAt} />
                 ) : null}
@@ -204,6 +217,7 @@ export function MobileRentList({
           </ul>
         </Card>
       )}
+      {filter === "paid" && !searching ? <DepartedReceipts receipts={departedReceipts} /> : null}
     </div>
   );
 }

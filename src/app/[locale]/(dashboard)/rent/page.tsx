@@ -6,13 +6,14 @@ import { getRentCollectionData } from "@/lib/tenants-data";
 import { RentCollectionTable } from "@/components/properties/rent-collection-table";
 import { MobileRentList } from "@/components/mobile/mobile-rent-list";
 import { StatTile } from "@/components/stat-tile";
-import { formatTaka } from "@/lib/format";
+import { formatTaka, monthLabel } from "@/lib/format";
 import { isMonthPastDue, RENT_DUE_DAY } from "@/lib/rent-ledger";
 import { prisma } from "@/lib/prisma";
 import { requireCurrentUser } from "@/lib/auth/session";
 import { findRentBill } from "@/lib/rent-bill-search";
 import { RentBillSearch } from "@/components/properties/rent-bill-search";
 import { RentMonthSelect } from "@/components/properties/rent-month-select";
+import { rentBillNote, rentCashNote } from "@/lib/rent-cash-note";
 
 export default async function RentCollectionPage({
   searchParams,
@@ -43,7 +44,8 @@ export default async function RentCollectionPage({
       orderBy: { name: "asc" },
     }),
   ]);
-  const { payments, totalDue, totalCollected, totalRemaining, collectionRate } = rentCollection;
+  const { payments, departedReceipts, cash, billCash, totalDue, totalCollected, totalRemaining, collectionRate } = rentCollection;
+  const locale = await getLocale();
   // This month's rent isn't late until the 10th, so it shows amber until then.
   const pendingPastDue = isMonthPastDue(rentCollection.selectedMonth, RENT_DUE_DAY);
 
@@ -89,9 +91,15 @@ export default async function RentCollectionPage({
         />
         <StatTile
           label={t("collectedForMonth")}
-          value={formatTaka(totalCollected)}
+          value={formatTaka(cash.total)}
           icon={CheckCircle2}
           tone="success"
+          hint={
+            <>
+              <span className="block">{rentCashNote(t, cash, rentCollection.selectedMonth, locale)}</span>
+              <span className="block">{rentBillNote(t, cash.total, billCash)}</span>
+            </>
+          }
         />
         <StatTile
           label={t("collectionPendingAmount")}
@@ -105,10 +113,11 @@ export default async function RentCollectionPage({
           value={`${collectionRate}%`}
           icon={Percent}
           tone="teal"
+          hint={t("rentDuesCollected", { month: monthLabel(rentCollection.selectedMonth, locale), amount: formatTaka(totalCollected) })}
         />
       </div>
 
-      <RentCollectionTable key={tenantLeaseId ?? "all"} payments={payments} selectedMonth={rentCollection.selectedMonth} tenantLeaseId={tenantLeaseId} />
+      <RentCollectionTable key={tenantLeaseId ?? "all"} payments={payments} departedReceipts={departedReceipts} selectedMonth={rentCollection.selectedMonth} tenantLeaseId={tenantLeaseId} />
     </div>
     </>
   );
