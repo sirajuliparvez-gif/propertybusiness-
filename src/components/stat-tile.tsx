@@ -39,7 +39,7 @@ export function StatTile({
   value: string;
   icon: LucideIcon;
   tone?: keyof typeof toneStyles;
-  hint?: string;
+  hint?: React.ReactNode;
 }) {
   const styles = toneStyles[tone];
   return (

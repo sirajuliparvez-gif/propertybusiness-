@@ -1,8 +1,9 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Building2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import { formatTaka } from "@/lib/format";
+import { formatTaka, monthLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { RentCashNote } from "@/components/properties/rent-cash-note";
 import { isMonthPastDue, RENT_DUE_DAY } from "@/lib/rent-ledger";
 import type { DashboardData } from "@/app/[locale]/(dashboard)/page";
 
@@ -11,6 +12,7 @@ export async function MobileDashboard({ data }: { data: DashboardData }) {
   const pendingPastDue = isMonthPastDue(data.selectedMonth, RENT_DUE_DAY);
   const t = await getTranslations("Dashboard");
   const tp = await getTranslations("Properties");
+  const locale = await getLocale();
 
   const topProperties = [...data.propertyPerformance]
     .sort((a, b) => b.net - a.net)
@@ -61,10 +63,13 @@ export async function MobileDashboard({ data }: { data: DashboardData }) {
               style={{ width: `${data.rentCollection.collectionRate}%` }}
             />
           </div>
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            {tp("rentDuesCollected", { month: monthLabel(data.selectedMonth, locale), amount: formatTaka(data.rentCollection.totalCollected) })}
+          </p>
           <div className="mt-3 grid grid-cols-2 gap-3 text-center">
             <div>
               <p className="font-mono text-base font-bold tabular-nums text-success">
-                {formatTaka(data.rentCollection.totalCollected)}
+                {formatTaka(data.rentCollection.cash.total)}
               </p>
               <p className="text-[11px] text-muted-foreground">{tp("collectedForMonth")}</p>
             </div>
@@ -78,6 +83,7 @@ export async function MobileDashboard({ data }: { data: DashboardData }) {
               ) : null}
             </div>
           </div>
+          <RentCashNote cash={data.rentCollection.cash} bills={data.rentCollection.billCash} month={data.selectedMonth} className="mt-2 text-center" />
         </CardContent>
       </Card>
 

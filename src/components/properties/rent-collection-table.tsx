@@ -18,6 +18,8 @@ import { Button } from "@/components/ui/button";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
 import { StatusPill, isRentSettled, rentPillStatus } from "@/components/properties/status-pill";
 import { RentBillDates, RentBillRowActions } from "@/components/properties/rent-bill-row-actions";
+import { RentReceivedLines } from "@/components/properties/rent-received-lines";
+import { DepartedReceipts } from "@/components/properties/departed-receipts";
 import { groupRentRows } from "@/lib/combined-rent";
 import { formatTaka } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -28,10 +30,12 @@ const ALL_PROPERTIES = "ALL";
 
 export function RentCollectionTable({
   payments,
+  departedReceipts,
   selectedMonth,
   tenantLeaseId,
 }: {
   payments: RentCollectionData["payments"];
+  departedReceipts: RentCollectionData["departedReceipts"];
   selectedMonth: string;
   tenantLeaseId?: string;
 }) {
@@ -67,11 +71,13 @@ export function RentCollectionTable({
     () => ({
       all: rows.length,
       pending: rows.filter((p) => !isRentSettled(p.rentStatus, p.overdueAmount)).length,
-      paid: rows.filter((p) => isRentSettled(p.rentStatus, p.overdueAmount)).length,
+      // Settled for this month, or gave money in it (for any month's rent).
+      paid: rows.filter((p) => isRentSettled(p.rentStatus, p.overdueAmount) || p.received.length > 0).length
+        + new Set(departedReceipts.map((receipt) => receipt.leaseId)).size,
       overdue: rows.filter((p) => p.pastDueAmount > 0).length,
       ready: rows.filter((p) => p.readyAt).length,
     }),
-    [rows]
+    [rows, departedReceipts]
   );
 
   const filtered = useMemo(() => {
@@ -81,7 +87,7 @@ export function RentCollectionTable({
       filter === "pending"
         ? byProperty.filter((p) => !isRentSettled(p.rentStatus, p.overdueAmount))
         : filter === "paid"
-        ? byProperty.filter((p) => isRentSettled(p.rentStatus, p.overdueAmount))
+        ? byProperty.filter((p) => isRentSettled(p.rentStatus, p.overdueAmount) || p.received.length > 0)
         : filter === "ready"
           ? byProperty.filter((p) => p.readyAt)
           : filter === "overdue"
@@ -108,7 +114,7 @@ export function RentCollectionTable({
     });
   }, [rows, filter, propertyFilter, query, dateFrom, dateTo]);
 
-  if (payments.length === 0) {
+  if (payments.length === 0 && departedReceipts.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">{t("noTenants")}</p>;
   }
 
@@ -259,6 +265,7 @@ export function RentCollectionTable({
                         ) : null}
                       </div>
                     </Link>
+                    <div className="mt-1"><RentReceivedLines receipts={p.received} /></div>
                     {p.shops ? (
                       <button type="button" aria-expanded={openRows.includes(p.id)} className="mt-1 text-xs font-medium text-primary hover:underline"
                         onClick={() => setOpenRows((ids) => ids.includes(p.id) ? ids.filter((id) => id !== p.id) : [...ids, p.id])}>
@@ -313,6 +320,7 @@ export function RentCollectionTable({
           </TableBody>
         </Table>
       )}
+      {filter === "paid" && !query.trim() && propertyFilter === ALL_PROPERTIES ? <DepartedReceipts receipts={departedReceipts} /> : null}
     </div>
   );
 }
