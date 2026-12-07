@@ -36,7 +36,7 @@ const BUSINESS_TIMEZONE = "Asia/Dhaka";
 
 export function formatDate(date: Date | string, locale = "en"): string {
   const d = typeof date === "string" ? new Date(date) : date;
-  return d.toLocaleDateString(locale === "bn" ? "bn-BD" : "en-US", {
+  return d.toLocaleDateString(locale === "bn" ? "bn-BD-u-nu-latn" : "en-US", {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -49,7 +49,7 @@ export function formatDate(date: Date | string, locale = "en"): string {
 // than being re-exported from either side's own file.
 export function monthLabel(monthKey: string, locale = "en"): string {
   const [year, month] = monthKey.split("-").map(Number);
-  return new Date(year, month - 1, 1).toLocaleDateString(locale === "bn" ? "bn-BD" : "en-US", {
+  return new Date(year, month - 1, 1).toLocaleDateString(locale === "bn" ? "bn-BD-u-nu-latn" : "en-US", {
     month: "long",
     year: "numeric",
     timeZone: BUSINESS_TIMEZONE,
@@ -58,7 +58,7 @@ export function monthLabel(monthKey: string, locale = "en"): string {
 
 export function shortMonthLabel(monthKey: string, locale = "en"): string {
   const [year, month] = monthKey.split("-").map(Number);
-  return new Date(year, month - 1, 1).toLocaleDateString(locale === "bn" ? "bn-BD" : "en-US", {
+  return new Date(year, month - 1, 1).toLocaleDateString(locale === "bn" ? "bn-BD-u-nu-latn" : "en-US", {
     month: "short",
     timeZone: BUSINESS_TIMEZONE,
   });

@@ -43,7 +43,7 @@ export default async function EmployeeProfilePage({
         </span>
       </div>
 
-      <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-linear-to-br from-primary/8 via-card to-card p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-card p-5">
         <div className="flex items-center gap-4">
           <InitialAvatar name={employee.name} className="size-14 text-lg" />
           <div>

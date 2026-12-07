@@ -6,6 +6,7 @@ import { useTranslations, useLocale } from "next-intl";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Link } from "@/i18n/navigation";
 import { Input } from "@/components/ui/input";
+import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -267,6 +268,12 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
                   {canReverse && tx.reversal ? <ReversePaymentButton transactionId={tx.id} kind={tx.reversal} /> : null}
                   {tx.canEditDirectly ? (
                     <div className="flex items-center justify-end gap-1">
+                      {tx.voucherHref ? (
+                        <Button size="sm" variant="outline" render={<Link href={tx.voucherHref} />} nativeButton={false}>
+                          <Printer className="size-3.5" />
+                          {t("expenseVoucherButton")}
+                        </Button>
+                      ) : null}
                       <EditTransactionDialog transaction={tx} compact />
                       <DeleteTransactionButton transactionId={tx.id} />
                     </div>

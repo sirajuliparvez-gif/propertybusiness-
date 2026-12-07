@@ -744,6 +744,8 @@ model UtilityBill {
 // one-off charge — without forcing every such case through the rent ledger.
 model Transaction {
   id                 String               @id @default(cuid())
+  // A bill made for this expense: who was paid and for what, printable as a voucher.
+  expenseVoucher     ExpenseVoucher?
   // Null means a company-wide transaction not tied to any single property —
   // currently only company-staff payroll (see Employee.propertyId), but the
   // column stays generic rather than a payroll-specific flag.
@@ -903,4 +905,35 @@ model ImportBatch {
   utilityBills      UtilityBill[]
   transactions      Transaction[]
   guestStays        GuestStay[]
+}
+
+// The bill (voucher) for one expense: who was paid, line by line what for, and a photo of the
+// shop's own paper bill. Numbered per year (V-2026-001). The expense itself is the Transaction;
+// deleting it removes its voucher.
+model ExpenseVoucher {
+  id              String               @id @default(cuid())
+  year            Int
+  serial          Int
+  transactionId   String               @unique
+  transaction     Transaction          @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  payeeName       String?
+  payeeContact    String?
+  receiptUrl      String?
+  receiptFileType String?
+  createdAt       DateTime             @default(now())
+  items           ExpenseVoucherItem[]
+
+  @@unique([year, serial])
+}
+
+model ExpenseVoucherItem {
+  id          String         @id @default(cuid())
+  voucherId   String
+  voucher     ExpenseVoucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  position    Int
+  description String
+  quantity    Decimal
+  unitPrice   Decimal
+
+  @@index([voucherId])
 }

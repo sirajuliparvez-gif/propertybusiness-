@@ -68,7 +68,7 @@ export function CashMemoReading({ current, previous, units, label, unitLabel, mi
   locale: string;
 }) {
   const t = useTranslations("Properties");
-  const format = new Intl.NumberFormat(locale === "bn" ? "bn-BD" : "en-US", { maximumFractionDigits: 6 });
+  const format = new Intl.NumberFormat(locale === "bn" ? "bn-BD-u-nu-latn" : "en-US", { maximumFractionDigits: 6 });
   if (compact) {
     return (
       <p className="cash-memo-reading mt-0.5 whitespace-normal text-xs tabular-nums" data-testid="cash-memo-reading">

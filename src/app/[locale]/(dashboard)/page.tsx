@@ -18,7 +18,7 @@ import {
   History,
 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
-import { formatTaka, monthLabel } from "@/lib/format";
+import { formatDate, formatTaka, monthLabel } from "@/lib/format";
 import { StatTile } from "@/components/stat-tile";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -31,7 +31,7 @@ import {
   getTotalOutstanding,
 } from "@/lib/dashboard-data";
 import { getDashboardRentCollection } from "@/lib/dashboard-ledger-data";
-import { ActionRequired } from "@/components/dashboard/action-required";
+import { ActionRequired, Reminders } from "@/components/dashboard/action-required";
 import { IncomeExpenseChart } from "@/components/dashboard/income-expense-chart";
 import { PropertyPerformance } from "@/components/dashboard/property-performance";
 import { MobileDashboard } from "@/components/mobile/mobile-dashboard";
@@ -132,202 +132,210 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const data = await getDashboardData(month);
 
   return (
-    <>
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <p className="text-sm font-medium">{t("selectedFinancialPeriod", { month: monthLabel(data.selectedMonth, locale) })}</p>
-        <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted-foreground">{t("monthScopeHint")}</p>
-      </div>
-      <DashboardMonthPicker month={data.selectedMonth} currentMonth={data.currentMonth} years={data.availableYears} />
-    </div>
-    <MobileDashboard data={data} />
-    <div className="hidden min-w-0 flex-1 flex-col gap-6 md:flex">
-      <div>
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          {t("monthSummary")}
-        </p>
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-          {t("title")}
-        </h1>
-      </div>
+    <div className="flex min-w-0 flex-1 flex-col gap-8">
+      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{t("title")}</h1>
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4 xl:grid-cols-7">
-        <StatTile
-          label={t("activeProperties")}
-          value={String(data.activeProperties)}
-          icon={Building2}
-          tone="default"
-        />
-        <StatTile
-          label={t("activeTenants")}
-          value={String(data.activeTenantLeases)}
-          icon={Users}
-          tone="violet"
-        />
-        <StatTile
-          label={t("occupancyRate")}
-          value={`${data.occupancyRate}%`}
-          icon={Percent}
-          tone="teal"
-        />
-        <StatTile
-          label={t("vacantUnits")}
-          value={`${data.vacantUnits} / ${data.totalUnits}`}
-          icon={DoorOpen}
-          tone={data.vacantUnits > 0 ? "warning" : "teal"}
-        />
-        <StatTile
-          label={t("monthlyIncome")}
-          value={formatTaka(data.income)}
-          icon={TrendingUp}
-          tone="success"
-        />
-        <StatTile
-          label={t("monthlyExpense")}
-          value={formatTaka(data.expense)}
-          icon={TrendingDown}
-          tone="destructive"
-          hint={data.utilityExpense > 0 ? `${t("utilityExpenseHint")}: ${formatTaka(data.utilityExpense)}` : undefined}
-        />
-        <StatTile
-          label={t("totalOutstanding")}
-          value={formatTaka(data.totalOutstanding.total)}
-          icon={AlertCircle}
-          tone={data.totalOutstanding.total > 0 ? "destructive" : "default"}
-          hint={
-            data.totalOutstanding.total > 0
-              ? `${t("rentDue")} ${formatTaka(data.totalOutstanding.rent)} · ${t(
-                  "utilityDueTab"
-                )} ${formatTaka(data.totalOutstanding.utility)} · ${t("payrollDue")} ${formatTaka(
-                  data.totalOutstanding.payroll
-                )}`
-              : undefined
-          }
-        />
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card className="border-none bg-linear-to-br from-primary/12 via-card to-card">
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-              <span className="flex size-7 items-center justify-center rounded-lg bg-linear-to-br from-primary/25 to-primary/5 text-primary">
-                <Wallet className="size-3.5" />
-              </span>
-              {t("netSelectedMonth")}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <span
-              className={cn(
-                "font-mono text-3xl font-bold tracking-tight tabular-nums",
-                data.net >= 0 ? "text-success" : "text-destructive"
-              )}
-            >
-              {formatTaka(data.net)}
-            </span>
-          </CardContent>
-        </Card>
-
-        <Card className="border-none bg-linear-to-br from-violet-500/10 via-card to-card">
-          <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-              <span className="flex size-7 items-center justify-center rounded-lg bg-linear-to-br from-violet-500/25 to-violet-500/5 text-violet-600 dark:text-violet-400">
-                <ArrowRightLeft className="size-3.5" />
-              </span>
-              {t("cashFlowForecast")}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-center justify-between">
-              <span
-                className={cn(
-                  "font-mono text-3xl font-bold tracking-tight tabular-nums",
-                  data.cashFlowForecast.net >= 0 ? "text-success" : "text-destructive"
-                )}
-              >
-                {formatTaka(data.cashFlowForecast.net)}
-              </span>
-              <div className="text-right text-xs">
-                <p className="text-success">
-                  +{formatTaka(data.cashFlowForecast.incoming)} {t("expectedIncoming")}
-                </p>
-                <p className="text-destructive">
-                  -{formatTaka(data.cashFlowForecast.outgoing)} {t("expectedOutgoing")}
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-    </div>
-    <ActionRequired data={data.actionRequired} month={data.selectedMonth} initialTab={dues} />
-    <div className="hidden min-w-0 flex-1 flex-col gap-6 md:flex">
-      <IncomeExpenseChart key={data.selectedMonth} monthly={data.monthlyFinancials} yearly={data.yearlyFinancials} />
-
-      <PropertyPerformance data={data.propertyPerformance} />
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-linear-to-br from-blue-500/25 to-blue-500/5 text-blue-600 dark:text-blue-400">
-              <History className="size-3.5" />
-            </span>
-            {t("selectedMonthActivity")}
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {data.recentTransactions.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">
-              {t("noActivity")}
-            </p>
-          ) : (
-            <ul className="divide-y">
-              {data.recentTransactions.map((tx) => {
-                const lease = tx.tenantLease ?? tx.rentPayment?.tenantLease;
-                const tenantName = lease?.tenant.name;
-                return (
-                <li
-                  key={tx.id}
-                  className="flex items-center justify-between gap-3 py-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={cn(
-                        "flex size-8 shrink-0 items-center justify-center rounded-full",
-                        tx.direction === "INCOMING"
-                          ? "bg-success/15 text-success"
-                          : "bg-destructive/15 text-destructive"
-                      )}
-                    >
-                      {tx.direction === "INCOMING" ? (
-                        <ArrowUpRight className="size-4" />
-                      ) : (
-                        <ArrowDownRight className="size-4" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">
-                        {tenantName ?? tx.property?.name ?? tp("companyStaffLabel")}
-                      </p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {tenantName ? `${tx.property?.name ?? ""}${lease?.unit.label ? ` · ${lease.unit.label}` : ""} · ` : ""}
-                        {tp(transactionTypeLabels[tx.type] ?? "expenseTypeOther")}
-                        {tx.recordedBy ? ` · ${t("recordedBy")} ${tx.recordedBy.name}` : ""}
-                      </p>
-                    </div>
-                  </div>
-                  <span className="shrink-0 font-mono text-sm font-semibold tabular-nums">
-                    {formatTaka(Number(tx.amount))}
+      {/* Today: what is owed and what needs doing now. The month picker below never changes it. */}
+      <section aria-labelledby="dashboard-today" className="flex min-w-0 flex-col gap-4">
+        <div>
+          <h2 id="dashboard-today" className="text-lg font-semibold">{t("todaySection")}</h2>
+          <p className="text-xs text-muted-foreground">{t("todaySectionHint", { date: formatDate(new Date(), locale) })}</p>
+        </div>
+        <div className="hidden grid-cols-2 gap-3 sm:gap-4 md:grid md:grid-cols-5">
+          <StatTile
+            label={t("activeProperties")}
+            value={String(data.activeProperties)}
+            icon={Building2}
+            tone="default"
+          />
+          <StatTile
+            label={t("activeTenants")}
+            value={String(data.activeTenantLeases)}
+            icon={Users}
+            tone="violet"
+          />
+          <StatTile
+            label={t("occupancyRate")}
+            value={`${data.occupancyRate}%`}
+            icon={Percent}
+            tone="teal"
+          />
+          <StatTile
+            label={t("vacantUnits")}
+            value={`${data.vacantUnits} / ${data.totalUnits}`}
+            icon={DoorOpen}
+            tone={data.vacantUnits > 0 ? "warning" : "teal"}
+          />
+          <StatTile
+            label={t("totalOutstanding")}
+            value={formatTaka(data.totalOutstanding.total)}
+            icon={AlertCircle}
+            tone={data.totalOutstanding.total > 0 ? "destructive" : "default"}
+            hint={
+              data.totalOutstanding.total > 0
+                ? `${t("rentDue")} ${formatTaka(data.totalOutstanding.rent)}${
+                    data.totalOutstanding.rentDeparted > 0
+                      ? ` (${t("rentDueDeparted", { amount: formatTaka(data.totalOutstanding.rentDeparted) })})`
+                      : ""
+                  } · ${t(
+                    "utilityDueTab"
+                  )} ${formatTaka(data.totalOutstanding.utility)} · ${t("payrollDue")} ${formatTaka(
+                    data.totalOutstanding.payroll
+                  )}`
+                : undefined
+            }
+          />
+        </div>
+        <ActionRequired data={data.actionRequired} month={data.selectedMonth} initialTab={dues} />
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="hidden md:block">
+            <Card className="h-full border-none">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                  <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
+                    <ArrowRightLeft className="size-3.5" />
                   </span>
-                </li>
-                );
-              })}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+                  {t("cashFlowForecast")}
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-center justify-between">
+                  <span
+                    className={cn(
+                      "font-mono text-3xl font-bold tracking-tight tabular-nums",
+                      data.cashFlowForecast.net >= 0 ? "text-success" : "text-destructive"
+                    )}
+                  >
+                    {formatTaka(data.cashFlowForecast.net)}
+                  </span>
+                  <div className="text-right text-xs">
+                    <p className="text-success">
+                      +{formatTaka(data.cashFlowForecast.incoming)} {t("expectedIncoming")}
+                    </p>
+                    <p className="text-destructive">
+                      -{formatTaka(data.cashFlowForecast.outgoing)} {t("expectedOutgoing")}
+                    </p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+          <Reminders data={data.actionRequired} />
+        </div>
+      </section>
+
+      {/* One month's money in and out; the picker chooses the month. */}
+      <section aria-labelledby="dashboard-month" className="flex min-w-0 flex-col gap-4 border-t pt-6">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="dashboard-month" className="text-lg font-semibold">{t("monthSection", { month: monthLabel(data.selectedMonth, locale) })}</h2>
+            <p className="text-xs text-muted-foreground">{t("monthSectionHint")}</p>
+          </div>
+          <DashboardMonthPicker month={data.selectedMonth} currentMonth={data.currentMonth} years={data.availableYears} />
+        </div>
+        <MobileDashboard data={data} />
+        <div className="hidden min-w-0 flex-col gap-4 md:flex">
+          <div className="grid gap-3 sm:gap-4 md:grid-cols-3">
+            <StatTile
+              label={t("monthlyIncome")}
+              value={formatTaka(data.income)}
+              icon={TrendingUp}
+              tone="success"
+            />
+            <StatTile
+              label={t("monthlyExpense")}
+              value={formatTaka(data.expense)}
+              icon={TrendingDown}
+              tone="destructive"
+              hint={data.utilityExpense > 0 ? `${t("utilityExpenseHint")}: ${formatTaka(data.utilityExpense)}` : undefined}
+            />
+            <Card className="gap-1 border-none">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                  <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
+                    <Wallet className="size-3.5" />
+                  </span>
+                  {t("netSelectedMonth")}
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <span
+                  className={cn(
+                    "font-mono text-3xl font-bold tracking-tight tabular-nums",
+                    data.net >= 0 ? "text-success" : "text-destructive"
+                  )}
+                >
+                  {formatTaka(data.net)}
+                </span>
+              </CardContent>
+            </Card>
+          </div>
+          <IncomeExpenseChart key={data.selectedMonth} monthly={data.monthlyFinancials} yearly={data.yearlyFinancials} />
+
+          <PropertyPerformance data={data.propertyPerformance} />
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
+                  <History className="size-3.5" />
+                </span>
+                {t("selectedMonthActivity")}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {data.recentTransactions.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  {t("noActivity")}
+                </p>
+              ) : (
+                <ul className="divide-y">
+                  {data.recentTransactions.map((tx) => {
+                    const lease = tx.tenantLease ?? tx.rentPayment?.tenantLease;
+                    const tenantName = lease?.tenant.name;
+                    return (
+                    <li
+                      key={tx.id}
+                      className="flex items-center justify-between gap-3 py-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={cn(
+                            "flex size-8 shrink-0 items-center justify-center rounded-full",
+                            tx.direction === "INCOMING"
+                              ? "bg-success/15 text-success"
+                              : "bg-destructive/15 text-destructive"
+                          )}
+                        >
+                          {tx.direction === "INCOMING" ? (
+                            <ArrowUpRight className="size-4" />
+                          ) : (
+                            <ArrowDownRight className="size-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">
+                            {tenantName ?? tx.property?.name ?? tp("companyStaffLabel")}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {tenantName ? `${tx.property?.name ?? ""}${lease?.unit.label ? ` · ${lease.unit.label}` : ""} · ` : ""}
+                            {tp(transactionTypeLabels[tx.type] ?? "expenseTypeOther")}
+                            {tx.recordedBy ? ` · ${t("recordedBy")} ${tx.recordedBy.name}` : ""}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 font-mono text-sm font-semibold tabular-nums">
+                        {formatTaka(Number(tx.amount))}
+                      </span>
+                    </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </section>
     </div>
-    </>
   );
 }

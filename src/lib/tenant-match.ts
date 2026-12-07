@@ -32,6 +32,30 @@ export function findSimilarTenants<T extends TenantCandidate>(candidates: T[], n
   );
 }
 
+// Tenants on record that fit what is being typed, best first, for the add-tenant form: part of the
+// name (two letters or more) or part of the phone number (four digits or more) is enough.
+export function searchTenants<T extends TenantCandidate>(candidates: T[], name: string, contact: string | null, limit = 5) {
+  const nameKey = tenantNameKey(name);
+  const digits = asciiDigits(contact ?? "").replace(/\D/g, "");
+  const phone = phoneKey(contact);
+  const nameRank = (candidate: T) => {
+    if (nameKey.length < 2) return 0;
+    const key = tenantNameKey(candidate.name);
+    return key === nameKey ? 3 : key.startsWith(nameKey) ? 2 : key.includes(nameKey) ? 1 : 0;
+  };
+  const phoneRank = (candidate: T) => {
+    if (digits.length < 4) return 0;
+    if (phone !== null && phoneKey(candidate.contactInfo) === phone) return 4;
+    return asciiDigits(candidate.contactInfo ?? "").replace(/\D/g, "").includes(digits) ? 2 : 0;
+  };
+  return candidates
+    .map((candidate) => ({ candidate, rank: Math.max(nameRank(candidate), phoneRank(candidate)) }))
+    .filter((row) => row.rank > 0)
+    .sort((a, b) => b.rank - a.rank || a.candidate.name.localeCompare(b.candidate.name))
+    .slice(0, limit)
+    .map((row) => row.candidate);
+}
+
 // First day of the month after the given date: where a tenant who left on that date starts
 // being charged in a new shop without paying for the same month twice.
 export function nextMonthStartISO(dateISO: string) {

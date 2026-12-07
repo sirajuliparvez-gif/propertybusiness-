@@ -17,6 +17,7 @@ import { leaseDuesSelect, leaseDuesUpTo, settleVacatedDepositInTx, writeDepositR
 import { recordAudit } from "@/lib/audit";
 import { assertAmounts, moneyDate, parseMoneyAmount } from "@/lib/money-input";
 import { localizedMutationPaths } from "@/lib/localized-revalidation";
+import { getTenantProfile } from "@/lib/tenants-data";
 import { MAX_UNIT_LABEL_LENGTH, normalizeUnitLabel, sortByUnitLabel, unitLabelKey } from "@/lib/unit-label-key";
 function str(formData: FormData, key: string) {
   const v = formData.get(key);
@@ -113,9 +114,12 @@ type MoveOutDone = {
   depositKept: number;
 };
 
-function readMoveOutInput(formData: FormData, leaseId: string, propertyId: string): MoveOutInput {
-  const settleRaw = formData.get("settleMode");
-  const refundRaw = str(formData, "refundAmount");
+// `perLease` reads the per-unit fields of the "all units" form, named like "settleMode:<leaseId>".
+function readMoveOutInput(formData: FormData, leaseId: string, propertyId: string, perLease = false): MoveOutInput {
+  const own = (name: string) => (perLease ? `${name}:${leaseId}` : name);
+  const settleRaw = formData.get(own("settleMode"));
+  const refundRaw = str(formData, own("refundAmount"));
+  const duesRaw = str(formData, own("expectedDues"));
   return {
     leaseId,
     propertyId,
@@ -125,7 +129,7 @@ function readMoveOutInput(formData: FormData, leaseId: string, propertyId: strin
     settleMode: isMoveOutSettleMode(settleRaw) ? settleRaw : "leave",
     method: paymentMethodOf(formData.get("refundMethod")),
     refundRequested: refundRaw ? Math.max(0, Number(refundRaw) || 0) : 0,
-    expectedDues: str(formData, "expectedDues") == null ? null : Number(str(formData, "expectedDues")),
+    expectedDues: duesRaw == null ? null : Number(duesRaw),
   };
 }
 
@@ -155,20 +159,21 @@ async function moveOutInTx(
     latestPaidMonth: later?.latestPaidMonth,
   });
   if (dateError) return { ok: false, error: dateError };
-  if (later?.emptyRowIds.length) await tx.rentPayment.deleteMany({ where: { id: { in: later.emptyRowIds } } });
-
-  await tx.tenantLease.updateMany({
-    where: { id: leaseId, status: "ACTIVE" },
-    data: { status: "VACATED", movedOutAt: new Date(moveOutISO) },
-  });
 
   const dues = leaseDuesUpTo(lease, new Date(moveOutISO), lastMonth);
   const depositBefore = Number(lease.currentDownpaymentBalance ?? 0);
   const plan = planMoveOutSettlement({ dues, deposit: depositBefore, mode: settleMode });
-  // Like the arrears form, money is only applied to the dues the person actually saw.
+  // Like the arrears form, money is only applied to the dues the person actually saw. Checked
+  // before anything is written: returning an error does not undo writes already made.
   if (settleMode !== "leave" && (input.expectedDues == null || Math.round(input.expectedDues * 100) !== Math.round(plan.total * 100))) {
     return { ok: false, error: "duesChanged" };
   }
+
+  if (later?.emptyRowIds.length) await tx.rentPayment.deleteMany({ where: { id: { in: later.emptyRowIds } } });
+  await tx.tenantLease.updateMany({
+    where: { id: leaseId, status: "ACTIVE" },
+    data: { status: "VACATED", movedOutAt: new Date(moveOutISO) },
+  });
   const money = { leaseId, propertyId, userId: user.id, paidDate: new Date(paymentISO), method };
   if (settleMode !== "leave") {
     await writeSettledDues(tx, money, { source: settleMode, reason: "Move-out", dues, allocations: plan.allocations });
@@ -217,6 +222,107 @@ export async function vacateTenantLease(formData: FormData): Promise<VacateLease
     revalidatePath(path);
   }
   return { ok: true, tenantId: done.tenantId, nextStart: nextMonthStartISO(input.moveOutISO) };
+}
+
+// Every unit one tenant still rents in one market, with what each owes and holds, for the
+// "all units have left" form. Worked out the same way as the single-unit form.
+export async function listMoveOutAllLeases(tenantId: string, propertyId: string) {
+  await requireCurrentUser();
+  const leases = await prisma.tenantLease.findMany({
+    where: { tenantId, status: "ACTIVE", unit: { unitType: { propertyId } } },
+    select: { id: true },
+  });
+  const profiles = await Promise.all(leases.map((lease) => getTenantProfile(lease.id)));
+  return sortByUnitLabel(
+    profiles.filter((profile) => profile != null).map((profile) => ({
+      leaseId: profile.id,
+      unitLabel: profile.unitLabel,
+      deposit: profile.currentDownpaymentBalance,
+      dues: profile.overdueMonths.map((entry) => ({ month: entry.month, gap: entry.gap })),
+      startISO: dhakaISO(profile.startDate),
+    })),
+    (lease) => lease.unitLabel,
+  );
+}
+
+export type VacateAllErrorCode = VacateLeaseErrorCode | "notFound" | "unitsChanged";
+export type VacateAllResult =
+  | { ok: true; count: number; tenantId: string; nextStart: string }
+  | { ok: false; error: VacateAllErrorCode; unitLabel?: string };
+
+// Thrown inside the transaction so that one refused unit undoes every unit before it.
+class MoveOutAllStop extends Error {
+  constructor(readonly result: { ok: false; error: VacateAllErrorCode; unitLabel?: string }) {
+    super(result.error);
+  }
+}
+
+// One tenant leaving every unit they rent in a market at once: the same move-out as the single
+// form for each unit (its own dues, deposit and refund), all in one transaction, so either every
+// unit is emptied or none is.
+export async function vacateAllTenantLeases(formData: FormData): Promise<VacateAllResult> {
+  const user = await requireCurrentUser();
+  const locale = await getLocale();
+  const tenantId = str(formData, "tenantId");
+  const propertyId = str(formData, "propertyId");
+  const leaseIds = [...new Set(formData.getAll("leaseId").filter((v): v is string => typeof v === "string" && v !== ""))];
+  if (!tenantId || !propertyId || leaseIds.length === 0) return { ok: false, error: "notFound" };
+  const inputs = leaseIds.map((leaseId) => readMoveOutInput(formData, leaseId, propertyId, true));
+
+  let done: { leaseId: string; unitLabel: string; input: MoveOutInput; result: MoveOutDone }[];
+  try {
+    done = await prisma.$transaction(async (tx) => {
+      const active = await tx.tenantLease.findMany({
+        where: { tenantId, status: "ACTIVE", unit: { unitType: { propertyId } } },
+        select: { id: true, unit: { select: { label: true } } },
+      });
+      // The form must cover exactly the units still rented: one added or emptied meanwhile means
+      // the person did not see what is about to happen.
+      const activeIds = new Set(active.map((lease) => lease.id));
+      if (active.length !== leaseIds.length || leaseIds.some((id) => !activeIds.has(id))) {
+        throw new MoveOutAllStop({ ok: false, error: "unitsChanged" });
+      }
+      const labelOf = new Map(active.map((lease) => [lease.id, lease.unit.label]));
+      const results = [];
+      for (const input of inputs) {
+        const result = await moveOutInTx(tx, user, input);
+        const unitLabel = labelOf.get(input.leaseId) ?? "";
+        if (!result.ok) throw new MoveOutAllStop({ ok: false, error: result.error, unitLabel });
+        results.push({ leaseId: input.leaseId, unitLabel, input, result });
+      }
+      return results;
+    }, { isolationLevel: "Serializable" });
+  } catch (error) {
+    if (error instanceof MoveOutAllStop) return error.result;
+    // Another payment or a second click got there first.
+    if (error instanceof Error && "code" in error && (error.code === "P2034" || error.code === "P2002")) {
+      return { ok: false, error: "unitsChanged" };
+    }
+    throw error;
+  }
+
+  const units = done.map((entry) => entry.unitLabel).join(", ");
+  for (const { leaseId, unitLabel, input, result } of done) {
+    await recordAudit(user, {
+      action: "lease.vacate",
+      entity: "TenantLease",
+      entityId: leaseId,
+      propertyId,
+      summary: `Move-out of ${unitLabel} (all units together: ${units}) on ${input.moveOutISO}, dues ${input.settleMode} ৳${result.duesSettled} (৳${result.duesLeft} left), deposit refunded ৳${result.refunded} of ৳${result.depositBefore}`,
+      details: { movedOutOn: input.moveOutISO, settleMode: input.settleMode, together: done.map((entry) => entry.leaseId), ...result },
+    });
+  }
+
+  for (const path of [
+    ...localizedMutationPaths(locale, `/properties/${propertyId}`),
+    `/${locale}/tenants`,
+    `/${locale}/vacant-units`,
+    ...done.map((entry) => `/${locale}/tenants/${entry.leaseId}`),
+  ]) {
+    revalidatePath(path);
+  }
+  const moveOutISO = inputs[0].moveOutISO;
+  return { ok: true, count: done.length, tenantId, nextStart: nextMonthStartISO(moveOutISO) };
 }
 
 export type SettleDepositErrorCode = VacatedDepositErrorCode;
@@ -529,6 +635,7 @@ export async function addTenantToUnit(formData: FormData): Promise<AddTenantWarn
     downpaymentMethodRaw === "BKASH" ||
     downpaymentMethodRaw === "NAGAD" ||
     downpaymentMethodRaw === "BANK" ||
+    downpaymentMethodRaw === "BANK_CHECK" ||
     downpaymentMethodRaw === "OTHER"
       ? downpaymentMethodRaw
       : null;

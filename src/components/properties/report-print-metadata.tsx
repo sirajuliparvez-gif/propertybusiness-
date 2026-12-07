@@ -4,14 +4,18 @@ import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { formatDate } from "@/lib/format";
 
-export function ReportPrintMetadata({ initialDate, locale, dateLabel, pageLabel, title, month, pageName = "monthlyRentReport" }: {
+export function ReportPrintMetadata({ initialDate, locale, dateLabel, pageLabel, title, month, pageName = "monthlyRentReport", portrait = false, cover = false }: {
   initialDate: string;
   locale: string;
   dateLabel: string;
   pageLabel: string;
   title: string;
   month: string;
-  pageName?: "monthlyMarketReport" | "monthlyRentReport" | "monthlyFinancialReport" | "monthlyUtilityReport" | "monthlySalaryReport" | "monthlyTransactionReport" | "rentArrearsReport" | "tenantHistoryReport";
+  // A4 upright instead of sideways.
+  portrait?: boolean;
+  // The first sheet is a cover (ReportCover): no page header or footer on it.
+  cover?: boolean;
+  pageName?: "ownerReport" | "monthlyMarketReport" | "monthlyRentReport" | "monthlyFinancialReport" | "monthlyUtilityReport" | "monthlySalaryReport" | "monthlyTransactionReport" | "rentArrearsReport" | "tenantHistoryReport";
 }) {
   const [printDate, setPrintDate] = useState(initialDate);
   useEffect(() => {
@@ -26,12 +30,15 @@ export function ReportPrintMetadata({ initialDate, locale, dateLabel, pageLabel,
       html:has([data-report-print-page="${pageName}"]) { page: ${pageName}; }
     }
     @page ${pageName} {
-      size: A4 landscape;
-      margin: 18mm 12mm;
+      size: A4 ${portrait ? "portrait" : "landscape"};
+      margin: ${portrait ? "16mm 12mm" : "18mm 12mm"};
       @top-left { content: ${JSON.stringify(title)}; font-family: var(--font-sans), sans-serif; font-size: 10pt; font-weight: 600; color: #222; }
       @top-right { content: ${JSON.stringify(month)}; font-family: var(--font-sans), sans-serif; font-size: 10pt; color: #444; }
       @bottom-left { content: ${JSON.stringify(`${dateLabel}: ${printDate}`)}; font-family: var(--font-sans), sans-serif; font-size: 9pt; color: #444; }
       @bottom-right { content: ${JSON.stringify(`${pageLabel} `)} counter(page) " / " counter(pages); font-family: var(--font-sans), sans-serif; font-size: 9pt; color: #444; }
-    }`}</style>
+    }${cover ? `
+    @page ${pageName}:first {
+      @top-left { content: none; } @top-right { content: none; } @bottom-left { content: none; } @bottom-right { content: none; }
+    }` : ""}`}</style>
   </>;
 }

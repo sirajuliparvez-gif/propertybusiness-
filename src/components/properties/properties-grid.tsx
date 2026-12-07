@@ -25,14 +25,14 @@ export function PropertiesGrid({ properties }: { properties: Property[] }) {
   ];
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim().normalize("NFC").toLowerCase();
     return properties.filter((p) => {
       if (typeFilter && p.type !== typeFilter) return false;
       if (!q) return true;
       return (
-        p.name.toLowerCase().includes(q) ||
-        p.address?.toLowerCase().includes(q) ||
-        p.ownerName.toLowerCase().includes(q)
+        p.name.normalize("NFC").toLowerCase().includes(q) ||
+        p.address?.normalize("NFC").toLowerCase().includes(q) ||
+        p.ownerName.normalize("NFC").toLowerCase().includes(q)
       );
     });
   }, [properties, query, typeFilter]);

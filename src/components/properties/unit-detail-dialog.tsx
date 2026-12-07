@@ -1,21 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
-import { Loader2, Plus, UserPlus } from "lucide-react";
+import { Loader2, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Separator } from "@/components/ui/separator";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogContent,
@@ -23,18 +12,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { FormField } from "@/components/properties/form-field";
-import { DocumentUploadField } from "@/components/properties/document-upload-field";
 import { formatTaka, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { isHotelType } from "@/lib/property-types";
 import { updateUnitStatus } from "@/lib/actions/units";
-import { AddTenantWarningPanel, useAddTenantSubmit } from "@/components/properties/add-tenant-warning";
+import { AddTenantForm } from "@/components/properties/add-tenant-form";
 import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
 import { ShiftTenantDialog } from "@/components/properties/shift-tenant-dialog";
 import { isCombinedUnitLabel } from "@/lib/unit-label-key";
 import { SplitUnitDialog } from "@/components/properties/split-unit-dialog";
 import type { PropertyDetail } from "@/lib/properties-data";
+import { ConfirmAction } from "@/components/confirm-action";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 type UnitShape = PropertyDetail["unitTypes"][number]["units"][number] & {
   unitTypeLabel?: string;
@@ -59,12 +48,15 @@ export function UnitDetailDialog({
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [showAddTenant, setShowAddTenant] = useState(false);
-  const [tenantMode, setTenantMode] = useState<"existing" | "new">("existing");
-  const [newTenantType, setNewTenantType] = useState<"INDIVIDUAL" | "BUSINESS">("INDIVIDUAL");
-  const [downpaymentMethod, setDownpaymentMethod] = useState("CASH");
-  const [isPending, startTransition] = useTransition();
-  const addTenant = useAddTenantSubmit();
-  const [existingTenantId, setExistingTenantId] = useState("");
+  const { isPending, run } = useSafeSubmit();
+
+  function switchUnit(status: "ACTIVE" | "INACTIVE") {
+    const formData = new FormData();
+    formData.set("unitId", unit.id);
+    formData.set("propertyId", propertyId);
+    formData.set("status", status);
+    run(() => updateUnitStatus(formData));
+  }
   const [mountedAt] = useState(Date.now);
   const isHotel = isHotelType(propertyType);
 
@@ -76,7 +68,6 @@ export function UnitDetailDialog({
     setOpen(next);
     if (!next) {
       setShowAddTenant(false);
-      setTenantMode("existing");
     }
   }
 
@@ -289,198 +280,22 @@ export function UnitDetailDialog({
                   {t("addTenant")}
                 </Button>
               ) : (
-                <form
-                  onSubmit={addTenant.onSubmit}
-                  onChange={addTenant.clearWarning}
-                  className="flex flex-col gap-3 rounded-lg border p-3"
-                >
-                  <input type="hidden" name="unitId" value={unit.id} />
-                  <input type="hidden" name="propertyId" value={propertyId} />
-                  <input type="hidden" name="tenantMode" value={tenantMode} />
-                  <p className="text-xs font-semibold">{t("addTenantToUnit")}</p>
-
-                  <Tabs value={tenantMode} onValueChange={(v) => setTenantMode(v as "existing" | "new")}>
-                    <TabsList className="h-8">
-                      <TabsTrigger value="existing" className="text-xs">
-                        {t("useExistingTenant")}
-                      </TabsTrigger>
-                      <TabsTrigger value="new" className="text-xs">
-                        {t("addNewTenant")}
-                      </TabsTrigger>
-                    </TabsList>
-                  </Tabs>
-
-                  {tenantMode === "existing" ? (
-                    <FormField label={t("tenant")} htmlFor="tenantId" required>
-                      <input type="hidden" name="tenantId" value={existingTenantId} />
-                      <Select
-                        value={existingTenantId}
-                        onValueChange={(v) => {
-                          setExistingTenantId(v ?? "");
-                          addTenant.clearWarning();
-                        }}
-                        items={tenants.map((tn) => ({ value: tn.id, label: tn.name }))}
-                      >
-                        <SelectTrigger id="tenantId" className="w-full">
-                          <SelectValue placeholder={t("selectTenant")} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {tenants.map((tn) => (
-                            <SelectItem key={tn.id} value={tn.id}>
-                              {tn.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </FormField>
-                  ) : (
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <FormField label={t("tenantName")} htmlFor="newTenantName" required className="sm:col-span-2">
-                        <Input id="newTenantName" name="newTenantName" required={tenantMode === "new"} />
-                      </FormField>
-                      <FormField label={t("tenantContact")} htmlFor="newTenantContact">
-                        <Input id="newTenantContact" name="newTenantContact" />
-                      </FormField>
-                      <FormField label={t("tenantOccupation")} htmlFor="newTenantOccupation">
-                        <Input id="newTenantOccupation" name="newTenantOccupation" />
-                      </FormField>
-                      <FormField label={t("tenantType")} htmlFor="newTenantType">
-                        <input type="hidden" name="newTenantType" value={newTenantType} />
-                        <Select
-                          value={newTenantType}
-                          onValueChange={(v) => setNewTenantType(v as "INDIVIDUAL" | "BUSINESS")}
-                          items={[
-                            { value: "INDIVIDUAL", label: t("tenantTypeIndividual") },
-                            { value: "BUSINESS", label: t("tenantTypeBusiness") },
-                          ]}
-                        >
-                          <SelectTrigger id="newTenantType" className="w-full">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="INDIVIDUAL">{t("tenantTypeIndividual")}</SelectItem>
-                            <SelectItem value="BUSINESS">{t("tenantTypeBusiness")}</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </FormField>
-                      {newTenantType === "INDIVIDUAL" ? (
-                        <FormField label={t("nidNumber")} htmlFor="newTenantNid">
-                          <Input id="newTenantNid" name="newTenantNid" />
-                        </FormField>
-                      ) : (
-                        <FormField label={t("businessRegistrationNumber")} htmlFor="newTenantRegistration">
-                          <Input id="newTenantRegistration" name="newTenantRegistration" />
-                        </FormField>
-                      )}
-                      {newTenantType === "INDIVIDUAL" ? (
-                        <FormField label={t("nidPhoto")} htmlFor="nidDocumentUpload">
-                          <DocumentUploadField
-                            urlFieldName="nidDocumentUrl"
-                            typeFieldName="nidDocumentFileType"
-                            label={t("uploadNidPhoto")}
-                          />
-                        </FormField>
-                      ) : null}
-                      <FormField label={t("tenantPhoto")} htmlFor="tenantPhotoUpload">
-                        <DocumentUploadField
-                          urlFieldName="tenantPhotoUrl"
-                          typeFieldName="tenantPhotoFileType"
-                          label={t("uploadTenantPhoto")}
-                        />
-                      </FormField>
-                    </div>
-                  )}
-
-                  <Separator />
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <FormField label={t("leaseMonthlyRent")} htmlFor="monthlyRentAmount" required>
-                      <Input
-                        id="monthlyRentAmount"
-                        name="monthlyRentAmount"
-                        type="number"
-                        step="any"
-                        min={0}
-                        required
-                        defaultValue={unit.tenantDefaultRentAmount ?? ""}
-                      />
-                    </FormField>
-                    <FormField label={t("leaseDownpayment")} htmlFor="initialDownpaymentAmount">
-                      <Input
-                        id="initialDownpaymentAmount"
-                        name="initialDownpaymentAmount"
-                        type="number"
-                        step="any"
-                        min={0}
-                        defaultValue={unit.tenantDefaultDownpaymentAmount ?? ""}
-                      />
-                    </FormField>
-                    <FormField label={t("paymentMethod")} htmlFor="unitAddTenantDownpaymentMethod">
-                      <input type="hidden" name="downpaymentMethod" value={downpaymentMethod} />
-                      <Select
-                        value={downpaymentMethod}
-                        onValueChange={(v) => setDownpaymentMethod(v ?? "NONE")}
-                        items={[
-                          { value: "NONE", label: t("noPaymentRecord") },
-                          { value: "CASH", label: t("paymentMethodCash") },
-                          { value: "BKASH", label: t("paymentMethodBkash") },
-                          { value: "NAGAD", label: t("paymentMethodNagad") },
-                          { value: "BANK", label: t("paymentMethodBank") },
-                          { value: "OTHER", label: t("paymentMethodOther") },
-                        ]}
-                      >
-                        <SelectTrigger id="unitAddTenantDownpaymentMethod" className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="NONE">{t("noPaymentRecord")}</SelectItem>
-                          <SelectItem value="CASH">{t("paymentMethodCash")}</SelectItem>
-                          <SelectItem value="BKASH">{t("paymentMethodBkash")}</SelectItem>
-                          <SelectItem value="NAGAD">{t("paymentMethodNagad")}</SelectItem>
-                          <SelectItem value="BANK">{t("paymentMethodBank")}</SelectItem>
-                          <SelectItem value="OTHER">{t("paymentMethodOther")}</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </FormField>
-                    <FormField label={t("leaseStartDate")} htmlFor="startDate" required>
-                      <Input id="startDate" name="startDate" type="date" required />
-                    </FormField>
-                    <FormField label={t("leaseEndDateOptional")} htmlFor="endDate">
-                      <Input id="endDate" name="endDate" type="date" />
-                    </FormField>
-                    <FormField label={t("leaseNotes")} htmlFor="leaseNotes" className="sm:col-span-2">
-                      <Textarea id="leaseNotes" name="notes" rows={2} />
-                    </FormField>
-                    <FormField label={t("uploadAgreementCopy")} htmlFor="agreementDocumentUpload" className="sm:col-span-2">
-                      <DocumentUploadField
-                        urlFieldName="agreementDocumentUrl"
-                        typeFieldName="agreementDocumentFileType"
-                      />
-                    </FormField>
-                  </div>
-
-                  {addTenant.warning ? (
-                    <AddTenantWarningPanel
-                      warning={addTenant.warning}
-                      isPending={addTenant.isPending}
-                      resubmit={addTenant.resubmit}
-                      onUseExisting={(id) => {
-                        setTenantMode("existing");
-                        setExistingTenantId(id);
-                      }}
-                    />
-                  ) : null}
-
-                  <div className="flex justify-end gap-2">
-                    <Button type="button" variant="outline" size="sm" onClick={() => setShowAddTenant(false)}>
-                      {t("cancel")}
-                    </Button>
-                    <Button type="submit" size="sm" disabled={addTenant.isPending}>
-                      {addTenant.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
-                      {t("addTenant")}
-                    </Button>
-                  </div>
-                </form>
+                <AddTenantForm
+                  fixedUnit
+                  properties={[{
+                    id: propertyId,
+                    name: "",
+                    units: [{
+                      id: unit.id,
+                      label: unit.label,
+                      unitTypeLabel: unit.unitTypeLabel ?? "",
+                      tenantDefaultRentAmount: unit.tenantDefaultRentAmount ?? null,
+                      tenantDefaultDownpaymentAmount: unit.tenantDefaultDownpaymentAmount ?? null,
+                    }],
+                  }]}
+                  existingTenants={tenants}
+                  onCancel={() => setShowAddTenant(false)}
+                />
               )}
             </>
           ) : null}
@@ -492,23 +307,23 @@ export function UnitDetailDialog({
             <SplitUnitDialog unitId={unit.id} propertyId={propertyId} unitLabel={unit.label} />
           ) : null}
           {unit.currentTenant && unit.status === "ACTIVE" ? null : (
-            <form
-              action={(formData: FormData) => startTransition(() => updateUnitStatus(formData))}
-            >
-              <input type="hidden" name="unitId" value={unit.id} />
-              <input type="hidden" name="propertyId" value={propertyId} />
-              <input type="hidden" name="status" value={unit.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"} />
-              <Button
-                type="submit"
-                variant="outline"
-                size="sm"
-                disabled={isPending}
-                className={unit.status === "ACTIVE" ? "text-destructive hover:text-destructive" : ""}
+            unit.status === "ACTIVE" ? (
+              <ConfirmAction
+                trigger={<Button type="button" variant="outline" size="sm" disabled={isPending} className="text-destructive hover:text-destructive" />}
+                title={t("confirmDeactivateUnitTitle", { unit: unit.label })}
+                description={t("confirmDeactivateUnitDesc")}
+                confirmLabel={t("deactivateUnit")}
+                pending={isPending}
+                onConfirm={() => switchUnit("INACTIVE")}
               >
+                {t("deactivateUnit")}
+              </ConfirmAction>
+            ) : (
+              <Button type="button" variant="outline" size="sm" disabled={isPending} onClick={() => switchUnit("ACTIVE")}>
                 {isPending ? <Loader2 className="size-3.5 animate-spin" /> : null}
-                {unit.status === "ACTIVE" ? t("deactivateUnit") : t("activateUnit")}
+                {t("activateUnit")}
               </Button>
-            </form>
+            )
           )}
         </DialogFooter>
       </DialogContent>

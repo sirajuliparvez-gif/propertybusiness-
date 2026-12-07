@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { getLocale, getTranslations } from "next-intl/server";
 import { TrendingUp, CheckCircle2, AlertTriangle, Percent, FileText } from "lucide-react";
 import { getRentCollectionData } from "@/lib/tenants-data";
+import { countReadyBills } from "@/lib/ready-bills-data";
 import { RentCollectionTable } from "@/components/properties/rent-collection-table";
 import { MobileRentList } from "@/components/mobile/mobile-rent-list";
 import { StatTile } from "@/components/stat-tile";
@@ -36,13 +37,15 @@ export default async function RentCollectionPage({
     searchError = result.error;
   }
   const tenantLeaseId = typeof tenant === "string" && tenant ? tenant : undefined;
-  const [rentCollection, markets] = await Promise.all([
+  const [rentCollection, markets, readyBills] = await Promise.all([
     getRentCollectionData(month, tenantLeaseId),
     prisma.property.findMany({
       where: { OR: [{ deletedAt: null }, { rentBillNumbers: { some: {} } }] },
       select: { id: true, name: true, billMarketCode: true },
       orderBy: { name: "asc" },
     }),
+    // Bills waiting to be printed in every month, for the print-all button.
+    countReadyBills(),
   ]);
   const { payments, departedReceipts, cash, billCash, totalDue, totalCollected, totalRemaining, collectionRate } = rentCollection;
   const locale = await getLocale();
@@ -72,7 +75,7 @@ export default async function RentCollectionPage({
       <RentBillSearch markets={markets} month={rentCollection.selectedMonth} months={rentCollection.availableMonths} query={query}
         marketId={marketId} billMonth={lookupMonth} error={searchError} />
     </div>
-    <MobileRentList key={tenantLeaseId ?? "all"} {...rentCollection} tenantLeaseId={tenantLeaseId} />
+    <MobileRentList key={tenantLeaseId ?? "all"} {...rentCollection} tenantLeaseId={tenantLeaseId} readyBills={readyBills} />
     <div className="hidden min-w-0 flex-1 flex-col gap-6 md:flex">
       <div className="flex items-start justify-between gap-3">
         <div>
@@ -117,7 +120,7 @@ export default async function RentCollectionPage({
         />
       </div>
 
-      <RentCollectionTable key={tenantLeaseId ?? "all"} payments={payments} departedReceipts={departedReceipts} selectedMonth={rentCollection.selectedMonth} tenantLeaseId={tenantLeaseId} />
+      <RentCollectionTable key={tenantLeaseId ?? "all"} payments={payments} departedReceipts={departedReceipts} selectedMonth={rentCollection.selectedMonth} tenantLeaseId={tenantLeaseId} readyBills={readyBills} />
     </div>
     </>
   );

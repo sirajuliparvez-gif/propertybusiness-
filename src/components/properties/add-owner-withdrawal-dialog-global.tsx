@@ -1,7 +1,7 @@
 "use client";
 
 import { dhakaTodayISO } from "@/lib/dhaka-time";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "@/i18n/navigation";
 import { Loader2, HandCoins } from "lucide-react";
@@ -26,13 +26,14 @@ import {
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
 import { recordOwnerWithdrawal } from "@/lib/actions/owner-withdrawal";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 const NONE_VALUE = "NONE";
 
 export function AddOwnerWithdrawalDialogGlobal({ dismissTo }: { dismissTo?: string } = {}) {
   const t = useTranslations("Properties");
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit();
   const [method, setMethod] = useState(NONE_VALUE);
   const todayValue = dhakaTodayISO();
 
@@ -52,7 +53,7 @@ export function AddOwnerWithdrawalDialogGlobal({ dismissTo }: { dismissTo?: stri
           <DialogTitle>{t("addOwnerWithdrawal")}</DialogTitle>
         </DialogHeader>
         <form
-          action={(formData: FormData) => startTransition(() => recordOwnerWithdrawal(formData))}
+          onSubmit={onSubmit(recordOwnerWithdrawal)}
           className="grid gap-3 sm:grid-cols-2"
         >
           <input type="hidden" name="method" value={method} />

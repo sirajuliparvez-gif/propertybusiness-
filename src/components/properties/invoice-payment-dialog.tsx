@@ -1,5 +1,6 @@
 "use client";
 
+import { PaymentMethodPicker, type PaymentMethod } from "@/components/properties/payment-method-picker";
 import { useRef, useState, useTransition, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -9,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/properties/form-field";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
-import { formatDate, formatTaka, monthLabel } from "@/lib/format";
+import { formatTaka, monthLabel } from "@/lib/format";
 import { allocateInvoicePayment, invoicePaymentSnapshot, reconcileInvoiceAllocation, type InvoicePaymentLine } from "@/lib/invoice-payment";
 import { useBillDraft, useBillSession } from "@/components/properties/bill-form-session";
 import { receiptAttempt, type ReceiptAttempt } from "@/lib/receipt-request";
@@ -75,11 +76,7 @@ export function InvoicePaymentDialog({
   const labels = new Map(lines.map((line) => [line.id, line.label]));
   const today = dhakaTodayISO();
   const [date, setDate] = useBillDraft("paymentDate", today);
-  const methods = [
-    ["CASH", "paymentMethodCash"], ["BKASH", "paymentMethodBkash"], ["NAGAD", "paymentMethodNagad"],
-    ["BANK", "paymentMethodBank"], ["BANK_CHECK", "paymentMethodBankCheck"], ["OTHER", "paymentMethodOther"],
-  ] as const;
-  const [method, setMethod] = useBillDraft<(typeof methods)[number][0]>("paymentMethod", "CASH");
+  const [method, setMethod] = useBillDraft<PaymentMethod>("paymentMethod", "CASH");
 
   async function planAdvance() {
     setAdvanceState("loading");
@@ -276,21 +273,12 @@ export function InvoicePaymentDialog({
               ) : null}
             </div>
           </details> : null}
-          <details className="text-sm">
-            <summary className="cursor-pointer text-muted-foreground">
-              {t("invoicePaymentDetails")} · {date ? formatDate(date, locale) : t("paymentDate")} · {t(methods.find(([value]) => value === method)![1])}
-            </summary>
-            <div className="mt-2 grid gap-3 sm:grid-cols-2">
-              <FormField label={t("paymentDate")} htmlFor="invoice-payment-date" required>
-                <Input id="invoice-payment-date" name="date" type="date" value={date} onInput={(event) => setDate(event.currentTarget.value)} onChange={(event) => setDate(event.target.value)} max={today} required />
-              </FormField>
-              <FormField label={t("invoiceMoneyMethod")} htmlFor="invoice-payment-method">
-                <select id="invoice-payment-method" name="method" value={method} onChange={(event) => setMethod(event.target.value as typeof method)} className="h-8 w-full rounded-lg border bg-background px-2">
-                  {methods.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
-                </select>
-              </FormField>
-            </div>
-          </details>
+          <div className="grid gap-3">
+            <FormField label={t("paymentDate")} htmlFor="invoice-payment-date" required>
+              <Input id="invoice-payment-date" name="date" type="date" value={date} onInput={(event) => setDate(event.currentTarget.value)} onChange={(event) => setDate(event.target.value)} max={today} required className="sm:max-w-48" />
+            </FormField>
+            <PaymentMethodPicker name="method" label={t("invoiceMoneyMethod")} value={method} onChange={setMethod} />
+          </div>
           {date ? <p className="text-sm text-muted-foreground" role="status">
             {t("collectionCashMonthHint", { month: monthLabel(date.slice(0, 7), locale) })}
           </p> : null}

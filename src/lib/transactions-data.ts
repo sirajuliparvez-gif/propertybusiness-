@@ -28,6 +28,7 @@ export async function getAllTransactionsData(requestedMonth?: string) {
       payrollRecordId: true,
       utilityBillId: true,
       utilityBill: { select: { type: true } },
+      expenseVoucher: { select: { id: true } },
       ownerRentPaymentId: true,
       tenantLeaseId: true,
       guestStayId: true,
@@ -80,6 +81,7 @@ export async function getAllTransactionsData(requestedMonth?: string) {
           t.guestStayId
         ),
       reversal: reversalKind(t, checkedReceipts),
+      voucherHref: t.expenseVoucher ? `/transactions/vouchers/${t.expenseVoucher.id}` : null,
       receiptHref: t.paymentReceiptId && t.tenantLeaseId
         ? `/tenants/${t.tenantLeaseId}/receipts/${t.paymentReceiptId}`
         : null,

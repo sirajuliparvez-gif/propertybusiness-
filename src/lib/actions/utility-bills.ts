@@ -262,6 +262,7 @@ export async function payUtilityBill(formData: FormData) {
     methodRaw === "BKASH" ||
     methodRaw === "NAGAD" ||
     methodRaw === "BANK" ||
+    methodRaw === "BANK_CHECK" ||
     methodRaw === "OTHER"
       ? methodRaw
       : null;

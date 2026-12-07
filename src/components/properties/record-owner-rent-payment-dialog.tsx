@@ -1,7 +1,7 @@
 "use client";
 
 import { dhakaTodayISO } from "@/lib/dhaka-time";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
 import { recordOwnerRentPayment } from "@/lib/actions/owner-lease";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 const WHOLE_PROPERTY = "WHOLE_PROPERTY";
 
@@ -39,7 +40,7 @@ export function RecordOwnerRentPaymentDialog({
   units: { id: string; label: string; unitTypeLabel: string; ownerRentAmount: number | null }[];
 }) {
   const t = useTranslations("Properties");
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit();
   const [method, setMethod] = useState("CASH");
   const [unitId, setUnitId] = useState(WHOLE_PROPERTY);
   const [amount, setAmount] = useState(defaultAmount ? String(defaultAmount) : "");
@@ -80,10 +81,7 @@ export function RecordOwnerRentPaymentDialog({
           <DialogTitle>{t("recordRentPayment")}</DialogTitle>
         </DialogHeader>
         <form
-          action={(formData: FormData) => {
-            setOpen(false);
-            startTransition(() => recordOwnerRentPayment(formData));
-          }}
+          onSubmit={onSubmit(recordOwnerRentPayment, () => setOpen(false))}
           className="grid gap-3 sm:grid-cols-2"
         >
           <input type="hidden" name="propertyId" value={propertyId} />

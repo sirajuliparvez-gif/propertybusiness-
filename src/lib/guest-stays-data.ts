@@ -1,3 +1,4 @@
+import { isHotelType } from "@/lib/property-types";
 import { dhakaNow } from "@/lib/dhaka-time";
 import { sortByUnitLabel } from "@/lib/unit-label-key";
 import { prisma } from "@/lib/prisma";
@@ -55,7 +56,8 @@ export async function getAllGuestStaysData() {
             label: true,
             tenantDefaultNightlyRateAmount: true,
             units: {
-              where: { status: "ACTIVE" },
+              // Only rooms that are open and have no tenant can take a guest.
+              where: { status: "ACTIVE", tenantLeases: { none: { status: "ACTIVE" } } },
               orderBy: { label: "asc" },
               select: { id: true, label: true, tenantDefaultNightlyRateAmount: true },
             },
@@ -113,7 +115,9 @@ export async function getAllGuestStaysData() {
 
   // Market shops and offices are not rooms: offer hotels, and anywhere with a nightly rate set.
   const propertiesWithUnits = properties
-    .filter((p) => p.type === "HOTEL" || p.unitTypes.some((ut) =>
+    // Hotels, and any property given a nightly rate. `type` holds the label as typed ("হোটেল" or
+    // "Hotel"), so it is checked the same way as everywhere else.
+    .filter((p) => isHotelType(p.type) || p.unitTypes.some((ut) =>
       ut.tenantDefaultNightlyRateAmount != null || ut.units.some((u) => u.tenantDefaultNightlyRateAmount != null)))
     .map((p) => ({
       id: p.id,

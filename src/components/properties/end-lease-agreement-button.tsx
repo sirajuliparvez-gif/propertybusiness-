@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, FileX } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
 import { endLeaseAgreement } from "@/lib/actions/owner-lease";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 export function EndLeaseAgreementButton({
   agreementId,
@@ -35,7 +36,7 @@ export function EndLeaseAgreementButton({
   downpaymentAmount?: number | null;
 }) {
   const t = useTranslations("Properties");
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit();
   const [refundMethod, setRefundMethod] = useState("CASH");
   const hasDownpayment = !!downpaymentAmount && downpaymentAmount > 0;
 
@@ -51,7 +52,7 @@ export function EndLeaseAgreementButton({
           <DialogDescription>{t("confirmEndLeaseDesc")}</DialogDescription>
         </DialogHeader>
         <form
-          action={(formData: FormData) => startTransition(() => endLeaseAgreement(formData))}
+          onSubmit={onSubmit(endLeaseAgreement)}
           className="flex flex-col gap-3"
         >
           <input type="hidden" name="agreementId" value={agreementId} />

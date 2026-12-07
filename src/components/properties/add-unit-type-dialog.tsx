@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import { UnitOverridesTable } from "@/components/properties/unit-overrides-table
 import { isHotelType } from "@/lib/property-types";
 import { addUnitType } from "@/lib/actions/properties";
 import { MAX_UNITS_PER_FORM, unitCountNeedsConfirmation } from "@/lib/unit-limits";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 export function AddUnitTypeDialog({
   propertyId,
@@ -30,7 +31,7 @@ export function AddUnitTypeDialog({
   existingUnitCount?: number;
 }) {
   const t = useTranslations("Properties");
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit();
   const [unitCount, setUnitCount] = useState("1");
   const [sizeValue, setSizeValue] = useState("");
   const [sizeUnit, setSizeUnit] = useState("sqft");
@@ -52,11 +53,11 @@ export function AddUnitTypeDialog({
           <DialogTitle>{t("addUnitType")}</DialogTitle>
         </DialogHeader>
         <form
-          action={(formData: FormData) => {
+          onSubmit={onSubmit(async (formData: FormData) => {
             const count = Number(formData.get("unitCount"));
             if (unitCountNeedsConfirmation(count) && !window.confirm(t("confirmManyUnits", { count }))) return;
-            startTransition(() => addUnitType(formData));
-          }}
+            await addUnitType(formData);
+          })}
           className="grid gap-3 sm:grid-cols-2"
         >
           <input type="hidden" name="propertyId" value={propertyId} />

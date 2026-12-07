@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Search } from "lucide-react";
+import { Printer, Search } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Link } from "@/i18n/navigation";
 import {
@@ -33,7 +33,10 @@ export function RentCollectionTable({
   departedReceipts,
   selectedMonth,
   tenantLeaseId,
+  readyBills = 0,
 }: {
+  // Bills waiting to be printed, in every month.
+  readyBills?: number;
   payments: RentCollectionData["payments"];
   departedReceipts: RentCollectionData["departedReceipts"];
   selectedMonth: string;
@@ -94,12 +97,12 @@ export function RentCollectionTable({
           ? byProperty.filter((p) => p.pastDueAmount > 0)
           : byProperty;
 
-    const q = query.trim().toLowerCase();
+    const q = query.trim().normalize("NFC").toLowerCase();
     // Search looks through every tab (the chosen property still applies).
     const byQuery = !q
       ? byStatus
       : byProperty.filter((p) =>
-          `${p.tenantName} ${p.contactInfo ?? ""} ${p.propertyName} ${p.unitLabel}`.toLowerCase().includes(q)
+          `${p.tenantName} ${p.contactInfo ?? ""} ${p.propertyName} ${p.unitLabel}`.normalize("NFC").toLowerCase().includes(q)
         );
 
     if (!dateFrom && !dateTo) return byQuery;
@@ -149,6 +152,12 @@ export function RentCollectionTable({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {readyBills > 0 && !tenantLeaseId ? (
+            <Button size="sm" variant="outline" className="h-8 border-success/50 text-success"
+              render={<Link href="/rent/ready-bills" />} nativeButton={false}>
+              <Printer className="size-3.5" />{t("rentPrintReadyBills", { count: readyBills })}
+            </Button>
+          ) : null}
           <InputGroup className="h-8 w-64">
             <InputGroupAddon>
               <Search className="size-3.5 opacity-50" />
@@ -260,7 +269,7 @@ export function RentCollectionTable({
                         ) : null}
                         {p.lastPrintedAt || p.lastReceivedAt || p.readyAt ? (
                           <div className="mt-1 2xl:hidden">
-                            <RentBillDates readyAt={p.readyAt} lastPrintedAt={p.lastPrintedAt} lastReceivedAt={p.lastReceivedAt} />
+                            <RentBillDates readyAt={p.readyAt} readyMonth={selectedMonth} lastPrintedAt={p.lastPrintedAt} lastReceivedAt={p.lastReceivedAt} />
                           </div>
                         ) : null}
                       </div>
@@ -305,7 +314,7 @@ export function RentCollectionTable({
                     </div>
                   </TableCell>
                   <TableCell className="hidden 2xl:table-cell">
-                    <RentBillDates readyAt={p.readyAt} lastPrintedAt={p.lastPrintedAt} lastReceivedAt={p.lastReceivedAt} />
+                    <RentBillDates readyAt={p.readyAt} readyMonth={selectedMonth} lastPrintedAt={p.lastPrintedAt} lastReceivedAt={p.lastReceivedAt} />
                   </TableCell>
                   <TableCell className="sticky right-0 bg-background text-right">
                     {p.shops ? (

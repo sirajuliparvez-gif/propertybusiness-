@@ -320,11 +320,18 @@ export async function updateProperty(formData: FormData) {
   redirect({ href: `/properties/${propertyId}`, locale });
 }
 
-export async function deleteProperty(formData: FormData) {
+// Why a market could not be taken off the list: shops there still have tenants.
+export type DeletePropertyResult = { ok: false; tenants: number };
+
+export async function deleteProperty(formData: FormData): Promise<DeletePropertyResult> {
   const user = await requireAdmin();
   const locale = await getLocale();
   const propertyId = formData.get("propertyId") as string;
   if (!propertyId) throw new Error("Missing property id");
+
+  // A market with tenants would hide their rent, bills and dues with it: they move out first.
+  const tenants = await prisma.tenantLease.count({ where: { status: "ACTIVE", unit: { unitType: { propertyId } } } });
+  if (tenants > 0) return { ok: false, tenants };
 
   const before = await prisma.property.findUnique({ where: { id: propertyId }, select: { name: true, status: true, type: true } });
   await prisma.property.update({
@@ -341,7 +348,30 @@ export async function deleteProperty(formData: FormData) {
   });
 
   revalidatePath("/properties");
-  redirect({ href: "/properties", locale });
+  return redirect({ href: "/properties", locale });
+}
+
+// Brings a market taken off the list back, with everything it had.
+export async function restoreProperty(formData: FormData) {
+  const user = await requireAdmin();
+  const locale = await getLocale();
+  const propertyId = formData.get("propertyId") as string;
+  if (!propertyId) throw new Error("Missing property id");
+
+  const before = await prisma.property.findUnique({ where: { id: propertyId }, select: { name: true, deletedAt: true } });
+  if (!before?.deletedAt) throw new Error("Property is not deleted");
+  await prisma.property.update({ where: { id: propertyId }, data: { status: "ACTIVE", deletedAt: null } });
+  await recordAudit(user, {
+    action: "property.restore",
+    entity: "Property",
+    entityId: propertyId,
+    propertyId,
+    summary: `Property restored: ${before.name}`,
+    details: { deletedAt: before.deletedAt },
+  });
+
+  revalidatePath("/properties");
+  redirect({ href: `/properties/${propertyId}`, locale });
 }
 
 export async function addUnitType(formData: FormData) {
@@ -451,6 +481,15 @@ export async function updateUnitType(formData: FormData) {
       },
     });
 
+    // Shop numbers are read with English digits (see src/lib/prisma.ts). A number that comes back
+    // exactly as it was shown is left alone, so a stored "৪০৮" stays as typed.
+    const shownLabels = new Map(
+      (await tx.unit.findMany({
+        where: { id: { in: unitRows.flatMap((row) => (row.id ? [row.id] : [])) } },
+        select: { id: true, label: true },
+      })).map((unit) => [unit.id, unit.label]),
+    );
+
     for (const row of unitRows) {
       const data = {
         label: row.label,
@@ -459,27 +498,23 @@ export async function updateUnitType(formData: FormData) {
         ownerRentAmount: row.ownerRentAmount ?? undefined,
         ownerDownpaymentAmount: row.ownerDownpaymentAmount ?? undefined,
         tenantDefaultRentAmount: row.tenantDefaultRentAmount ?? undefined,
-        // A unit with a current tenant has this same input repurposed to edit
-        // that tenant's live lease balance instead (below) — never write it
-        // as the unit's future-tenant default in that case, or the two
-        // concepts would get conflated on the next vacancy.
+        // A unit with a current tenant shows that tenant's live advance in this
+        // input, read-only — never write it as the unit's future-tenant default,
+        // or the two would get conflated on the next vacancy.
         tenantDefaultDownpaymentAmount: row.tenantLeaseId
           ? undefined
           : (row.tenantDefaultDownpaymentAmount ?? undefined),
         tenantDefaultNightlyRateAmount: row.tenantDefaultNightlyRateAmount ?? undefined,
       };
       if (row.id) {
-        await tx.unit.update({ where: { id: row.id }, data });
+        const unchanged = shownLabels.get(row.id) === row.label;
+        await tx.unit.update({ where: { id: row.id }, data: { ...data, label: unchanged ? undefined : row.label } });
       } else {
         await tx.unit.create({ data: { ...data, unitTypeId } });
       }
 
-      if (row.tenantLeaseId && row.tenantDefaultDownpaymentAmount != null) {
-        await tx.tenantLease.updateMany({
-          where: { id: row.tenantLeaseId, status: "ACTIVE" },
-          data: { currentDownpaymentBalance: row.tenantDefaultDownpaymentAmount },
-        });
-      }
+      // A current tenant's advance is shown in this row but never saved from here: it is corrected
+      // on the tenant's page (adjustTenantDeposit), with a reason on record.
     }
   });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
 import { checkOutGuestStay } from "@/lib/actions/guest-stays";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 export function CheckoutGuestStayDialog({
   guestStayId,
@@ -39,7 +40,7 @@ export function CheckoutGuestStayDialog({
   iconOnly?: boolean;
 }) {
   const t = useTranslations("Properties");
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit();
   const [refundMethod, setRefundMethod] = useState("CASH");
   const hasDeposit = !!depositAmount && depositAmount > 0;
 
@@ -64,7 +65,7 @@ export function CheckoutGuestStayDialog({
           <DialogDescription>{t("confirmCheckOutDesc")}</DialogDescription>
         </DialogHeader>
         <form
-          action={(formData: FormData) => startTransition(() => checkOutGuestStay(formData))}
+          onSubmit={onSubmit(checkOutGuestStay)}
           className="flex flex-col gap-3"
         >
           <input type="hidden" name="guestStayId" value={guestStayId} />

@@ -113,7 +113,7 @@ export function ReportsView({ months, propertyPLByMonth, defaultMonth, generated
         <Button variant="outline" render={<Link href={`/reports/market?month=${data.month}`} />} nativeButton={false}>
           <FileText className="size-4" />{t("marketMonthlyReportTitle")}
         </Button>
-        <label className="sr-only" htmlFor="financial-report-month">{t("rentMonthFilter")}</label>
+        <label className="sr-only" htmlFor="financial-report-month">{t("cashMonthFilter")}</label>
         <select id="financial-report-month" value={data.month} onChange={(event) => setSelectedMonth(event.target.value)}
           className="h-10 rounded-lg border bg-card px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
           {[...months].reverse().map((m) => <option key={m.month} value={m.month}>{monthLabels.get(m.month)?.full}</option>)}

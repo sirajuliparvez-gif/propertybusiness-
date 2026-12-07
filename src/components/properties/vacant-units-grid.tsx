@@ -118,6 +118,32 @@ export function VacantUnitsGrid({
                   ) : null}
                 </div>
 
+                <div className="grid gap-1.5">
+                  <p className="text-xs text-muted-foreground">{t("vacantUnitsPressToAdd")}</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {p.vacantUnits.map((u) => (
+                      <AddTenantDialogGlobal
+                        key={u.id}
+                        properties={addTenantProperties}
+                        existingTenants={existingTenants}
+                        initialPropertyId={p.id}
+                        initialUnitId={u.id}
+                        returnTo="/vacant-units"
+                        trigger={
+                          <button
+                            type="button"
+                            aria-label={t("addTenantToUnitLabel", { unit: u.unitLabel })}
+                            className="inline-flex min-h-9 items-center gap-1 rounded-md border border-warning/30 bg-warning/10 px-2.5 text-sm font-medium text-warning hover:bg-warning/20"
+                          />
+                        }
+                      >
+                        <PlusIcon className="size-3" />
+                        {u.unitLabel}
+                      </AddTenantDialogGlobal>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-3 gap-2 border-t pt-3 text-xs">
                   <div>
                     <p className="text-muted-foreground">{t("vacantUnitsCount")}</p>
@@ -151,7 +177,6 @@ export function VacantUnitsGrid({
                     properties={addTenantProperties}
                     existingTenants={existingTenants}
                     initialPropertyId={p.id}
-                    initialUnitId={p.vacantUnits[0]?.id}
                     returnTo="/vacant-units"
                   />
                 </div>

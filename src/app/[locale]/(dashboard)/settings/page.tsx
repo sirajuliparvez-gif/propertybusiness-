@@ -23,7 +23,7 @@ export default async function SettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-linear-to-br from-teal-500/25 to-teal-500/5 text-teal-600 dark:text-teal-400">
+            <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
               <UserCircle className="size-3.5" />
             </span>
             {t("accountTitle")}
@@ -45,7 +45,7 @@ export default async function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <span className="flex size-7 items-center justify-center rounded-lg bg-linear-to-br from-amber-500/25 to-amber-500/5 text-amber-600 dark:text-amber-400">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
                 <ScrollText className="size-3.5" />
               </span>
               {t("auditLogTitle")}
@@ -61,7 +61,7 @@ export default async function SettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-linear-to-br from-blue-500/25 to-blue-500/5 text-blue-600 dark:text-blue-400">
+            <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
               <Languages className="size-3.5" />
             </span>
             {t("languageTitle")}
@@ -76,7 +76,7 @@ export default async function SettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-linear-to-br from-violet-500/25 to-violet-500/5 text-violet-600 dark:text-violet-400">
+            <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
               <SunMoon className="size-3.5" />
             </span>
             {t("themeTitle")}
@@ -88,10 +88,10 @@ export default async function SettingsPage() {
         </CardContent>
       </Card>
 
-      <Card className="border-none bg-linear-to-br from-primary/8 via-card to-card">
+      <Card className="border-none">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-linear-to-br from-primary/25 to-primary/5 text-primary">
+            <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
               <Info className="size-3.5" />
             </span>
             {t("aboutTitle")}

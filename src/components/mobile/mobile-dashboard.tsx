@@ -20,14 +20,8 @@ export async function MobileDashboard({ data }: { data: DashboardData }) {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4 md:hidden">
-      <div>
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          {t("monthSummary")}
-        </p>
-        <h1 className="text-2xl font-bold tracking-tight">{t("title")}</h1>
-      </div>
 
-      <Card className="border-none bg-linear-to-br from-primary/15 via-card to-card">
+      <Card className="border-none">
         <CardContent className="p-5">
           <p className="text-sm text-muted-foreground">{t("netSelectedMonth")}</p>
           <p

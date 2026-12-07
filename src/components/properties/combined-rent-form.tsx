@@ -1,5 +1,6 @@
 "use client";
 
+import { PaymentMethodPicker, type PaymentMethod } from "@/components/properties/payment-method-picker";
 import { useRef, useState, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -8,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { recordCombinedRentPayment } from "@/lib/actions/combined-rent";
 import type { CombinedDueLine } from "@/lib/combined-rent-data";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
@@ -27,7 +27,7 @@ export function CombinedRentForm({ leaseId, month, lines, embedded = false }: {
   const [isPending, startTransition] = useTransition();
   const today = dhakaTodayISO();
   const [date, setDate] = useState(today);
-  const [method, setMethod] = useState("CASH");
+  const [method, setMethod] = useState<PaymentMethod>("CASH");
   const [skipped, setSkipped] = useState<string[]>(() => lines.filter((line) => line.ticked === false).map(keyOf));
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const request = useRef<ReceiptAttempt | null>(null);
@@ -47,14 +47,6 @@ export function CombinedRentForm({ leaseId, month, lines, embedded = false }: {
   };
   const chargeOf = (line: CombinedDueLine) => line.type
     ? `${charges[line.type]}${line.meterName ? ` · ${line.meterName}` : ""}` : t("invoiceRentLabel");
-  const methods = [
-    { value: "CASH", label: t("paymentMethodCash") },
-    { value: "BKASH", label: t("paymentMethodBkash") },
-    { value: "NAGAD", label: t("paymentMethodNagad") },
-    { value: "BANK", label: t("paymentMethodBank") },
-    { value: "BANK_CHECK", label: t("paymentMethodBankCheck") },
-    { value: "OTHER", label: t("paymentMethodOther") },
-  ];
 
   return (
     <form
@@ -133,20 +125,12 @@ export function CombinedRentForm({ leaseId, month, lines, embedded = false }: {
           </Card>
         );
       })}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-sm font-medium">
+      <div className="grid gap-3">
+        <label className="flex flex-col gap-1 text-sm font-medium sm:max-w-48">
           {t("paymentDate")}
           <Input type="date" max={today} value={date} onChange={(event) => setDate(event.target.value)} required />
         </label>
-        <div className="flex flex-col gap-1 text-sm font-medium">
-          <span id="togetherMethodLabel">{t("paymentMethod")}</span>
-          <Select value={method} onValueChange={(value) => setMethod(value ?? "CASH")} items={methods}>
-            <SelectTrigger className="w-full" aria-labelledby="togetherMethodLabel"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {methods.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
+        <PaymentMethodPicker className="sm:col-span-2" value={method} onChange={setMethod} />
       </div>
       <div className="sticky bottom-0 z-10 -mx-1 border-t bg-background px-1 py-2">
         <Button type="submit" size="lg" className="w-full" disabled={!ready || isPending}>

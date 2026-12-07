@@ -4,10 +4,14 @@ import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { dhakaNow } from "@/lib/dhaka-time";
 import { numericRentRates } from "@/lib/rent-terms";
-import { dashboardLedgerTotals, dashboardRentCollection, type DashboardLease, type DashboardEmployee } from "@/lib/dashboard-ledger";
+import { dashboardLedgerTotals, dashboardRentCollection, type DashboardLease, type DashboardEmployee, type DepartedLease } from "@/lib/dashboard-ledger";
+import { LEDGER_START_MONTH } from "@/lib/rent-ledger";
+
+// The first day of the ledger's first month, Bangladesh time (UTC+6), for move-out filters.
+const LEDGER_START_DATE = new Date(`${LEDGER_START_MONTH}-01T00:00:00+06:00`);
 
 // One request-scoped read shared by outstanding balances, forecasts and the
-// mobile rent summary. Active accounts, plus rent still recorded as owed by tenants who moved out.
+// mobile rent summary. Active accounts, plus rent still owed by tenants who moved out.
 export const getDashboardLedgerData = cache(async function getDashboardLedgerData() {
   const [leaseRows, departedRows, employeeRows] = await Promise.all([
     prisma.tenantLease.findMany({
@@ -20,13 +24,23 @@ export const getDashboardLedgerData = cache(async function getDashboardLedgerDat
         rentPayments: { select: { id: true, month: true, dueDate: true, dueAmount: true, paidAmount: true, status: true, paidAt: true } },
       },
     }),
-    // Rent recorded as still owed by tenants who have since moved out (see departedRentDue).
-    prisma.rentPayment.findMany({
+    // Tenants who have moved out and may still owe rent (see departedLeaseDue): rent written down
+    // as unpaid, or a move-out inside the ledger's months.
+    prisma.tenantLease.findMany({
       where: {
-        status: { in: ["UNPAID", "PARTIAL"] },
-        tenantLease: { status: { not: "ACTIVE" }, unit: { unitType: { property: { deletedAt: null } } } },
+        status: { not: "ACTIVE" },
+        unit: { unitType: { property: { deletedAt: null } } },
+        OR: [
+          { rentPayments: { some: { status: { in: ["UNPAID", "PARTIAL"] } } } },
+          { movedOutAt: { gte: LEDGER_START_DATE } },
+          { movedOutAt: null, endDate: { gte: LEDGER_START_DATE } },
+        ],
       },
-      select: { id: true, month: true, dueDate: true, dueAmount: true, paidAmount: true, status: true, paidAt: true },
+      select: {
+        startDate: true, movedOutAt: true, endDate: true, monthlyRentAmount: true, serviceChargeType: true, serviceChargeValue: true,
+        rentRates: { orderBy: { effectiveMonth: "asc" } },
+        rentPayments: { select: { id: true, month: true, dueDate: true, dueAmount: true, paidAmount: true, status: true, paidAt: true } },
+      },
     }),
     prisma.employee.findMany({
       where: { status: "ACTIVE" },
@@ -52,8 +66,14 @@ export const getDashboardLedgerData = cache(async function getDashboardLedgerDat
       status: payment.status === "PENDING" ? "UNPAID" : payment.status,
     })),
   }));
-  const departedRent = departedRows.map((payment) => ({ ...payment, dueAmount: Number(payment.dueAmount), paidAmount: Number(payment.paidAmount) }));
-  return { leases, totals: dashboardLedgerTotals(leases, employees, dhakaNow(), departedRent) };
+  const departed: DepartedLease[] = departedRows.map((lease) => ({
+    startDate: lease.startDate, endedAt: lease.movedOutAt ?? lease.endDate,
+    monthlyRentAmount: Number(lease.monthlyRentAmount), serviceChargeType: lease.serviceChargeType,
+    serviceChargeValue: lease.serviceChargeValue == null ? null : Number(lease.serviceChargeValue),
+    rentRates: numericRentRates(lease.rentRates),
+    payments: lease.rentPayments.map((payment) => ({ ...payment, dueAmount: Number(payment.dueAmount), paidAmount: Number(payment.paidAmount) })),
+  }));
+  return { leases, totals: dashboardLedgerTotals(leases, employees, dhakaNow(), departed) };
 });
 
 export async function getDashboardRentCollection(month: string) {

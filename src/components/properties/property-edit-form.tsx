@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { Building2, FileText as FileTextIcon, Home, Loader2, User } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,6 +24,7 @@ import { EditUnitTypeDialog } from "@/components/properties/edit-unit-type-dialo
 import { updateProperty } from "@/lib/actions/properties";
 import { formatDate, formatTaka } from "@/lib/format";
 import type { PropertyDetail } from "@/lib/properties-data";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 export function PropertyEditForm({
   property,
@@ -34,7 +35,7 @@ export function PropertyEditForm({
 }) {
   const t = useTranslations("Properties");
   const locale = useLocale();
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit();
   const [rentMode, setRentMode] = useState<"perUnit" | "fixed">(
     property.activeAgreement?.fixedMonthlyRentAmount != null ? "fixed" : "perUnit"
   );
@@ -42,7 +43,7 @@ export function PropertyEditForm({
 
   return (
     <form
-      action={(formData: FormData) => startTransition(() => updateProperty(formData))}
+      onSubmit={onSubmit(updateProperty)}
       className="flex flex-col gap-4"
     >
       <input type="hidden" name="propertyId" value={property.id} />
@@ -57,7 +58,7 @@ export function PropertyEditForm({
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <span className="flex size-7 items-center justify-center rounded-lg bg-linear-to-br from-blue-500/25 to-blue-500/5 text-blue-600 dark:text-blue-400">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
                 <Building2 className="size-3.5" />
               </span>
               {t("basicInfo")}
@@ -101,7 +102,7 @@ export function PropertyEditForm({
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <span className="flex size-7 items-center justify-center rounded-lg bg-linear-to-br from-violet-500/25 to-violet-500/5 text-violet-600 dark:text-violet-400">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
                 <User className="size-3.5" />
               </span>
               {t("ownerInfo")}
@@ -116,7 +117,7 @@ export function PropertyEditForm({
           <Card className="lg:col-span-2">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
-                <span className="flex size-7 items-center justify-center rounded-lg bg-linear-to-br from-warning/25 to-warning/5 text-warning">
+                <span className="flex size-7 items-center justify-center rounded-lg bg-warning/12 text-warning">
                   <FileTextIcon className="size-3.5" />
                 </span>
                 {t("leaseAgreementInfo")}
@@ -220,7 +221,7 @@ export function PropertyEditForm({
         <Card className="lg:col-span-2">
           <CardHeader className="flex-row items-center justify-between space-y-0">
             <CardTitle className="flex items-center gap-2 text-base">
-              <span className="flex size-7 items-center justify-center rounded-lg bg-linear-to-br from-teal-500/25 to-teal-500/5 text-teal-600 dark:text-teal-400">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
                 <Home className="size-3.5" />
               </span>
               {t("unitTypes")}

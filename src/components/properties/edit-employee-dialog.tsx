@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
 import { updateEmployee } from "@/lib/actions/employees";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 const COMPANY_STAFF_VALUE = "COMPANY";
 
@@ -51,7 +52,7 @@ export function EditEmployeeDialog({
   returnTo?: string;
 }) {
   const t = useTranslations("Properties");
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit();
   const [propertyId, setPropertyId] = useState(initialPropertyId ?? COMPANY_STAFF_VALUE);
 
   return (
@@ -65,7 +66,7 @@ export function EditEmployeeDialog({
           <DialogTitle>{t("editEmployeeTitle")}</DialogTitle>
         </DialogHeader>
         <form
-          action={(formData: FormData) => startTransition(() => updateEmployee(formData))}
+          onSubmit={onSubmit(updateEmployee)}
           className="grid gap-3 sm:grid-cols-2"
         >
           <input type="hidden" name="employeeId" value={employeeId} />

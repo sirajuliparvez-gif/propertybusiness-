@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
-import { Search, Building2, Users } from "lucide-react";
+import { Search, Building2, Users, HardHat, ReceiptText } from "lucide-react";
 import { useRouter } from "@/i18n/navigation";
 import {
   CommandDialog,
@@ -13,15 +13,25 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { searchAction } from "@/lib/actions";
+import { QUICK_ACTIONS } from "@/lib/quick-actions";
+import { navGroups, SETTINGS_NAV_ITEM } from "@/lib/nav-menu";
+import { openTakeMoney } from "@/components/take-money-finder";
+import { voucherNumber } from "@/lib/expense-voucher";
+import { formatTaka } from "@/lib/format";
 
 type Results = Awaited<ReturnType<typeof searchAction>>;
+const NO_RESULTS: Results = { properties: [], tenants: [], employees: [], vouchers: [] };
+// Every page in the menu, owner's report included (the page itself refuses anyone else).
+const PAGES = [...navGroups({ owner: true }).flatMap((group) => group.items), SETTINGS_NAV_ITEM];
 
 export function GlobalSearch() {
   const t = useTranslations("Dashboard");
+  const nav = useTranslations("Nav");
+  const props = useTranslations("Properties");
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Results>({ properties: [], tenants: [] });
+  const [results, setResults] = useState<Results>(NO_RESULTS);
   const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -45,7 +55,16 @@ export function GlobalSearch() {
     return () => clearTimeout(handle);
   }, [query, open]);
 
-  const hasResults = results.properties.length > 0 || results.tenants.length > 0;
+  // Jobs and pages are matched here, by their names, without asking the server.
+  const words = query.trim().toLowerCase();
+  const tasks = QUICK_ACTIONS.filter((action) => !words || nav(action.label).toLowerCase().includes(words));
+  const pages = words ? PAGES.filter((page) => nav(page.label).toLowerCase().includes(words)) : [];
+  const hasResults = results.properties.length > 0 || results.tenants.length > 0 || results.employees.length > 0
+    || results.vouchers.length > 0 || tasks.length > 0 || pages.length > 0;
+  function go(href: string) {
+    setOpen(false);
+    router.push(href);
+  }
 
   return (
     <>
@@ -79,16 +98,34 @@ export function GlobalSearch() {
           {!isPending && query.length >= 2 && !hasResults ? (
             <CommandEmpty>{t("searchNoResults")}</CommandEmpty>
           ) : null}
+          {tasks.length > 0 ? (
+            <CommandGroup heading={nav("searchTasks")}>
+              {tasks.map((action) => (
+                <CommandItem key={action.href} value={`task-${action.href}`}
+                  onSelect={() => { if (action.opens) { setOpen(false); openTakeMoney(); } else go(action.href); }}>
+                  <action.icon className="size-4" />
+                  <span className="truncate">{nav(action.label)}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+          {pages.length > 0 ? (
+            <CommandGroup heading={nav("searchPages")}>
+              {pages.map((page) => (
+                <CommandItem key={page.href} value={`page-${page.href}`} onSelect={() => go(page.href)}>
+                  <page.icon className="size-4" />
+                  <span className="truncate">{nav(page.label)}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
           {results.properties.length > 0 ? (
             <CommandGroup heading={t("properties")}>
               {results.properties.map((p) => (
                 <CommandItem
                   key={p.id}
                   value={`property-${p.id}`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(`/properties/${p.id}`);
-                  }}
+                  onSelect={() => go(`/properties/${p.id}`)}
                 >
                   <Building2 className="size-4" />
                   <div className="min-w-0">
@@ -107,10 +144,7 @@ export function GlobalSearch() {
                 <CommandItem
                   key={tn.id}
                   value={`tenant-${tn.id}`}
-                  onSelect={() => {
-                    setOpen(false);
-                    router.push(tn.leaseId ? `/tenants/${tn.leaseId}` : "/tenants");
-                  }}
+                  onSelect={() => go(tn.leaseId ? `/tenants/${tn.leaseId}` : "/tenants")}
                 >
                   <Users className="size-4" />
                   <div className="min-w-0">
@@ -118,6 +152,32 @@ export function GlobalSearch() {
                     <p className="truncate text-xs text-muted-foreground">
                       {[tn.propertyName, tn.unitLabel ? t("searchUnit", { unit: tn.unitLabel }) : null, tn.contactInfo].filter(Boolean).join(" · ")}
                     </p>
+                  </div>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+          {results.employees.length > 0 ? (
+            <CommandGroup heading={nav("employees")}>
+              {results.employees.map((employee) => (
+                <CommandItem key={employee.id} value={`employee-${employee.id}`} onSelect={() => go(`/employees/${employee.id}`)}>
+                  <HardHat className="size-4" />
+                  <div className="min-w-0">
+                    <p className="truncate">{employee.name}{employee.status !== "ACTIVE" ? ` · ${t("searchFormerTenant")}` : ""}</p>
+                    <p className="truncate text-xs text-muted-foreground">{[employee.role, employee.propertyName].filter(Boolean).join(" · ")}</p>
+                  </div>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          ) : null}
+          {results.vouchers.length > 0 ? (
+            <CommandGroup heading={nav("expenseVouchers")}>
+              {results.vouchers.map((voucher) => (
+                <CommandItem key={voucher.id} value={`voucher-${voucher.id}`} onSelect={() => go(`/transactions/vouchers/${voucher.id}`)}>
+                  <ReceiptText className="size-4" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate"><span className="font-mono">{voucherNumber(props("expenseVoucherPrefix"), voucher.year, voucher.serial)}</span> · {voucher.payeeName ?? voucher.notes ?? ""}</p>
+                    <p className="truncate text-xs text-muted-foreground">{formatTaka(voucher.amount, 2)}{voucher.payeeName && voucher.notes ? ` · ${voucher.notes}` : ""}</p>
                   </div>
                 </CommandItem>
               ))}

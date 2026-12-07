@@ -1,8 +1,9 @@
 "use client";
 
+import { PaymentMethodPicker } from "@/components/properties/payment-method-picker";
 import type { UtilityType } from "@/generated/prisma/client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { Loader2, Printer, Search, Wallet } from "lucide-react";
 import { Link } from "@/i18n/navigation";
@@ -45,6 +46,7 @@ import { payUtilityBill } from "@/lib/actions/utility-bills";
 import { EditUtilityBillDialog } from "@/components/properties/edit-utility-bill-dialog";
 import { DeleteUtilityBillButton } from "@/components/properties/delete-utility-bill-button";
 import type { PaymentMethod } from "@/generated/prisma/enums";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 type Filter = "all" | "unpaid" | "paid";
 const ALL_PROPERTIES = "ALL";
@@ -132,8 +134,8 @@ export function PayUtilityBillButton({
   billLabel?: string;
 }) {
   const t = useTranslations("Properties");
-  const [isPending, startTransition] = useTransition();
-  const [method, setMethod] = useState("CASH");
+  const { isPending, onSubmit } = useSafeSubmit();
+  const [method, setMethod] = useState<PaymentMethod>("CASH");
   const remaining = remainingAmount(amount, paidAmount);
   // Water is company policy: always the company's own cost, tenant never
   // pays — locked here too (not just the Add Bill form), same rule enforced
@@ -151,6 +153,9 @@ export function PayUtilityBillButton({
     companyCoversRest: isWater || companyCoversRest,
   });
   const remainingAfterPayment = remainingAmount(amount, newPaidAmount);
+  // Water and the company's own bills are always its cost; only a tenant's bill is asked about.
+  const needsCompanyConfirm = companyAmount > 0 && !isWater && !paidByCompany;
+  const [askCompany, setAskCompany] = useState(false);
 
   return (
     <Dialog>
@@ -186,13 +191,21 @@ export function PayUtilityBillButton({
           {billLabel ? <p className="text-sm text-muted-foreground">{billLabel}</p> : null}
         </DialogHeader>
         <form
-          action={(formData: FormData) => startTransition(() => payUtilityBill(formData))}
+          onSubmit={(event) => {
+            // The company taking on the rest of a tenant's bill is asked once more, with the amount.
+            if (needsCompanyConfirm && !askCompany) {
+              event.preventDefault();
+              setAskCompany(true);
+              return;
+            }
+            onSubmit(payUtilityBill)(event);
+          }}
           className="flex flex-col gap-3"
         >
           <input type="hidden" name="billId" value={billId} />
           <input type="hidden" name="propertyId" value={propertyId} />
           <input type="hidden" name="returnTo" value={returnTo} />
-          <input type="hidden" name="method" value={method} />
+          <input type="hidden" name="method" value={tenantAmountNum > 0 ? method : "NONE"} />
           <input type="hidden" name="tenantAmount" value={tenantAmountNum} />
           <input
             type="hidden"
@@ -215,7 +228,7 @@ export function PayUtilityBillButton({
                   step="any"
                   min={0}
                   value={tenantAmount}
-                  onChange={(e) => setTenantAmount(e.target.value)}
+                  onChange={(e) => { setTenantAmount(e.target.value); setAskCompany(false); }}
                 />
               </FormField>
               <label
@@ -225,7 +238,7 @@ export function PayUtilityBillButton({
                 <Checkbox
                   id="utilityCompanyCoversRest"
                   checked={companyCoversRest}
-                  onCheckedChange={(checked) => setCompanyCoversRest(checked === true)}
+                  onCheckedChange={(checked) => { setCompanyCoversRest(checked === true); setAskCompany(false); }}
                 />
                 {t("companyCoversRestLabel")}
               </label>
@@ -255,39 +268,19 @@ export function PayUtilityBillButton({
               </p>
             ) : null}
           </div>
-          <FormField label={t("paymentMethod")} htmlFor="payMethod">
-            <Select
-              value={method}
-              onValueChange={(v) => setMethod(v ?? "NONE")}
-              items={[
-                { value: "NONE", label: t("noPaymentRecord") },
-                { value: "CASH", label: t("paymentMethodCash") },
-                { value: "BKASH", label: t("paymentMethodBkash") },
-                { value: "NAGAD", label: t("paymentMethodNagad") },
-                { value: "BANK", label: t("paymentMethodBank") },
-                { value: "OTHER", label: t("paymentMethodOther") },
-              ]}
-            >
-              <SelectTrigger id="payMethod" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="NONE">{t("noPaymentRecord")}</SelectItem>
-                <SelectItem value="CASH">{t("paymentMethodCash")}</SelectItem>
-                <SelectItem value="BKASH">{t("paymentMethodBkash")}</SelectItem>
-                <SelectItem value="NAGAD">{t("paymentMethodNagad")}</SelectItem>
-                <SelectItem value="BANK">{t("paymentMethodBank")}</SelectItem>
-                <SelectItem value="OTHER">{t("paymentMethodOther")}</SelectItem>
-              </SelectContent>
-            </Select>
-          </FormField>
+          {tenantAmountNum > 0 ? <PaymentMethodPicker value={method} onChange={setMethod} /> : null}
+          {askCompany ? (
+            <p role="alert" className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+              {t("companyCoversRestConfirm", { amount: formatTaka(companyAmount) })}
+            </p>
+          ) : null}
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" />}>
               {t("cancel")}
             </DialogClose>
             <Button type="submit" disabled={isPending || (tenantAmountNum <= 0 && companyAmount <= 0)}>
               {isPending ? <Loader2 className="size-4 animate-spin" /> : null}
-              {t("payBill")}
+              {askCompany ? t("companyCoversRestYes") : t("payBill")}
             </Button>
           </DialogFooter>
         </form>
@@ -346,10 +339,10 @@ export function UtilityBillsTable({
   );
 
   const bySearch = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim().normalize("NFC").toLowerCase();
     if (!q) return byProperty;
     return byProperty.filter((b) =>
-      `${b.propertyName ?? ""} ${b.unitLabel ?? ""} ${b.tenantName ?? ""}`.toLowerCase().includes(q)
+      `${b.propertyName ?? ""} ${b.unitLabel ?? ""} ${b.tenantName ?? ""}`.normalize("NFC").toLowerCase().includes(q)
     );
   }, [byProperty, query]);
 

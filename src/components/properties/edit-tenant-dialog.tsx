@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -27,7 +27,9 @@ import { FormField } from "@/components/properties/form-field";
 import { DocumentUploadField } from "@/components/properties/document-upload-field";
 import { updateTenantLease } from "@/lib/actions/tenants";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
+import { formatTaka } from "@/lib/format";
 import { earliestRentChangeMonth } from "@/lib/rent-terms";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 export function EditTenantDialog({
   leaseId,
@@ -65,7 +67,7 @@ export function EditTenantDialog({
   returnTo?: string;
 }) {
   const t = useTranslations("Properties");
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit();
   const [tenantType, setTenantType] = useState<"INDIVIDUAL" | "BUSINESS">(initialTenantType);
   const [stopServiceCharge, setStopServiceCharge] = useState(false);
   const earliestRentEffectiveMonth = earliestRentChangeMonth(dhakaTodayISO(), rentEffectiveMonth);
@@ -81,7 +83,7 @@ export function EditTenantDialog({
           <DialogTitle>{t("editTenantTitle")}</DialogTitle>
         </DialogHeader>
         <form
-          action={(formData: FormData) => startTransition(() => updateTenantLease(formData))}
+          onSubmit={onSubmit(updateTenantLease)}
           className="grid gap-3 sm:grid-cols-2"
         >
           <input type="hidden" name="leaseId" value={leaseId} />
@@ -151,28 +153,12 @@ export function EditTenantDialog({
             />
           </FormField>
 
-          <FormField label={t("leaseMonthlyRent")} htmlFor="editTenantRent" required>
-            <Input
-              id="editTenantRent"
-              name="monthlyRentAmount"
-              type="number"
-              step="any"
-              min={0}
-              required
-              defaultValue={monthlyRentAmount}
-            />
-          </FormField>
-          <FormField label={t("rentEffectiveMonth")} htmlFor="editTenantRentEffectiveMonth" required>
-            <Input
-              id="editTenantRentEffectiveMonth"
-              name="rentEffectiveMonth"
-              type="month"
-              min={earliestRentEffectiveMonth}
-              defaultValue={earliestRentEffectiveMonth}
-              required
-            />
-            <p className="mt-1 text-xs text-muted-foreground">{t("rentEffectiveMonthHint")}</p>
-          </FormField>
+          {/* Rent is changed in one place only ("ভাড়া বদলান"); this form keeps it as it is. */}
+          <input type="hidden" name="monthlyRentAmount" value={monthlyRentAmount} />
+          <input type="hidden" name="rentEffectiveMonth" value={earliestRentEffectiveMonth} />
+          <p className="rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground sm:col-span-2">
+            {t("editTenantRentElsewhere", { amount: formatTaka(monthlyRentAmount) })}
+          </p>
           <FormField label={t("initialDownpayment")} htmlFor="editTenantInitialDownpayment">
             <Input
               id="editTenantInitialDownpayment"
@@ -183,21 +169,9 @@ export function EditTenantDialog({
               defaultValue={initialDownpaymentAmount}
             />
           </FormField>
-          <FormField
-            label={t("downpaymentBalance")}
-            htmlFor="editTenantCurrentDownpayment"
-            className="sm:col-span-2"
-          >
-            <Input
-              id="editTenantCurrentDownpayment"
-              name="currentDownpaymentBalance"
-              type="number"
-              step="any"
-              min={0}
-              defaultValue={currentDownpaymentBalance}
-            />
-            <p className="mt-1 text-xs text-primary">{t("currentTenantBalanceHint")}</p>
-          </FormField>
+          <p className="rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground sm:col-span-2">
+            {t("downpaymentBalanceReadOnly", { amount: formatTaka(currentDownpaymentBalance) })}
+          </p>
 
           {/* Set before service charge became its own monthly bill: it can only be kept or stopped. */}
           {initialServiceChargeType ? (

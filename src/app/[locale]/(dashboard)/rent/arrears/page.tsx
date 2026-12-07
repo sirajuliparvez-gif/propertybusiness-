@@ -35,6 +35,8 @@ export default async function RentArrearsPage({ searchParams }: {
   if (report.query) returnParams.set("q", report.query);
   if (report.includeSettled) returnParams.set("show", "all");
   const filterClass = "h-10 w-full min-w-0 rounded-lg border bg-card px-3 text-sm";
+  // Rent owed by tenants who have left, shown apart inside the total.
+  const departedDue = report.rows.filter((row) => row.status !== "ACTIVE").reduce((sum, row) => sum + row.totals.remaining, 0);
   return <div className="flex min-w-0 flex-col gap-5">
     <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
       <Button variant="outline" render={<Link href="/rent" />} nativeButton={false}><ArrowLeft className="size-4" />{p("rentCollectionTitle")}</Button>
@@ -77,6 +79,7 @@ export default async function RentArrearsPage({ searchParams }: {
       <dl className={clean.overview}>
         <div><dt>{t("totalOutstanding")}</dt><dd className={clean.mainBalance}>{formatTaka(report.totals.remaining)}</dd></div>
         <div><dt>{t("overdue")}</dt><dd>{formatTaka(report.totals.overdue)}</dd></div>
+        {departedDue > 0 && <div><dt>{t("departedDue")}</dt><dd>{formatTaka(departedDue)}</dd></div>}
         <div className={clean.count}><dt className="sr-only">{t("show")}</dt><dd>{t("tenantCount", { count: report.owingTenants })}{report.includeSettled ? ` · ${t("includeSettled")}` : ""}</dd></div>
       </dl>
       <div className={clean.printNotes}>

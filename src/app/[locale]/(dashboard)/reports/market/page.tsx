@@ -79,7 +79,7 @@ export default async function MonthlyMarketReportPage({
               </select>
             </label>
             <label className="grid gap-1.5 text-sm font-medium">
-              {t("rentMonthFilter")}
+              {t("cashMonthFilter")}
               <input type="month" name="month" defaultValue={month} max={currentMonth} required className={filterClass} />
             </label>
             <Button type="submit">{t("marketReportApply")}</Button>

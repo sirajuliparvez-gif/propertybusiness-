@@ -18,7 +18,7 @@ export async function importDataAction(formData: FormData): Promise<ImportResult
     throw new Error("একটি Excel ফাইল আপলোড করুন");
   }
   if (file.size > MAX_IMPORT_BYTES) {
-    throw new Error("ফাইলটি অনেক বড় (সর্বোচ্চ ১০ MB)");
+    throw new Error("ফাইলটি অনেক বড় (সর্বোচ্চ 10 MB)");
   }
   const buffer = Buffer.from(await file.arrayBuffer());
   const result = await importWorkbook(buffer, file.name, user.id);

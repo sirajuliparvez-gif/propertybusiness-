@@ -1,8 +1,7 @@
 "use client";
 
-import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
-import { useTranslations, useFormatter, useLocale } from "next-intl";
+import { useTranslations, useLocale } from "next-intl";
 import {
   Wallet,
   Zap,
@@ -16,14 +15,16 @@ import {
   CircleCheck,
   ListChecks,
   ChevronRight,
+  Bell,
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import { Link } from "@/i18n/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { RecordTenantRentPaymentDialog } from "@/components/properties/record-tenant-rent-payment-dialog";
+import { TakeMoneyButton } from "@/components/properties/rent-bill-row-actions";
 import { RecordPayrollPaymentDialog } from "@/components/properties/record-payroll-payment-dialog";
 import { PayUtilityBillButton } from "@/components/properties/utility-bills-table";
-import { formatTaka, monthLabel } from "@/lib/format";
+import { formatDate, formatTaka, monthLabel } from "@/lib/format";
 import type { ActionRequiredData } from "@/lib/dashboard-data";
 
 function EmptyState({ label }: { label: string }) {
@@ -43,12 +44,18 @@ function Row({
   right,
   badge,
   renderAction,
+  href,
+  action,
 }: {
   title: string;
   subtitle: string;
   right?: string;
   badge?: { label: string; tone: "destructive" | "warning" };
+  // The whole row opens a payment form.
   renderAction?: (content: ReactNode) => ReactNode;
+  // The whole row opens this page (a tenant's own page); `action` sits beside it.
+  href?: string;
+  action?: ReactNode;
 }) {
   const content = (
     <>
@@ -71,10 +78,20 @@ function Row({
             {badge.label}
           </Badge>
         ) : null}
-        {renderAction ? <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : null}
+        {renderAction || href ? <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : null}
       </span>
     </>
   );
+  if (href) {
+    return (
+      <li className="-mx-2 flex items-center gap-2">
+        <Link href={href} className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-muted/60">
+          {content}
+        </Link>
+        {action}
+      </li>
+    );
+  }
   return (
     <li className={renderAction ? "-mx-2 [&>button]:rounded-md [&>button]:px-2 [&>button]:hover:bg-muted/60" : "flex items-center gap-3 py-2.5"}>
       {renderAction ? renderAction(content) : content}
@@ -82,8 +99,6 @@ function Row({
   );
 }
 
-// Only tabs about money owed get a red count; reminders (documents, agreements) stay grey.
-const MONEY_TABS = new Set(["rentDue", "utilityDue", "payrollDue", "downpaymentExhausted"]);
 
 type PaymentTab = "rentDue" | "utilityDue" | "payrollDue";
 
@@ -93,7 +108,6 @@ export function ActionRequired({ data, month, initialTab }: {
   initialTab?: string;
 }) {
   const t = useTranslations("Dashboard");
-  const format = useFormatter();
   const locale = useLocale();
   const tp = useTranslations("Properties");
   const returnTo = (tab: PaymentTab) => `/?month=${month}&dues=${tab}#action-required`;
@@ -123,20 +137,12 @@ export function ActionRequired({ data, month, initialTab }: {
                 title={r.tenantName}
                 subtitle={`${r.propertyName} · ${r.unitLabel} · ${monthLabel(r.month, locale)}`}
                 right={formatTaka(r.amount)}
-                renderAction={r.amount > 0 ? (content) => (
-                  <RecordTenantRentPaymentDialog
-                    propertyId={r.propertyId}
-                    tenantLeaseId={r.tenantLeaseId}
-                    tenantName={r.tenantName}
-                    propertyName={r.propertyName}
-                    unitLabel={r.unitLabel}
-                    initialBillingMonth={r.month}
-                    monthlyRentAmount={r.dueAmount}
-                    paymentProgress={[{ month: r.month, dueAmount: r.dueAmount, paidAmount: r.paidAmount }]}
-                    returnTo={returnTo("rentDue")}
-                    variant="row"
-                    rowContent={content}
-                    triggerLabel={`${tp("collectRent")} · ${r.tenantName} · ${monthLabel(r.month, locale)}`}
+                href={`/tenants/${r.tenantLeaseId}`}
+                action={r.amount > 0 ? (
+                  <TakeMoneyButton
+                    leaseId={r.tenantLeaseId}
+                    month={r.month}
+                    label={tp("rentBillReceive")}
                   />
                 ) : undefined}
                 badge={{
@@ -202,8 +208,9 @@ export function ActionRequired({ data, month, initialTab }: {
                 key={d.id}
                 title={d.tenantName}
                 subtitle={`${d.propertyName} · ${d.unitLabel}`}
+                href={`/tenants/${d.id}`}
                 right={formatTaka(d.balance)}
-                badge={{ label: t("overdue"), tone: "destructive" }}
+                badge={{ label: t("downpaymentExhausted"), tone: "warning" }}
               />
             ))}
           </ul>
@@ -245,126 +252,15 @@ export function ActionRequired({ data, month, initialTab }: {
           </ul>
         ),
     },
-    {
-      key: "vacantUnits",
-      label: t("vacantUnitsTab"),
-      icon: DoorOpen,
-      count: data.counts.vacantUnits,
-      render: () =>
-        data.vacantUnits.length === 0 ? (
-          <EmptyState label={t("noItems")} />
-        ) : (
-          <ul className="divide-y">
-            {data.vacantUnits.map((u) => (
-              <Row key={u.id} title={`${u.propertyName} · ${u.unitLabel}`} subtitle={u.unitTypeLabel} />
-            ))}
-          </ul>
-        ),
-    },
-    {
-      key: "agreementsExpiring",
-      label: t("agreementsExpiring"),
-      icon: FileClock,
-      count: data.counts.agreementsExpiring,
-      render: () =>
-        data.agreementsExpiring.length === 0 ? (
-          <EmptyState label={t("noItems")} />
-        ) : (
-          <ul className="divide-y">
-            {data.agreementsExpiring.map((a) => (
-              <Row
-                key={a.id}
-                title={a.propertyName}
-                subtitle={format.dateTime(a.endDate, { dateStyle: "medium" })}
-                badge={{ label: t("dueSoon"), tone: "warning" }}
-              />
-            ))}
-          </ul>
-        ),
-    },
-    {
-      key: "tenantLeaseExpiring",
-      label: t("tenantLeaseExpiring"),
-      icon: CalendarClock,
-      count: data.counts.tenantLeaseExpiring,
-      render: () =>
-        data.tenantLeaseExpiring.length === 0 ? (
-          <EmptyState label={t("noItems")} />
-        ) : (
-          <ul className="divide-y">
-            {data.tenantLeaseExpiring.map((l) => (
-              <Row
-                key={l.id}
-                title={l.tenantName}
-                subtitle={`${l.propertyName} · ${l.unitLabel}`}
-                right={format.dateTime(l.endDate, { dateStyle: "medium" })}
-                badge={{ label: t("dueSoon"), tone: "warning" }}
-              />
-            ))}
-          </ul>
-        ),
-    },
-    {
-      key: "missingDocuments",
-      label: t("missingDocuments"),
-      icon: FileWarning,
-      count: data.counts.missingDocuments,
-      render: () =>
-        data.missingDocuments.length === 0 ? (
-          <EmptyState label={t("noItems")} />
-        ) : (
-          <ul className="divide-y">
-            {data.missingDocuments.map((m) => (
-              <Row
-                key={m.id}
-                title={m.label}
-                subtitle={t(m.reason)}
-                badge={{ label: t("overdue"), tone: "destructive" }}
-              />
-            ))}
-          </ul>
-        ),
-    },
-    {
-      key: "guestStays",
-      label: t("guestCheckInOut"),
-      icon: BedDouble,
-      count: data.guestCheckIns.length + data.guestCheckOuts.length,
-      render: () =>
-        data.guestCheckIns.length === 0 && data.guestCheckOuts.length === 0 ? (
-          <EmptyState label={t("noItems")} />
-        ) : (
-          <ul className="divide-y">
-            {data.guestCheckIns.map((g) => (
-              <Row
-                key={`in-${g.id}`}
-                title={g.guestName}
-                subtitle={`${g.propertyName} · ${g.unitLabel}`}
-                badge={{ label: t("checkIn"), tone: "warning" }}
-              />
-            ))}
-            {data.guestCheckOuts.map((g) => (
-              <Row
-                key={`out-${g.id}`}
-                title={g.guestName}
-                subtitle={`${g.propertyName} · ${g.unitLabel}`}
-                badge={{ label: t("checkOut"), tone: "warning" }}
-              />
-            ))}
-          </ul>
-        ),
-    },
   ];
 
-  // Money first; paperwork (missing documents) last so it doesn't crowd out what's owed.
-  tabs.sort((a, b) => Number(a.key === "missingDocuments") - Number(b.key === "missingDocuments"));
   const selectedTab = tabs.find((tab) => tab.key === initialTab)?.key ?? "rentDue";
 
   return (
     <Card id="action-required">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <span className="flex size-7 items-center justify-center rounded-lg bg-linear-to-br from-warning/25 to-warning/5 text-warning">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-warning/12 text-warning">
             <ListChecks className="size-3.5" />
           </span>
           {t("actionRequired")}
@@ -383,10 +279,7 @@ export function ActionRequired({ data, month, initialTab }: {
                   <tab.icon className="size-3.5" />
                   {tab.label}
                   {tab.count > 0 ? (
-                    <Badge className={cn(
-                      "ml-0.5 h-4 min-w-4 justify-center rounded-full px-1 text-[10px] border-transparent",
-                      MONEY_TABS.has(tab.key) ? "bg-destructive/15 text-destructive" : "bg-muted text-muted-foreground",
-                    )}>
+                    <Badge className="ml-0.5 h-4 min-w-4 justify-center rounded-full border-transparent bg-destructive/15 px-1 text-[10px] text-destructive">
                       {tab.count}
                     </Badge>
                   ) : null}
@@ -400,6 +293,151 @@ export function ActionRequired({ data, month, initialTab }: {
             </TabsContent>
           ))}
         </Tabs>
+      </CardContent>
+    </Card>
+  );
+}
+
+// Things to keep in mind that are not money owed: shown folded, one line each, under the money.
+export function Reminders({ data }: { data: ActionRequiredData }) {
+  const t = useTranslations("Dashboard");
+  const locale = useLocale();
+  const items = [
+  {
+    key: "vacantUnits",
+    label: t("vacantUnitsTab"),
+    icon: DoorOpen,
+    count: data.counts.vacantUnits,
+    render: () =>
+      data.vacantUnits.length === 0 ? (
+        <EmptyState label={t("noItems")} />
+      ) : (
+        <ul className="divide-y">
+          {data.vacantUnits.map((u) => (
+            <Row key={u.id} href="/vacant-units" title={`${u.propertyName} · ${u.unitLabel}`} subtitle={u.unitTypeLabel} />
+          ))}
+        </ul>
+      ),
+  },
+  {
+    key: "agreementsExpiring",
+    label: t("agreementsExpiring"),
+    icon: FileClock,
+    count: data.counts.agreementsExpiring,
+    render: () =>
+      data.agreementsExpiring.length === 0 ? (
+        <EmptyState label={t("noItems")} />
+      ) : (
+        <ul className="divide-y">
+          {data.agreementsExpiring.map((a) => (
+            <Row
+              key={a.id}
+              title={a.propertyName}
+              subtitle={formatDate(a.endDate, locale)}
+              badge={{ label: t("dueSoon"), tone: "warning" }}
+            />
+          ))}
+        </ul>
+      ),
+  },
+  {
+    key: "tenantLeaseExpiring",
+    label: t("tenantLeaseExpiring"),
+    icon: CalendarClock,
+    count: data.counts.tenantLeaseExpiring,
+    render: () =>
+      data.tenantLeaseExpiring.length === 0 ? (
+        <EmptyState label={t("noItems")} />
+      ) : (
+        <ul className="divide-y">
+          {data.tenantLeaseExpiring.map((l) => (
+            <Row
+              key={l.id}
+              href={`/tenants/${l.id}`}
+              title={l.tenantName}
+              subtitle={`${l.propertyName} · ${l.unitLabel}`}
+              right={formatDate(l.endDate, locale)}
+              badge={{ label: t("dueSoon"), tone: "warning" }}
+            />
+          ))}
+        </ul>
+      ),
+  },
+  {
+    key: "missingDocuments",
+    label: t("missingDocuments"),
+    icon: FileWarning,
+    count: data.counts.missingDocuments,
+    render: () =>
+      data.missingDocuments.length === 0 ? (
+        <EmptyState label={t("noItems")} />
+      ) : (
+        <ul className="divide-y">
+          {data.missingDocuments.map((m) => (
+            <Row
+              key={m.id}
+              title={m.label}
+              subtitle={t(m.reason)}
+              badge={{ label: t("missingBadge"), tone: "warning" }}
+            />
+          ))}
+        </ul>
+      ),
+  },
+  {
+    key: "guestStays",
+    label: t("guestCheckInOut"),
+    icon: BedDouble,
+    count: data.guestCheckIns.length + data.guestCheckOuts.length,
+    render: () =>
+      data.guestCheckIns.length === 0 && data.guestCheckOuts.length === 0 ? (
+        <EmptyState label={t("noItems")} />
+      ) : (
+        <ul className="divide-y">
+          {data.guestCheckIns.map((g) => (
+            <Row
+              key={`in-${g.id}`}
+              title={g.guestName}
+              subtitle={`${g.propertyName} · ${g.unitLabel}`}
+              badge={{ label: t("checkIn"), tone: "warning" }}
+            />
+          ))}
+          {data.guestCheckOuts.map((g) => (
+            <Row
+              key={`out-${g.id}`}
+              title={g.guestName}
+              subtitle={`${g.propertyName} · ${g.unitLabel}`}
+              badge={{ label: t("checkOut"), tone: "warning" }}
+            />
+          ))}
+        </ul>
+      ),
+  },
+  ].filter((item) => item.count > 0);
+  if (!items.length) return null;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+            <Bell className="size-3.5" />
+          </span>
+          {t("remindersTitle")}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="divide-y">
+        {items.map((item) => (
+          <details key={item.key} className="group py-1">
+            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md py-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+              <item.icon className="size-4 text-muted-foreground" />
+              <span className="flex-1">{item.label}</span>
+              <Badge className="border-transparent bg-muted text-muted-foreground">{item.count}</Badge>
+              <ChevronRight aria-hidden className="size-4 text-muted-foreground transition-transform group-open:rotate-90" />
+            </summary>
+            <div className="pb-2 ps-6">{item.render()}</div>
+          </details>
+        ))}
       </CardContent>
     </Card>
   );

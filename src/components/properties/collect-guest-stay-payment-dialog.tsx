@@ -1,7 +1,7 @@
 "use client";
 
 import { dhakaTodayISO } from "@/lib/dhaka-time";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
 import { recordGuestStayPayment } from "@/lib/actions/guest-stays";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 export function CollectGuestStayPaymentDialog({
   guestStayId,
@@ -39,7 +40,7 @@ export function CollectGuestStayPaymentDialog({
   iconOnly?: boolean;
 }) {
   const t = useTranslations("Properties");
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit();
   const [method, setMethod] = useState("CASH");
   const [amount, setAmount] = useState(String(defaultAmount || ""));
   const todayValue = dhakaTodayISO();
@@ -64,7 +65,7 @@ export function CollectGuestStayPaymentDialog({
           <DialogTitle>{t("collectPayment")}</DialogTitle>
         </DialogHeader>
         <form
-          action={(formData: FormData) => startTransition(() => recordGuestStayPayment(formData))}
+          onSubmit={onSubmit(recordGuestStayPayment)}
           className="flex flex-col gap-3"
         >
           <input type="hidden" name="guestStayId" value={guestStayId} />

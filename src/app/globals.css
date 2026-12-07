@@ -176,7 +176,8 @@
   [data-testid="invoice"],
   [data-testid="money-receipt"],
   [data-testid="owner-report"],
-  [data-testid="issued-rent-bill-copy"] {
+  [data-testid="issued-rent-bill-copy"],
+  [data-testid="expense-voucher-print"] {
     --foreground: #000;
     --card-foreground: #000;
     --muted-foreground: #333;
@@ -249,15 +250,6 @@
   .rent-bill-a5 .rent-bill-cut-line { display: none; }
 }
 
-/* Monthly collection statements repeat headings and keep tenant rows intact. */
-@page monthlyRentReport { size: A4 landscape; margin: 12mm; }
-@media print {
-  .monthly-rent-report { page: monthlyRentReport; }
-  .monthly-rent-report thead { display: table-header-group; }
-  .monthly-rent-report tfoot { display: table-row-group; }
-  .monthly-rent-report tr { break-inside: avoid; }
-  .monthly-rent-report th, .monthly-rent-report td { overflow-wrap: anywhere; }
-}
 
 /* Keep printed memos compact and let longer arrears tables flow across pages. */
 @media print {
@@ -335,6 +327,8 @@
   }
   .rent-bill-cut-line > svg { flex: none; width: 4mm; height: 4mm; }
   .rent-bill-cut-line::after { content: ""; flex: 1; border-top: 1px dashed currentColor; }
+  /* Print-all page: every bill starts on a fresh sheet. */
+  .rent-bill-bulk > .print-invoice-a4 + .print-invoice-a4 { break-before: page; }
 }
 
 [data-slot="sidebar-inset"]:has([data-tenant-invoice-page]) > [data-dashboard-topbar] {
@@ -395,4 +389,87 @@ main:has(> [data-rent-bill-embed]) {
     height: 7mm;
     border-bottom: 1px dashed #64748b;
   }
+}
+
+/* Owner and monthly rent reports on paper: headings repeat on each page, the total prints once at
+   the end, rows stay whole. (Page size comes from ReportPrintMetadata.) */
+@media print {
+  :is(.owner-report, .monthly-rent-report) thead { display: table-header-group; }
+  :is(.owner-report, .monthly-rent-report) tfoot { display: table-row-group; }
+  :is(.owner-report, .monthly-rent-report) tr { break-inside: avoid; }
+  :is(.owner-report, .monthly-rent-report) :is(h2, h3) { break-after: avoid; }
+}
+
+/* Expense bill (voucher): one A5 page, upright. */
+/* Expense voucher: A5 landscape holds the office copy alone; A4 holds the office copy and the
+   payee's copy, each on half the sheet. Both halves have the same shape, so one layout fits both. */
+@page expenseVoucherA5 {
+  size: A5 landscape;
+  margin: 6mm;
+  @top-left { content: ""; }
+  @top-right { content: ""; }
+  @bottom-left { content: ""; }
+  @bottom-right { content: ""; }
+}
+
+@media print {
+  .print-invoice-a4.expense-voucher-a5 { page: expenseVoucherA5; }
+  html:has(.expense-voucher-a5) { page: expenseVoucherA5; }
+  .print-invoice-a4.expense-voucher-a4 { page: invoiceA4; }
+  html:has(.expense-voucher-a4) { page: invoiceA4; }
+
+  .expense-voucher-copy {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    min-height: 128mm;
+    break-inside: avoid;
+  }
+  .expense-voucher-a5 .expense-voucher-copy { min-height: 134mm; }
+  .expense-voucher-copy > .expense-voucher { flex: 1; display: flex; flex-direction: column; }
+  .expense-voucher-copy--fit1 { zoom: 0.9; }
+  .expense-voucher-copy--fit2 { zoom: 0.8; }
+  .expense-voucher-crowded .expense-voucher-copy:first-child { break-after: page; }
+  .expense-voucher-crowded .expense-voucher-cut-line { display: none; }
+
+  .expense-voucher {
+    border: 1px solid #234c74;
+    border-radius: 0;
+    padding: 3mm 4mm;
+    font-size: 9pt;
+    line-height: 1.25;
+  }
+  .expense-voucher .text-xs { font-size: 7.5pt; line-height: 1.2; }
+  .expense-voucher .text-base, .expense-voucher .text-lg { font-size: 11pt; line-height: 1.2; }
+  .expense-voucher > * { margin-block: 0 !important; }
+  .expense-voucher > * + * { margin-top: 5px !important; }
+  .expense-voucher > :first-child { padding-bottom: 4px; gap: 8px; }
+  .expense-voucher > :first-child img { width: 34px; height: 34px; }
+  .expense-voucher > :first-child p.text-lg { font-size: 12pt; }
+  .expense-voucher-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px 12px; }
+  .expense-voucher-fields + .expense-voucher-words + .expense-voucher-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .expense-voucher-fields > .sm\:col-span-3 { grid-column: 1 / -1; }
+  .expense-voucher-items th, .expense-voucher-items td { padding-block: 2px; font-size: 8.5pt; }
+  .expense-voucher-items tr { break-inside: avoid; }
+  .expense-voucher-words { padding-block: 3px; }
+  /* The signatures sit at the bottom of the half sheet, whatever the number of lines. */
+  .expense-voucher-signatures { margin-top: auto !important; padding-top: 4mm; }
+  .expense-voucher-stamp { width: 13mm; height: 13mm; }
+  .expense-voucher-signatures .mb-6 { margin-bottom: 4mm; }
+
+  .expense-voucher-copy-label {
+    justify-content: space-between;
+    font-size: 7.5pt;
+    font-weight: 600;
+    margin-bottom: 1mm;
+  }
+  .expense-voucher-cut-line {
+    display: flex;
+    align-items: center;
+    gap: 2mm;
+    margin-block: 3mm;
+    color: #333;
+  }
+  .expense-voucher-cut-line > svg { flex: none; width: 4mm; height: 4mm; }
+  .expense-voucher-cut-line::after { content: ""; flex: 1; border-top: 1px dashed currentColor; }
 }

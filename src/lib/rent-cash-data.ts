@@ -19,7 +19,12 @@ export async function getRentReceipts(month: string, tenantLeaseId?: string) {
         select: {
           month: true,
           tenantLeaseId: true,
-          tenantLease: { select: { tenant: { select: { name: true } }, unit: { select: { label: true } } } },
+          tenantLease: {
+            select: {
+              tenant: { select: { name: true } },
+              unit: { select: { label: true, unitType: { select: { property: { select: { id: true, name: true } } } } } },
+            },
+          },
         },
       },
     },
@@ -28,6 +33,8 @@ export async function getRentReceipts(month: string, tenantLeaseId?: string) {
     leaseId: rentPayment.tenantLeaseId,
     tenantName: rentPayment.tenantLease.tenant.name,
     unitLabel: rentPayment.tenantLease.unit.label,
+    propertyId: rentPayment.tenantLease.unit.unitType.property.id,
+    propertyName: rentPayment.tenantLease.unit.unitType.property.name,
     forMonth: rentPayment.month,
     amount: Number(amount),
     paidOn: date,
@@ -48,4 +55,44 @@ export async function getBillCash(month: string, tenantLeaseId?: string) {
     _sum: { amount: true },
   });
   return Number(_sum.amount ?? 0);
+}
+
+// Bill money that arrived in `month`, one row per payment, with the shop it came from. The
+// reports show it in its own column beside the rent. A payment not tied to a tenant is left out.
+export async function getBillReceipts(month: string) {
+  const { start, end } = resolveListMonth(month);
+  const lease = {
+    select: {
+      id: true,
+      tenant: { select: { name: true } },
+      unit: { select: { label: true, unitType: { select: { property: { select: { id: true, name: true } } } } } },
+    },
+  } as const;
+  const rows = await prisma.transaction.findMany({
+    where: {
+      type: { in: ["UTILITY_REIMBURSEMENT_FROM_TENANT", "UTILITY_PROFIT_FROM_TENANT"] },
+      direction: "INCOMING",
+      date: { gte: start, lt: end },
+    },
+    orderBy: { date: "asc" },
+    select: {
+      amount: true,
+      date: true,
+      tenantLease: lease,
+      utilityBill: { select: { type: true, tenantLease: lease } },
+    },
+  });
+  return rows.flatMap(({ amount, date, tenantLease, utilityBill }) => {
+    const from = tenantLease ?? utilityBill?.tenantLease;
+    return from ? [{
+      leaseId: from.id,
+      tenantName: from.tenant.name,
+      unitLabel: from.unit.label,
+      propertyId: from.unit.unitType.property.id,
+      propertyName: from.unit.unitType.property.name,
+      billType: utilityBill?.type ?? null,
+      amount: Number(amount),
+      paidOn: date,
+    }] : [];
+  });
 }

@@ -46,7 +46,7 @@ export default async function MonthlySalaryReportPage({ searchParams }: { search
         </div>
       </header>
       <dl className={styles.summary}>
-        {[[t("invoiceSalaryDueLabel"), formatTaka(totals.due)], [t("invoiceSalaryPaidLabel"), formatTaka(totals.paid)], [t("salaryReportOutstanding"), formatTaka(totals.remaining)], [t("salaryReportPendingStaff"), new Intl.NumberFormat(locale === "bn" ? "bn-BD" : "en-US").format(totals.unpaidStaff)]].map(([label, value], index) =>
+        {[[t("invoiceSalaryDueLabel"), formatTaka(totals.due)], [t("invoiceSalaryPaidLabel"), formatTaka(totals.paid)], [t("salaryReportOutstanding"), formatTaka(totals.remaining)], [t("salaryReportPendingStaff"), new Intl.NumberFormat(locale === "bn" ? "bn-BD-u-nu-latn" : "en-US").format(totals.unpaidStaff)]].map(([label, value], index) =>
           <div key={label} className={styles.metric}><dt>{label}</dt><dd className={index === 1 ? styles.collected : index === 2 ? styles.remaining : undefined}>{value}</dd></div>)}
       </dl>
       <p className={styles.note}>{t("salaryReportBasis")}</p>

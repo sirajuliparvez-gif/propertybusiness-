@@ -110,3 +110,29 @@ export function summarizeOwnerReport(rows: OwnerReportRow[], months: string[]) {
     }),
   };
 }
+
+export type LandlordRentMonth = {
+  propertyName: string;
+  // The agreement's fixed rent, or null when the owner is paid shop by shop.
+  fixedRent: number | null;
+  shopRents: number[];
+  // What was recorded as paid for this month, whenever it was paid.
+  paidForMonth: number;
+};
+
+// Costs of a month that are not paid yet: what is still owed to the landlords and staff, and
+// company bills of the month. Shown beside the report only; a payment counts as a cost in the
+// month it is made, so nothing here is taken off this month's net.
+export function unpaidMonthCosts(landlords: LandlordRentMonth[], salaryLeft: number, billsLeft: number) {
+  const landlordRent = landlords
+    .map((landlord) => {
+      const due = toPaisa(landlord.fixedRent ?? landlord.shopRents.reduce((sum, rent) => sum + rent, 0));
+      return { propertyName: landlord.propertyName, amount: Math.max(0, due - toPaisa(landlord.paidForMonth)) / 100 };
+    })
+    .filter((line) => line.amount > 0)
+    .sort((a, b) => a.propertyName.localeCompare(b.propertyName, "bn"));
+  const salary = Math.max(0, toPaisa(salaryLeft)) / 100;
+  const bills = Math.max(0, toPaisa(billsLeft)) / 100;
+  const total = (landlordRent.reduce((sum, line) => sum + toPaisa(line.amount), 0) + toPaisa(salary) + toPaisa(bills)) / 100;
+  return { landlordRent, salary, bills, total };
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import { UnitOverridesTable } from "@/components/properties/unit-overrides-table
 import { isHotelType } from "@/lib/property-types";
 import { updateUnitType } from "@/lib/actions/properties";
 import type { PropertyDetail } from "@/lib/properties-data";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 export function EditUnitTypeDialog({
   propertyId,
@@ -32,7 +33,7 @@ export function EditUnitTypeDialog({
   totalUnitCount: number;
 }) {
   const t = useTranslations("Properties");
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit();
   const [sizeValue, setSizeValue] = useState(unitType.sizeValue != null ? String(unitType.sizeValue) : "");
   const [sizeUnit, setSizeUnit] = useState(unitType.sizeUnit ?? "sqft");
   const [ownerRentAmount, setOwnerRentAmount] = useState(
@@ -61,10 +62,9 @@ export function EditUnitTypeDialog({
     ownerDownpayment:
       u.overrides.ownerDownpaymentAmount != null ? String(u.overrides.ownerDownpaymentAmount) : "",
     tenantRent: u.overrides.tenantDefaultRentAmount != null ? String(u.overrides.tenantDefaultRentAmount) : "",
-    // For a unit with a current tenant, this column edits that tenant's
-    // actual live lease balance (tenantLeaseId set below) instead of the
-    // unit's future-tenant default — see UnitOverridesTable's tenantLeaseId
-    // handling for why these can't share the same "just a default" behavior.
+    // For a unit with a current tenant, this column shows that tenant's live
+    // advance (tenantLeaseId set below), read-only, instead of the unit's
+    // future-tenant default. It is corrected on the tenant's page.
     tenantDownpayment: u.currentTenant
       ? String(u.currentTenant.currentDownpaymentBalance)
       : u.overrides.tenantDefaultDownpaymentAmount != null
@@ -88,7 +88,7 @@ export function EditUnitTypeDialog({
           <DialogTitle>{t("editUnitType")}</DialogTitle>
         </DialogHeader>
         <form
-          action={(formData: FormData) => startTransition(() => updateUnitType(formData))}
+          onSubmit={onSubmit(updateUnitType)}
           className="grid gap-3 sm:grid-cols-2"
         >
           <input type="hidden" name="propertyId" value={propertyId} />

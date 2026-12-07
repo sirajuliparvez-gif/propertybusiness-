@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dashboardLedgerTotals, dashboardRentCollection, dashboardRentDueRows, departedRentDue, type DashboardLease } from "@/lib/dashboard-ledger";
+import { dashboardLedgerTotals, dashboardRentCollection, dashboardRentDueRows, departedLeaseDue, departedRentDue, type DashboardLease, type DepartedLease } from "@/lib/dashboard-ledger";
 
 const lease = (overrides: Partial<DashboardLease> = {}): DashboardLease => ({
   id: "lease", propertyId: "property", tenantName: "Tenant", propertyName: "Property", unitLabel: "1",
@@ -55,11 +55,34 @@ test("rent still recorded as owed by a tenant who moved out stays in the outstan
   assert.deepEqual(departedRentDue([], now), { overdue: 0, pastDue: 0 });
   // Before the 10th the current month is owed but not yet past due.
   assert.deepEqual(departedRentDue(owed, new Date(2026, 10, 5)), { overdue: 20000, pastDue: 15000 });
-  const totals = dashboardLedgerTotals([], [], now, owed);
+  // Without a move-out day only the written months count.
+  const unknownEnd = departed({ endedAt: null, payments: owed });
+  const totals = dashboardLedgerTotals([], [], now, [unknownEnd]);
   assert.equal(totals.totalOverdueRent, 20000);
   assert.equal(totals.totalPastDueRent, 20000);
-  const withActive = dashboardLedgerTotals([lease()], [], now, owed);
+  assert.equal(totals.departedPastDueRent, 20000);
+  const withActive = dashboardLedgerTotals([lease()], [], now, [unknownEnd]);
   assert.ok(withActive.totalOverdueRent > 20000);
+  assert.equal(withActive.departedPastDueRent, 20000);
+});
+
+function departed(overrides: Partial<DepartedLease> = {}): DepartedLease {
+  return { startDate: new Date(2026, 8, 1), endedAt: new Date(2026, 10, 20), monthlyRentAmount: 1000,
+    serviceChargeType: null, serviceChargeValue: null, rentRates: [], payments: [], ...overrides };
+}
+
+test("a tenant who moved out owes every month through the move-out month, as the arrears report says", () => {
+  const now = new Date(2026, 11, 20);
+  // Left in November with nothing written down: October and November are owed (September is before the ledger starts).
+  assert.deepEqual(departedLeaseDue([departed()], now), { overdue: 2000, pastDue: 2000 });
+  // A written month keeps what was written, and nothing is owed after the move-out month.
+  const paidOctober = { id: "oct", month: "2026-10", dueAmount: 1000, paidAmount: 1000, status: "PAID" as const, dueDate: new Date(2026, 9, 10), paidAt: null };
+  assert.deepEqual(departedLeaseDue([departed({ payments: [paidOctober] })], now), { overdue: 1000, pastDue: 1000 });
+  // Before the 10th of the month after, the move-out month is owed but not yet past due.
+  assert.deepEqual(departedLeaseDue([departed({ endedAt: new Date(2026, 11, 2) })], new Date(2026, 11, 5)), { overdue: 3000, pastDue: 2000 });
+  // A month written down after the move-out month still counts.
+  const lateDecember = { id: "dec", month: "2026-12", dueAmount: 500, paidAmount: 0, status: "UNPAID" as const, dueDate: new Date(2026, 11, 10), paidAt: null };
+  assert.deepEqual(departedLeaseDue([departed({ payments: [lateDecember] })], now), { overdue: 2500, pastDue: 2500 });
 });
 
 test("dashboard collection rate is collected money over due money", () => {

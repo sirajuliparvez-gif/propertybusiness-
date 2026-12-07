@@ -11,6 +11,7 @@ import {
   FileText,
   Printer,
   History,
+  ChevronDown,
 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,8 @@ import { InitialAvatar } from "@/components/properties/initial-avatar";
 import { StatusPill, isRentSettled, rentPillStatus } from "@/components/properties/status-pill";
 import { StatTile } from "@/components/stat-tile";
 import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
+import { MoveOutAllDialog } from "@/components/properties/move-out-all-dialog";
+import { prisma } from "@/lib/prisma";
 import { ShiftTenantDialog } from "@/components/properties/shift-tenant-dialog";
 import { ReactivateLeaseButton } from "@/components/properties/reactivate-lease-button";
 import { SettleDepositDialog } from "@/components/properties/settle-deposit-dialog";
@@ -28,6 +31,10 @@ import { EditMoveOutDateDialog } from "@/components/properties/edit-move-out-dat
 import { getCurrentUser } from "@/lib/auth/session";
 import { ChangeTenantRentDialog } from "@/components/properties/change-tenant-rent-dialog";
 import { EditTenantDialog } from "@/components/properties/edit-tenant-dialog";
+import { AdjustDepositDialog } from "@/components/properties/adjust-deposit-dialog";
+import { RecordTenantRentPaymentDialog } from "@/components/properties/record-tenant-rent-payment-dialog";
+import { TakeMoneyButton } from "@/components/properties/rent-bill-row-actions";
+import { MergeTenantDialog } from "@/components/properties/merge-tenant-dialog";
 import { EditRentPaymentDialog } from "@/components/properties/edit-rent-payment-dialog";
 import { DeleteRentPaymentButton } from "@/components/properties/delete-rent-payment-button";
 import { AddRentArrearsDialog } from "@/components/properties/add-rent-arrears-dialog";
@@ -41,6 +48,7 @@ import { paymentMethodLabel } from "@/lib/payment-method";
 import { dhakaISO, dhakaTodayISO } from "@/lib/dhaka-time";
 import { earliestRentChangeMonth } from "@/lib/rent-terms";
 import { previousPaymentMonth } from "@/lib/payment-month";
+import { RememberVisit } from "@/lib/recent-pages";
 
 export default async function TenantProfilePage({
   params,
@@ -53,9 +61,28 @@ export default async function TenantProfilePage({
   const locale = await getLocale();
   const [tenant, currentUser] = await Promise.all([getTenantProfile(id), getCurrentUser()]);
   if (!tenant) notFound();
+  // Units this tenant still rents in this market; with more than one, they can all be emptied at once.
+  const activeUnitCount = tenant.leaseStatus === "ACTIVE"
+    ? await prisma.tenantLease.count({
+        where: { tenantId: tenant.tenantId, status: "ACTIVE", unit: { unitType: { propertyId: tenant.propertyId } } },
+      })
+    : 0;
 
   const isFormer = tenant.leaseStatus !== "ACTIVE";
   const currentMonth = dhakaTodayISO().slice(0, 7);
+  // Every shop this person has rented, in any market, so one person is read on one page.
+  const personLeases = await prisma.tenantLease.findMany({
+    where: { tenantId: tenant.tenantId, unit: { unitType: { property: { deletedAt: null } } } },
+    orderBy: [{ status: "asc" }, { startDate: "desc" }],
+    select: {
+      id: true, status: true, startDate: true, movedOutAt: true, endDate: true, monthlyRentAmount: true,
+      unit: { select: { label: true, unitType: { select: { property: { select: { name: true } } } } } },
+      rentRates: {
+        where: { effectiveMonth: { lte: currentMonth } },
+        orderBy: { effectiveMonth: "desc" }, take: 1, select: { monthlyRentAmount: true },
+      },
+    },
+  });
   // Rate rows are ordered by effective month in the tenant profile query.
   const rentHistory = tenant.rentRates.flatMap((rate, index, rates) => {
     const previousRent = rates[index - 1]?.monthlyRentAmount;
@@ -85,6 +112,8 @@ export default async function TenantProfilePage({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4">
+      <RememberVisit kind="tenant" href={`/tenants/${id}`} label={tenant.tenantName}
+        detail={`${tenant.propertyName} · ${tenant.unitLabel}`} />
       <div className="flex items-center gap-2">
         <Button
           variant="ghost"
@@ -100,7 +129,7 @@ export default async function TenantProfilePage({
         </span>
       </div>
 
-      <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-linear-to-br from-primary/8 via-card to-card p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-card p-5">
         <div className="flex items-center gap-4">
           <InitialAvatar name={tenant.tenantName} className="size-14 text-lg" />
           <div>
@@ -134,13 +163,10 @@ export default async function TenantProfilePage({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {!isFormer ? <TakeMoneyButton leaseId={tenant.id} month={currentMonth} primary /> : null}
           <Button variant="outline" render={<Link href={`/tenants/${tenant.id}/invoice`} />} nativeButton={false}>
             <Printer className="size-3.5" />
-            {t("invoiceLabel")}
-          </Button>
-          <Button variant="outline" render={<Link href={`/tenants/${tenant.id}/history`} />} nativeButton={false}>
-            <History className="size-3.5" />
-            {history("open")}
+            {t("invoicePrintBill")}
           </Button>
           <EditTenantDialog
             leaseId={tenant.id}
@@ -160,48 +186,150 @@ export default async function TenantProfilePage({
             notes={tenant.notes}
             returnTo={`/tenants/${tenant.id}`}
           />
-          {!isFormer ? (
-            <Button variant="outline" render={<Link href={`/rent?tenant=${encodeURIComponent(tenant.id)}`} />} nativeButton={false}>
-              <Wallet className="size-3.5" />
-              {t("openRentCollection")}
-            </Button>
-          ) : null}
-          {!isFormer && previousMonthSettled ? (
-            <Button variant="outline" size="sm" render={<a href="#payment-history" />} nativeButton={false}>
-              <History className="size-3.5" />
-              {t("viewPreviousMonthPayment")}
-            </Button>
-          ) : null}
         </div>
       </div>
 
-      {!isFormer ? (
-        <section aria-labelledby="rent-account-tools" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-muted/30 px-4 py-3">
-          <h2 id="rent-account-tools" className="text-sm font-semibold">{t("rentAccountTools")}</h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <ChangeTenantRentDialog
-              leaseId={tenant.id}
-              currentRent={tenant.monthlyRentAmount}
-              configuredRent={tenant.configuredMonthlyRentAmount}
-              earliestMonth={earliestRentChangeMonth(dhakaTodayISO(), tenant.latestRentEffectiveMonth)}
-            />
-            {leaseStartMonth <= previousMonth ? (
-              <AddRentArrearsDialog
-                tenantLeaseId={tenant.id}
-                monthlyDueAmount={tenant.monthlyRentAmount + tenant.serviceChargeAmount}
-                leaseStartMonth={leaseStartMonth}
-                returnTo={`/tenants/${tenant.id}`}
-              />
-            ) : null}
-            <CorrectHistoricalRentDialog
-              tenantLeaseId={tenant.id}
-              leaseStartMonth={leaseStartMonth}
-              currentMonthlyRent={tenant.monthlyRentAmount}
-              returnTo={`/tenants/${tenant.id}`}
-            />
-          </div>
-        </section>
+      {personLeases.length > 1 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">{t("personShopsTitle", { count: personLeases.length })}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="divide-y">
+              {personLeases.map((lease) => {
+                const here = lease.id === tenant.id;
+                const left = lease.status !== "ACTIVE";
+                const endedAt = lease.movedOutAt ?? lease.endDate;
+                const rent = Number(lease.rentRates[0]?.monthlyRentAmount ?? lease.monthlyRentAmount);
+                return (
+                  <li key={lease.id}>
+                    <Link
+                      href={`/tenants/${lease.id}`}
+                      aria-current={here ? "page" : undefined}
+                      className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md px-2 py-2.5 text-sm hover:bg-muted ${here ? "bg-primary/8 font-semibold" : ""}`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <Building2 className="size-4 text-muted-foreground" />
+                        {lease.unit.unitType.property.name} · <span className="font-mono">{lease.unit.label}</span>
+                        {here ? <Badge variant="outline">{t("personShopsHere")}</Badge> : null}
+                      </span>
+                      <span className="flex items-center gap-2 tabular-nums text-muted-foreground">
+                        {rent > 0 && !left ? <span>{t("personShopsRent", { amount: formatTaka(rent) })}</span> : null}
+                        {left ? (
+                          <Badge className="border-transparent bg-muted text-muted-foreground">
+                            {endedAt ? t("personShopsLeftOn", { date: formatDate(endedAt, locale) }) : t("vacatedLabel")}
+                          </Badge>
+                        ) : (
+                          <Badge className="border-transparent bg-success/15 text-success">{t("personShopsActive")}</Badge>
+                        )}
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </CardContent>
+        </Card>
       ) : null}
+
+      {/* Everything but the three everyday buttons, out of the way until asked for. */}
+      <details className="group rounded-lg border bg-muted/30 px-4 py-3">
+        <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+          <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+          {t("moreTenantActions")}
+        </summary>
+        <div className="mt-3 grid gap-4">
+          {!isFormer ? (
+            <>
+              <div className="grid gap-2">
+                <p className="text-xs font-semibold text-muted-foreground">{t("rentAccountTools")}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ChangeTenantRentDialog
+                    leaseId={tenant.id}
+                    currentRent={tenant.monthlyRentAmount}
+                    configuredRent={tenant.configuredMonthlyRentAmount}
+                    earliestMonth={earliestRentChangeMonth(dhakaTodayISO(), tenant.latestRentEffectiveMonth)}
+                  />
+                  {leaseStartMonth <= previousMonth ? (
+                    <AddRentArrearsDialog
+                      tenantLeaseId={tenant.id}
+                      monthlyDueAmount={tenant.monthlyRentAmount + tenant.serviceChargeAmount}
+                      leaseStartMonth={leaseStartMonth}
+                      returnTo={`/tenants/${tenant.id}`}
+                    />
+                  ) : null}
+                  <CorrectHistoricalRentDialog
+                    tenantLeaseId={tenant.id}
+                    leaseStartMonth={leaseStartMonth}
+                    currentMonthlyRent={tenant.monthlyRentAmount}
+                    returnTo={`/tenants/${tenant.id}`}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-2">
+                <p className="text-xs font-semibold text-muted-foreground">{t("shopActions")}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ShiftTenantDialog
+                    leaseId={tenant.id}
+                    propertyId={tenant.propertyId}
+                    tenantName={tenant.tenantName}
+                    currentDownpaymentBalance={tenant.currentDownpaymentBalance}
+                    dues={tenant.overdueMonths}
+                    startDate={tenant.startDate}
+                  />
+                  <VacateTenantDialog
+                    leaseId={tenant.id}
+                    propertyId={tenant.propertyId}
+                    tenantName={tenant.tenantName}
+                    unitLabel={tenant.unitLabel}
+                    currentDownpaymentBalance={tenant.currentDownpaymentBalance}
+                    dues={tenant.overdueMonths}
+                    startDate={tenant.startDate}
+                    returnTo="/tenants"
+                  />
+                  {activeUnitCount > 1 ? (
+                    <MoveOutAllDialog
+                      tenantId={tenant.tenantId}
+                      propertyId={tenant.propertyId}
+                      tenantName={tenant.tenantName}
+                      unitCount={activeUnitCount}
+                    />
+                  ) : null}
+                </div>
+              </div>
+            </>
+          ) : null}
+          <div className="grid gap-2">
+            <p className="text-xs font-semibold text-muted-foreground">{t("otherActions")}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" render={<Link href={`/tenants/${tenant.id}/history`} />} nativeButton={false}>
+                <History className="size-3.5" />
+                {history("open")}
+              </Button>
+              {!isFormer && previousMonthSettled ? (
+                <Button variant="outline" render={<a href="#payment-history" />} nativeButton={false}>
+                  <History className="size-3.5" />
+                  {t("viewPreviousMonthPayment")}
+                </Button>
+              ) : null}
+              {!isFormer ? (
+                <Button variant="outline" render={<Link href={`/rent?tenant=${encodeURIComponent(tenant.id)}`} />} nativeButton={false}>
+                  <Wallet className="size-3.5" />
+                  {t("openRentCollection")}
+                </Button>
+              ) : null}
+              {currentUser?.role === "ADMIN" ? (
+                <MergeTenantDialog
+                  tenantId={tenant.tenantId}
+                  propertyId={tenant.propertyId}
+                  tenantName={tenant.tenantName}
+                  contactInfo={tenant.contactInfo}
+                />
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </details>
 
       <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${hasDownpaymentHistory ? "xl:grid-cols-4" : "lg:grid-cols-3"}`}>
         <StatTile
@@ -344,28 +472,6 @@ export default async function TenantProfilePage({
                 <ReactivateLeaseButton leaseId={tenant.id} propertyId={tenant.propertyId} tenantName={tenant.tenantName} />
               </div>
             ) : null}
-            {!isFormer ? (
-              <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
-                <ShiftTenantDialog
-                  leaseId={tenant.id}
-                  propertyId={tenant.propertyId}
-                  tenantName={tenant.tenantName}
-                  currentDownpaymentBalance={tenant.currentDownpaymentBalance}
-                  dues={tenant.overdueMonths}
-                  startDate={tenant.startDate}
-                />
-                <VacateTenantDialog
-                  leaseId={tenant.id}
-                  propertyId={tenant.propertyId}
-                  tenantName={tenant.tenantName}
-                  unitLabel={tenant.unitLabel}
-                  currentDownpaymentBalance={tenant.currentDownpaymentBalance}
-                  dues={tenant.overdueMonths}
-                  startDate={tenant.startDate}
-                  returnTo="/tenants"
-                />
-              </div>
-            ) : null}
           </CardContent>
         </Card>
 
@@ -417,8 +523,22 @@ export default async function TenantProfilePage({
       </div>
 
       {hasDownpaymentHistory ? <Card>
-        <CardHeader>
+        <CardHeader className="flex-row items-center justify-between space-y-0">
           <CardTitle className="text-base">{t("downpaymentDetailsSection")}</CardTitle>
+          {isFormer ? null : (
+            <div className="flex flex-wrap justify-end gap-2">
+              {tenant.currentDownpaymentBalance > 0 ? (
+                <RecordTenantRentPaymentDialog deductFromAdvance
+                  propertyId={tenant.propertyId} tenantLeaseId={tenant.id} tenantName={tenant.tenantName}
+                  propertyName={tenant.propertyName} unitLabel={tenant.unitLabel}
+                  monthlyRentAmount={tenant.monthlyRentAmount} currentDownpaymentBalance={tenant.currentDownpaymentBalance}
+                  serviceChargeType={tenant.serviceChargeType} serviceChargeValue={tenant.serviceChargeValue}
+                  rentRates={tenant.rentRates} paymentProgress={tenant.paymentProgress}
+                  returnTo={`/tenants/${tenant.id}`} triggerLabel={t("deductFromAdvanceTitle")} />
+              ) : null}
+              <AdjustDepositDialog leaseId={tenant.id} balance={tenant.currentDownpaymentBalance} />
+            </div>
+          )}
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="grid grid-cols-3 gap-3 text-sm">
@@ -596,7 +716,7 @@ export default async function TenantProfilePage({
                           {p.isVirtual
                             ? t("noRecordYet")
                             : p.status === "ADJUSTED_FROM_DOWNPAYMENT"
-                              ? t("adjustFromDownpayment")
+                              ? t("adjustedFromDownpayment")
                               : paymentMethodLabel(t, p.method)}
                           {p.paidAt ? ` · ${formatDate(p.paidAt, locale)}` : ""}
                         </p>
@@ -662,7 +782,7 @@ export default async function TenantProfilePage({
                       {p.isVirtual ? (
                         <span className="text-xs italic">{t("noRecordYet")}</span>
                       ) : p.status === "ADJUSTED_FROM_DOWNPAYMENT" ? (
-                        <span className="text-xs font-medium text-primary">{t("adjustFromDownpayment")}</span>
+                        <span className="text-xs font-medium text-primary">{t("adjustedFromDownpayment")}</span>
                       ) : (
                         paymentMethodLabel(t, p.method)
                       )}

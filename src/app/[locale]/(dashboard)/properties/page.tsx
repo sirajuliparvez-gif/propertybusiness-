@@ -1,13 +1,17 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Plus } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
-import { getPropertiesList } from "@/lib/properties-data";
+import { getDeletedProperties, getPropertiesList } from "@/lib/properties-data";
 import { PropertiesGrid } from "@/components/properties/properties-grid";
+import { RestorePropertyButton } from "@/components/properties/restore-property-button";
+import { requireCurrentUser } from "@/lib/auth/session";
+import { formatDate } from "@/lib/format";
 
 export default async function PropertiesPage() {
-  const t = await getTranslations("Properties");
-  const properties = await getPropertiesList();
+  const [t, locale, user, properties, deleted] = await Promise.all([
+    getTranslations("Properties"), getLocale(), requireCurrentUser(), getPropertiesList(), getDeletedProperties(),
+  ]);
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-6">
@@ -27,6 +31,24 @@ export default async function PropertiesPage() {
       </div>
 
       <PropertiesGrid properties={properties} />
+
+      {deleted.length ? (
+        <details className="rounded-lg border bg-card p-4 text-sm">
+          <summary className="cursor-pointer font-medium">{t("deletedPropertiesTitle", { count: deleted.length })}</summary>
+          <p className="mt-2 text-xs text-muted-foreground">{t("deletedPropertiesHint")}</p>
+          <ul className="mt-3 divide-y">
+            {deleted.map((property) => (
+              <li key={property.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div>
+                  <p className="font-medium">{property.name}</p>
+                  <p className="text-xs text-muted-foreground">{t("deletedOn", { date: formatDate(property.deletedAt!, locale) })}</p>
+                </div>
+                {user.role === "ADMIN" ? <RestorePropertyButton propertyId={property.id} name={property.name} /> : null}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
     </div>
   );
 }

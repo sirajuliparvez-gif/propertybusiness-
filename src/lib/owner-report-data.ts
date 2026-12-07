@@ -2,7 +2,8 @@ import { getTotalOutstanding } from "@/lib/dashboard-data";
 import { addMonthsToMonthStr } from "@/lib/rent-balances";
 import { resolveListMonth } from "@/lib/list-month";
 import { getMonthlyRentReport } from "@/lib/monthly-rent-report-data";
-import { summarizeOwnerReport } from "@/lib/owner-report";
+import { summarizeOwnerReport, unpaidMonthCosts } from "@/lib/owner-report";
+import { getMonthlySalaryReport } from "@/lib/monthly-salary-report-data";
 import { buildOwnerShopReport } from "@/lib/owner-shop-report";
 import { prisma } from "@/lib/prisma";
 import { getAllTenantsData } from "@/lib/tenants-data";
@@ -14,14 +15,16 @@ export async function getOwnerReport(requestedMonth?: string) {
   const month = scope.selectedMonth ?? scope.currentMonth;
   const months = Array.from({ length: TREND_MONTHS }, (_, i) => addMonthsToMonthStr(month, i - TREND_MONTHS + 1));
   const monthEnd = resolveListMonth(month).end;
-  const [transactions, rent, outstanding, tenantData, first, units, bills] = await Promise.all([
+  const monthStart = resolveListMonth(month).start;
+  const [transactions, rent, outstanding, tenantData, first, units, bills, landlords, salary, companyBills] = await Promise.all([
     prisma.transaction.findMany({
       where: { date: { gte: resolveListMonth(months[0]).start, lt: monthEnd } },
       select: {
         type: true, amount: true, date: true, propertyId: true, unitId: true, tenantLeaseId: true, notes: true,
-        property: { select: { name: true } }, utilityBill: { select: { type: true, tenantLeaseId: true } },
+        property: { select: { name: true } }, utilityBill: { select: { type: true, tenantLeaseId: true, month: true } },
+        ownerRentPayment: { select: { month: true } },
         rentPayment: { select: { tenantLeaseId: true } }, unit: { select: { label: true } },
-        payrollRecord: { select: { employee: { select: { name: true } } } },
+        payrollRecord: { select: { month: true, employee: { select: { name: true } } } },
       },
     }),
     getMonthlyRentReport(month),
@@ -40,6 +43,28 @@ export async function getOwnerReport(requestedMonth?: string) {
       where: { month, paidByCompany: false },
       select: { tenantLeaseId: true, unitId: true, amount: true, paidAmount: true },
     }),
+    // Landlord agreements running in the month, with what was paid for that month.
+    prisma.ownerLeaseAgreement.findMany({
+      where: {
+        startDate: { lt: monthEnd },
+        // An ended agreement with no end date written is left out: there is no telling when it ended.
+        OR: [{ endDate: null, status: "ACTIVE" }, { endDate: { gte: monthStart } }],
+        property: { deletedAt: null },
+      },
+      select: {
+        fixedMonthlyRentAmount: true,
+        ownerRentPayments: { where: { month }, select: { paidAmount: true } },
+        property: {
+          select: {
+            name: true,
+            unitTypes: { select: { ownerRentAmount: true, units: { select: { ownerRentAmount: true } } } },
+          },
+        },
+      },
+    }),
+    getMonthlySalaryReport(month),
+    // Bills of the month the company pays itself.
+    prisma.utilityBill.findMany({ where: { month, paidByCompany: true }, select: { amount: true, paidAmount: true } }),
   ]);
 
   const summary = summarizeOwnerReport(transactions.map((t) => ({
@@ -86,6 +111,7 @@ export async function getOwnerReport(requestedMonth?: string) {
       leaseId: t.rentPayment?.tenantLeaseId ?? t.tenantLeaseId ?? t.utilityBill?.tenantLeaseId ?? null,
       billType: t.utilityBill?.type ?? null,
       detail: [t.unit?.label, t.payrollRecord?.employee.name, t.notes].filter(Boolean).join(" · "),
+      forMonth: t.ownerRentPayment?.month ?? t.payrollRecord?.month ?? t.utilityBill?.month ?? null,
     })),
   });
 
@@ -97,7 +123,21 @@ export async function getOwnerReport(requestedMonth?: string) {
     previousProfit: months[months.length - 2] >= oldest ? summary.trend[summary.trend.length - 2].profit : null,
     trend: summary.trend.filter((point) => point.month >= oldest || point.month === month),
     rent: rent.totals,
+    // Rent money that came in this month, each with the month whose rent it paid.
+    receivedRent: rent.received,
     outstanding,
+    // Costs of this month not paid yet. Not taken off the net: a payment counts in the month it is made.
+    unpaidCosts: unpaidMonthCosts(
+      landlords.map((agreement) => ({
+        propertyName: agreement.property.name,
+        fixedRent: agreement.fixedMonthlyRentAmount == null ? null : Number(agreement.fixedMonthlyRentAmount),
+        shopRents: agreement.property.unitTypes.flatMap((type) =>
+          type.units.map((unit) => Number(unit.ownerRentAmount ?? type.ownerRentAmount ?? 0))),
+        paidForMonth: agreement.ownerRentPayments.reduce((sum, payment) => sum + Number(payment.paidAmount), 0),
+      })),
+      salary.month === month ? salary.totals.remaining : 0,
+      companyBills.reduce((sum, bill) => sum + Math.max(0, Number(bill.amount) - Number(bill.paidAmount)), 0),
+    ),
     topOwing: [...owing.values()].sort((a, b) => b.amount - a.amount),
   };
 }

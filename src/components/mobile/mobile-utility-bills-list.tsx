@@ -38,9 +38,9 @@ export function MobileUtilityBillsList({
   const [query, setQuery] = useState("");
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim().normalize("NFC").toLowerCase();
     const searched = q
-      ? bills.filter((b) => `${b.propertyName ?? ""} ${b.unitLabel ?? ""} ${b.tenantName ?? ""}`.toLowerCase().includes(q))
+      ? bills.filter((b) => `${b.propertyName ?? ""} ${b.unitLabel ?? ""} ${b.tenantName ?? ""}`.normalize("NFC").toLowerCase().includes(q))
       : bills;
     if (filter === "unpaid") return searched.filter((b) => b.status !== "PAID");
     if (filter === "paid") return searched.filter((b) => b.status === "PAID");
