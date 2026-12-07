@@ -21,6 +21,7 @@ const ACTION_KEYS: Record<string, string> = {
   "lease.reactivate": "auditActLeaseReactivate",
   "unit.status": "auditActUnitStatus",
   "import.run": "auditActImport",
+  "tenant.merge": "auditActTenantMerge",
 };
 
 const LIMIT = 200;

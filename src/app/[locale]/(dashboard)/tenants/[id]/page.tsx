@@ -28,6 +28,7 @@ import { EditMoveOutDateDialog } from "@/components/properties/edit-move-out-dat
 import { getCurrentUser } from "@/lib/auth/session";
 import { ChangeTenantRentDialog } from "@/components/properties/change-tenant-rent-dialog";
 import { EditTenantDialog } from "@/components/properties/edit-tenant-dialog";
+import { MergeTenantDialog } from "@/components/properties/merge-tenant-dialog";
 import { EditRentPaymentDialog } from "@/components/properties/edit-rent-payment-dialog";
 import { DeleteRentPaymentButton } from "@/components/properties/delete-rent-payment-button";
 import { AddRentArrearsDialog } from "@/components/properties/add-rent-arrears-dialog";
@@ -160,6 +161,14 @@ export default async function TenantProfilePage({
             notes={tenant.notes}
             returnTo={`/tenants/${tenant.id}`}
           />
+          {currentUser?.role === "ADMIN" ? (
+            <MergeTenantDialog
+              tenantId={tenant.tenantId}
+              propertyId={tenant.propertyId}
+              tenantName={tenant.tenantName}
+              contactInfo={tenant.contactInfo}
+            />
+          ) : null}
           {!isFormer ? (
             <Button variant="outline" render={<Link href={`/rent?tenant=${encodeURIComponent(tenant.id)}`} />} nativeButton={false}>
               <Wallet className="size-3.5" />
