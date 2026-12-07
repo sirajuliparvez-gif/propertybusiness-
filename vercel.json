@@ -1,3 +1,6 @@
 {
-  "regions": ["sin1"]
+  "regions": ["sin1"],
+  "crons": [
+    { "path": "/api/keep-alive", "schedule": "0 3 * * *" }
+  ]
 }
