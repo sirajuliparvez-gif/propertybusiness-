@@ -21,6 +21,23 @@ export async function confirmRentBillPrint(
   arrearsIds: string[] = [],
 ) {
   await requireCurrentUser();
+  if (!await recordBillPrint(tenantLeaseId, month, previousRevision, selected, preview, arrearsIds)) return false;
+  const locale = await getLocale();
+  revalidatePath(`/${locale}/rent`);
+  revalidatePath(`/${locale}/rent/${tenantLeaseId}/invoice`);
+  return true;
+}
+
+// Records that a bill was printed, if what was printed is still what the bill comes to.
+async function recordBillPrint(
+  tenantLeaseId: string,
+  month: string,
+  previousRevision: number,
+  selected: RentBillPrintRowKey[],
+  preview: string,
+  arrearsIds: string[],
+) {
+  if (typeof tenantLeaseId !== "string" || !Array.isArray(selected) || typeof preview !== "string") return false;
   if (!isPaymentMonth(month) || month > dhakaTodayISO().slice(0, 7) ||
       !Number.isSafeInteger(previousRevision) || previousRevision < 0) return false;
   const tenant = await getTenantProfile(tenantLeaseId);
@@ -42,14 +59,48 @@ export async function confirmRentBillPrint(
   } catch {
     return false;
   }
-  const locale = await getLocale();
-  revalidatePath(`/${locale}/rent`);
-  revalidatePath(`/${locale}/rent/${tenantLeaseId}/invoice`);
   return true;
+}
+
+// The print-all page: records every bill that was printed. Returns the shop and month
+// ("leaseId|month") of every bill that changed in the meantime and so was not recorded.
+export async function confirmRentBillPrints(bills: {
+  leaseId: string; month: string; revision: number; keys: RentBillPrintRowKey[]; preview: string; arrearsIds: string[];
+}[]) {
+  await requireCurrentUser();
+  if (!Array.isArray(bills) || !bills.length || bills.length > 500) return null;
+  const failed: string[] = [];
+  for (const bill of bills) {
+    const saved = await recordBillPrint(bill?.leaseId, bill?.month, bill?.revision, bill?.keys, bill?.preview, bill?.arrearsIds).catch(() => false);
+    if (!saved) failed.push(`${bill?.leaseId}|${bill?.month}`);
+  }
+  const locale = await getLocale();
+  revalidatePath(`/${locale}/rent`, "layout");
+  return { failed };
 }
 
 export async function reserveRentBillNumber(tenantLeaseId: string, month: string) {
   await requireCurrentUser();
+  return assignBillNumber(tenantLeaseId, month);
+}
+
+// The print-all page: a number for every shop and month that has none yet, in the order the bills
+// print. Keyed "leaseId|month".
+export async function reserveRentBillNumbers(bills: { leaseId: string; month: string }[]) {
+  await requireCurrentUser();
+  if (!Array.isArray(bills) || bills.length > 500 || bills.some((bill) => typeof bill?.leaseId !== "string" || typeof bill?.month !== "string")) return null;
+  const numbers: Record<string, string> = {};
+  for (const { leaseId, month } of bills) {
+    const key = `${leaseId}|${month}`;
+    if (numbers[key]) continue;
+    const number = await assignBillNumber(leaseId, month);
+    if (!number) return null;
+    numbers[key] = number;
+  }
+  return numbers;
+}
+
+async function assignBillNumber(tenantLeaseId: string, month: string) {
   if (!isPaymentMonth(month) || month !== month.trim() || month > dhakaTodayISO().slice(0, 7)) return null;
 
   return prisma.$transaction(async (tx) => {

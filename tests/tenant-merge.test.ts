@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { baseTenantNameKey, mergeContactInfo, mergedTenantFields, sortMergeChoices } from "@/lib/tenant-merge";
+import { baseTenantNameKey, inSameMarket, mergeContactInfo, mergedTenantFields, sortMergeChoices } from "@/lib/tenant-merge";
 
 test("both phone numbers are kept, and the same number only once", () => {
   assert.equal(mergeContactInfo("01720957557", "01915632697"), "01720957557, 01915632697");
@@ -29,9 +29,16 @@ test("a trailing (২) does not make a different name", () => {
 
 test("the same name comes first, then the same market", () => {
   const choices = [
-    { id: "other", name: "অন্য মার্কেট", contactInfo: null, units: ["১"], sameProperty: false },
-    { id: "market", name: "আরেক দোকান", contactInfo: null, units: ["২"], sameProperty: true },
-    { id: "twin", name: "বাংলাদেশ মেডিক্যাল সাপ্লাই (২)", contactInfo: null, units: ["৪০৮/এ"], sameProperty: true },
+    { id: "market", name: "আরেক দোকান", contactInfo: null, units: ["২"] },
+    { id: "twin", name: "বাংলাদেশ মেডিক্যাল সাপ্লাই (২)", contactInfo: null, units: ["৪০৮/এ"] },
   ];
-  assert.deepEqual(sortMergeChoices(choices, "বাংলাদেশ মেডিক্যাল সাপ্লাই").map((c) => c.id), ["twin", "market", "other"]);
+  assert.deepEqual(sortMergeChoices(choices, "বাংলাদেশ মেডিক্যাল সাপ্লাই").map((c) => c.id), ["twin", "market"]);
+});
+
+test("only names in the same market can be joined", () => {
+  assert.equal(inSameMarket(["market-3"], ["market-3"]), true);
+  assert.equal(inSameMarket(["market-3", "market-1"], ["market-3"]), true);
+  assert.equal(inSameMarket(["market-3"], ["market-1"]), false);
+  assert.equal(inSameMarket(["market-3"], ["market-3", "market-1"]), false);
+  assert.equal(inSameMarket(["market-3"], []), false);
 });

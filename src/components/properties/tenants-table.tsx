@@ -1,5 +1,6 @@
 "use client";
 
+import { dhakaTodayISO } from "@/lib/dhaka-time";
 import { useMemo, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { Printer } from "lucide-react";
@@ -17,7 +18,7 @@ import { StatusPill, isRentSettled, rentPillStatus } from "@/components/properti
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { RecordTenantRentPaymentDialog } from "@/components/properties/record-tenant-rent-payment-dialog";
+import { TakeMoneyButton } from "@/components/properties/rent-bill-row-actions";
 import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
 import { formatTaka, formatDate } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payment-method";
@@ -67,14 +68,14 @@ export function TenantsTable({
   // start. Either side of the range can be left open (only one date picked).
   // Search, property and dates apply first, so the tab counts match what is found.
   const matching = useMemo(() => {
-    const search = query.trim().toLowerCase();
+    const search = query.trim().normalize("NFC").toLowerCase();
     const rangeStart = dateFrom ? new Date(dateFrom) : null;
     const rangeEnd = dateTo ? new Date(dateTo) : null;
     if (rangeEnd) rangeEnd.setDate(rangeEnd.getDate() + 1); // inclusive of the "to" day
 
     return tenants.filter((tn) => {
       if (propertyFilter !== ALL_PROPERTIES && tn.propertyId !== propertyFilter) return false;
-      if (search && !`${tn.tenantName} ${tn.contactInfo ?? ""} ${tn.propertyName} ${tn.unitLabel}`.toLowerCase().includes(search)) return false;
+      if (search && !`${tn.tenantName} ${tn.contactInfo ?? ""} ${tn.propertyName} ${tn.unitLabel}`.normalize("NFC").toLowerCase().includes(search)) return false;
       const leaseEnd = tn.leftOn ? new Date(tn.leftOn) : null;
       const startsBeforeRangeEnds = !rangeEnd || new Date(tn.startDate) < rangeEnd;
       const endsAfterRangeStarts = !rangeStart || !leaseEnd || leaseEnd >= rangeStart;
@@ -237,7 +238,7 @@ export function TenantsTable({
                       <span className="text-muted-foreground">—</span>
                     ) : tn.rentStatus === "ADJUSTED_FROM_DOWNPAYMENT" ? (
                       <span className="text-xs font-medium text-primary">
-                        {t("adjustFromDownpayment")}
+                        {t("adjustedFromDownpayment")}
                       </span>
                     ) : (
                       <span className="text-muted-foreground">{paymentMethodLabel(t, tn.paymentMethod)}</span>
@@ -307,27 +308,8 @@ export function TenantsTable({
                       </Button> : null}
                       {isFormer ? null : (
                         <>
-                          {!showPropertyColumn ? <RecordTenantRentPaymentDialog
-                            propertyId={tn.propertyId}
-                            tenantLeaseId={tn.id}
-                            tenantName={tn.tenantName}
-                            propertyName={tn.propertyName}
-                            unitLabel={tn.unitLabel}
-                            monthlyRentAmount={tn.monthlyRentAmount}
-                            currentDownpaymentBalance={tn.currentDownpaymentBalance}
-                            serviceChargeType={tn.serviceChargeType}
-                            serviceChargeValue={tn.serviceChargeValue}
-                            rentRates={tn.rentRates}
-                            paymentProgress={tn.paymentProgress}
-                            overdueMonths={tn.overdueMonths}
-                            monthSettled={isRentSettled(tn.rentStatus, tn.overdueAmount)}
-                            iconOnly
-                            triggerLabel={
-                              isRentSettled(tn.rentStatus, tn.overdueAmount)
-                                ? t("advanceRentPayment")
-                                : t("collectRent")
-                            }
-                          /> : null}
+                          {!showPropertyColumn ? <TakeMoneyButton leaseId={tn.id} month={dhakaTodayISO().slice(0, 7)} iconOnly
+                            label={`${t("collectRent")} · ${tn.tenantName}`} /> : null}
                           <VacateTenantDialog
                             leaseId={tn.id}
                             propertyId={tn.propertyId}

@@ -18,7 +18,8 @@ export type TransactionEditErrorCode =
   | "invalidAmount"
   | "invalidDate"
   | "notFound"
-  | "notEditable";
+  | "notEditable"
+  | "voucherAmount";
 
 export type TransactionEditResult =
   | { ok: true }
@@ -73,6 +74,7 @@ export async function updateManualTransaction(
       ownerRentPaymentId: true,
       tenantLeaseId: true,
       guestStayId: true,
+      expenseVoucher: { select: { id: true, items: { select: { id: true, description: true, quantity: true, unitPrice: true } } } },
     },
   });
   if (!existing) return { ok: false, error: "notFound" };
@@ -92,9 +94,29 @@ export async function updateManualTransaction(
   const methodRaw = str(formData, "method");
   const method = PAYMENT_METHODS.find((candidate) => candidate === methodRaw) ?? null;
 
-  await prisma.transaction.update({
-    where: { id: transactionId },
-    data: { amount: amountRaw, date: new Date(dateRaw), method, notes },
+  // The expense's bill must still add up. A one-line bill follows the new amount and note;
+  // a bill of several lines cannot be split by guessing, so its amount stays as the lines say.
+  const voucher = existing.expenseVoucher;
+  const amountChanged = Math.round(amount * 100) !== Math.round(Number(existing.amount) * 100);
+  if (voucher && voucher.items.length > 1 && amountChanged) {
+    return { ok: false, error: "voucherAmount" };
+  }
+  const singleLine = voucher?.items.length === 1 ? voucher.items[0] : null;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.transaction.update({
+      where: { id: transactionId },
+      data: { amount: amountRaw, date: new Date(dateRaw), method, notes },
+    });
+    if (singleLine && (amountChanged || singleLine.description === existing.notes)) {
+      await tx.expenseVoucherItem.update({
+        where: { id: singleLine.id },
+        data: {
+          ...(amountChanged ? { quantity: 1, unitPrice: amountRaw } : {}),
+          ...(singleLine.description === existing.notes ? { description: notes.slice(0, 200) } : {}),
+        },
+      });
+    }
   });
   await recordAudit(user, {
     action: "transaction.update",
@@ -102,7 +124,7 @@ export async function updateManualTransaction(
     entityId: transactionId,
     propertyId: existing.propertyId,
     summary: `${existing.type}: ৳${existing.amount} -> ৳${amountRaw}`,
-    details: { before: existing, after: { amount: amountRaw, date: dateRaw, method, notes } },
+    details: { before: { ...existing, expenseVoucher: undefined }, after: { amount: amountRaw, date: dateRaw, method, notes } },
   });
 
   for (const path of localizedMutationPaths(locale, "/transactions")) {

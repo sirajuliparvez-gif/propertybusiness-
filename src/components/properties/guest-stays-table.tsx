@@ -274,6 +274,7 @@ export function GuestStaysTable({
                       ) : (
                         <GuestStayActions
                           guestStayId={b.id}
+                          guestName={b.guestName}
                           propertyId={b.propertyId}
                           status={b.status}
                           returnTo={showPropertyColumn ? "/guest-stays" : undefined}

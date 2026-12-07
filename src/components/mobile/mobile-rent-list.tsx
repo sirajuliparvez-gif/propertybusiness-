@@ -3,7 +3,8 @@
 import { isMonthPastDue, RENT_DUE_DAY } from "@/lib/rent-ledger";
 import { useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Search } from "lucide-react";
+import { Printer, Search } from "lucide-react";
+import { Link } from "@/i18n/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
@@ -33,7 +34,8 @@ export function MobileRentList({
   selectedMonth,
   availableMonths,
   tenantLeaseId,
-}: RentCollectionData & { tenantLeaseId?: string }) {
+  readyBills = 0,
+}: RentCollectionData & { tenantLeaseId?: string; readyBills?: number }) {
   const t = useTranslations("Properties");
   const locale = useLocale();
   const [filter, setFilter] = useState<Filter>(tenantLeaseId ? "all" : "pending");
@@ -74,11 +76,11 @@ export function MobileRentList({
           : filter === "overdue"
           ? rows.filter((p) => p.pastDueAmount > 0)
           : rows;
-    const q = query.trim().toLowerCase();
+    const q = query.trim().normalize("NFC").toLowerCase();
     if (!q) return byStatus;
     // A tenant who has already paid must still be findable while the "unpaid" tab is on.
     return rows.filter((p) =>
-      `${p.tenantName} ${p.contactInfo ?? ""} ${p.propertyName} ${p.unitLabel}`.toLowerCase().includes(q)
+      `${p.tenantName} ${p.contactInfo ?? ""} ${p.propertyName} ${p.unitLabel}`.normalize("NFC").toLowerCase().includes(q)
     );
   }, [rows, filter, query]);
 
@@ -165,6 +167,12 @@ export function MobileRentList({
         ))}
       </div>
 
+      {filter === "ready" && readyBills > 0 && !tenantLeaseId ? (
+        <Button variant="outline" className="border-success/50 text-success" nativeButton={false}
+          render={<Link href="/rent/ready-bills" />}>
+          <Printer className="size-4" />{t("rentPrintReadyBills", { count: readyBills })}
+        </Button>
+      ) : null}
       {searching ? <p className="text-xs text-muted-foreground">{t("rentSearchAllTabs")}</p> : null}
 
       {filtered.length === 0 ? (
@@ -199,7 +207,7 @@ export function MobileRentList({
                 </div>
                 <RentReceivedLines receipts={p.received} />
                 {p.lastPrintedAt || p.lastReceivedAt || p.readyAt ? (
-                  <RentBillDates readyAt={p.readyAt} lastPrintedAt={p.lastPrintedAt} lastReceivedAt={p.lastReceivedAt} />
+                  <RentBillDates readyAt={p.readyAt} readyMonth={selectedMonth} lastPrintedAt={p.lastPrintedAt} lastReceivedAt={p.lastReceivedAt} />
                 ) : null}
                 {p.shops ? (
                   <div className="flex flex-wrap items-center justify-between gap-2">

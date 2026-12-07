@@ -56,6 +56,7 @@ export function EditTransactionDialog({
     invalidDate: t("transactionEditErrInvalidDate"),
     notFound: t("transactionEditErrNotFound"),
     notEditable: t("transactionEditErrNotEditable"),
+    voucherAmount: t("transactionEditErrVoucherAmount"),
   };
   const options: { value: PaymentMethod | "NONE"; label: string }[] = [
     { value: "NONE", label: t("noPaymentRecord") },

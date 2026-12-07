@@ -4,9 +4,9 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth/session";
 import { auditSnapshot, recordAudit } from "@/lib/audit";
-import { mergedTenantFields, sortMergeChoices, type MergeChoice } from "@/lib/tenant-merge";
+import { inSameMarket, mergedTenantFields, sortMergeChoices, type MergeChoice } from "@/lib/tenant-merge";
 
-// The other tenant records the given one could be joined with, likeliest first.
+// The other tenant records in the same market the given one could be joined with, likeliest first.
 export async function listTenantMergeChoices(
   tenantId: string,
   propertyId: string,
@@ -15,10 +15,13 @@ export async function listTenantMergeChoices(
   const [self, others] = await Promise.all([
     prisma.tenant.findUnique({
       where: { id: tenantId },
-      select: { name: true, leases: { where: { status: "ACTIVE" }, select: { unit: { select: { label: true } } } } },
+      select: {
+        name: true,
+        leases: { select: { status: true, unit: { select: { label: true, unitType: { select: { propertyId: true } } } } } },
+      },
     }),
     prisma.tenant.findMany({
-      where: { id: { not: tenantId }, leases: { some: {} } },
+      where: { id: { not: tenantId }, leases: { some: { unit: { unitType: { propertyId } } } } },
       select: {
         id: true,
         name: true,
@@ -31,22 +34,25 @@ export async function listTenantMergeChoices(
     }),
   ]);
   if (!self) return { units: [], choices: [] };
+  const selfMarkets = self.leases.map((lease) => lease.unit.unitType.propertyId);
   const choices = sortMergeChoices(
-    others.map((tenant) => ({
-      id: tenant.id,
-      name: tenant.name,
-      contactInfo: tenant.contactInfo,
-      units: [...new Set(tenant.leases.filter((lease) => lease.status === "ACTIVE").map((lease) => lease.unit.label))],
-      sameProperty: tenant.leases.some((lease) => lease.unit.unitType.propertyId === propertyId),
-    })),
+    others
+      .filter((tenant) => inSameMarket(selfMarkets, tenant.leases.map((lease) => lease.unit.unitType.propertyId)))
+      .map((tenant) => ({
+        id: tenant.id,
+        name: tenant.name,
+        contactInfo: tenant.contactInfo,
+        units: [...new Set(tenant.leases.filter((lease) => lease.status === "ACTIVE").map((lease) => lease.unit.label))],
+      })),
     self.name,
   );
-  return { units: [...new Set(self.leases.map((lease) => lease.unit.label))], choices };
+  const activeUnits = self.leases.filter((lease) => lease.status === "ACTIVE").map((lease) => lease.unit.label);
+  return { units: [...new Set(activeUnits)], choices };
 }
 
 export type MergeTenantsResult =
   | { ok: true; movedUnits: number }
-  | { ok: false; error: "notFound" | "sameTenant" };
+  | { ok: false; error: "notFound" | "sameTenant" | "differentMarket" };
 
 // Moves every lease (with its rent, bills and receipts) and document of `removeTenantId`
 // onto `keepTenantId`, then deletes the empty record. Admin-only: it cannot be undone from the app.
@@ -70,14 +76,16 @@ export async function mergeTenants(formData: FormData): Promise<MergeTenantsResu
       tx.tenant.findUnique({ where: { id: keepTenantId }, select }),
       tx.tenant.findUnique({ where: { id: removeTenantId }, select }),
     ]);
-    if (!keep || !remove) return null;
+    if (!keep || !remove) return "notFound" as const;
+    const markets = (tenant: typeof keep) => tenant.leases.map((lease) => lease.unit.unitType.propertyId);
+    if (!inSameMarket(markets(keep), markets(remove))) return "differentMarket" as const;
     await tx.tenantLease.updateMany({ where: { tenantId: remove.id }, data: { tenantId: keep.id } });
     await tx.document.updateMany({ where: { tenantId: remove.id }, data: { tenantId: keep.id } });
     await tx.tenant.update({ where: { id: keep.id }, data: mergedTenantFields(keep, remove) });
     await tx.tenant.delete({ where: { id: remove.id } });
     return { keep, remove };
   }, { isolationLevel: "Serializable" });
-  if (!result) return { ok: false, error: "notFound" };
+  if (typeof result === "string") return { ok: false, error: result };
 
   const { keep, remove } = result;
   const units = remove.leases.map((lease) => lease.unit.label);

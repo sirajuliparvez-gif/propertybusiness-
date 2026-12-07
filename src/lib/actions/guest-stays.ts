@@ -45,9 +45,14 @@ export async function createGuestStay(formData: FormData) {
   const idDocumentUrl = str(formData, "idDocumentUrl");
   const idDocumentFileType = str(formData, "idDocumentFileType");
   assertAmounts(ratePerNight, totalAmount, depositAmount);
-  if (!await prisma.unit.findFirst({ where: { id: unitId, unitType: { propertyId } }, select: { id: true } })) {
-    throw new Error("Unit does not belong to this property");
-  }
+  if (checkOutDate && checkOutDate < checkInDate) throw new Error("Check-out is before check-in");
+  // A guest goes only into an open room with no tenant in it.
+  const room = await prisma.unit.findFirst({
+    where: { id: unitId, unitType: { propertyId } },
+    select: { status: true, tenantLeases: { where: { status: "ACTIVE" }, select: { id: true }, take: 1 } },
+  });
+  if (!room) throw new Error("Unit does not belong to this property");
+  if (room.status !== "ACTIVE" || room.tenantLeases.length) throw new Error("This room is not free for a guest");
 
   await prisma.$transaction(async (tx) => {
     const stay = await tx.guestStay.create({
@@ -121,6 +126,7 @@ export async function updateGuestStay(formData: FormData) {
   const numberOfGuestsRaw = str(formData, "numberOfGuests");
   const checkOutDate = str(formData, "checkOutDate");
   assertAmounts(ratePerNight, totalAmount, str(formData, "depositAmount"));
+  if (checkOutDate && checkOutDate < checkInDate) throw new Error("Check-out is before check-in");
 
   await prisma.guestStay.update({
     where: { id: guestStayId },
@@ -157,8 +163,9 @@ export async function updateGuestStayStatus(formData: FormData) {
     throw new Error("Invalid status transition");
   }
 
-  await prisma.guestStay.update({
-    where: { id: guestStayId },
+  // Only a booking still waiting changes here; one already cancelled or checked in stays as it is.
+  await prisma.guestStay.updateMany({
+    where: { id: guestStayId, status: "RESERVED" },
     data: { status: status as "CHECKED_IN" | "CANCELLED" | "NO_SHOW" },
   });
 

@@ -1,6 +1,5 @@
 "use client";
 
-import { useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { Power, UserX, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +14,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { updateEmployeeStatus, terminateEmployee } from "@/lib/actions/employees";
+import { ConfirmAction } from "@/components/confirm-action";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 export function EmployeeActions({
   employeeId,
@@ -28,7 +29,16 @@ export function EmployeeActions({
   returnTo?: string;
 }) {
   const t = useTranslations("Properties");
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit, run } = useSafeSubmit();
+
+  function switchTo(next: "ACTIVE" | "INACTIVE") {
+    const formData = new FormData();
+    formData.set("employeeId", employeeId);
+    formData.set("propertyId", propertyId ?? "");
+    formData.set("status", next);
+    if (returnTo) formData.set("returnTo", returnTo);
+    run(() => updateEmployeeStatus(formData));
+  }
 
   if (status === "TERMINATED") {
     return <span className="text-xs text-muted-foreground">—</span>;
@@ -36,24 +46,26 @@ export function EmployeeActions({
 
   return (
     <div className="flex items-center justify-end gap-1">
-      <form action={(formData: FormData) => startTransition(() => updateEmployeeStatus(formData))}>
-        <input type="hidden" name="employeeId" value={employeeId} />
-        <input type="hidden" name="propertyId" value={propertyId ?? ""} />
-        <input type="hidden" name="status" value={status === "ACTIVE" ? "INACTIVE" : "ACTIVE"} />
-        {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
-        <Button
-          type="submit"
-          variant="ghost"
-          size="icon-sm"
-          disabled={isPending}
-          title={status === "ACTIVE" ? t("deactivateEmployee") : t("activateEmployee")}
+      {status === "ACTIVE" ? (
+        // Switching off sits next to the pay button on phones, so it asks first.
+        <ConfirmAction
+          trigger={<Button type="button" variant="ghost" size="icon-sm" disabled={isPending} title={t("deactivateEmployee")} />}
+          title={t("confirmDeactivateEmployeeTitle")}
+          description={t("confirmDeactivateEmployeeDesc")}
+          confirmLabel={t("deactivateEmployee")}
+          pending={isPending}
+          onConfirm={() => switchTo("INACTIVE")}
         >
           {isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Power className="size-3.5" />}
-          <span className="sr-only">
-            {status === "ACTIVE" ? t("deactivateEmployee") : t("activateEmployee")}
-          </span>
+          <span className="sr-only">{t("deactivateEmployee")}</span>
+        </ConfirmAction>
+      ) : (
+        <Button type="button" variant="ghost" size="icon-sm" disabled={isPending} title={t("activateEmployee")}
+          onClick={() => switchTo("ACTIVE")}>
+          {isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Power className="size-3.5" />}
+          <span className="sr-only">{t("activateEmployee")}</span>
         </Button>
-      </form>
+      )}
 
       <Dialog>
         <DialogTrigger
@@ -75,7 +87,7 @@ export function EmployeeActions({
             <DialogTitle>{t("confirmTerminateTitle")}</DialogTitle>
             <DialogDescription>{t("confirmTerminateDesc")}</DialogDescription>
           </DialogHeader>
-          <form action={(formData: FormData) => startTransition(() => terminateEmployee(formData))}>
+          <form onSubmit={onSubmit(terminateEmployee)}>
             <input type="hidden" name="employeeId" value={employeeId} />
             <input type="hidden" name="propertyId" value={propertyId ?? ""} />
             {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}

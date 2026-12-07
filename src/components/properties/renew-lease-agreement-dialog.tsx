@@ -1,7 +1,7 @@
 "use client";
 
 import { dhakaTodayISO } from "@/lib/dhaka-time";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
 import { renewLeaseAgreement } from "@/lib/actions/owner-lease";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 export function RenewLeaseAgreementDialog({
   propertyId,
@@ -37,7 +38,7 @@ export function RenewLeaseAgreementDialog({
   currentFixedMonthlyRentAmount?: number | null;
 }) {
   const t = useTranslations("Properties");
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit();
   const [rentMode, setRentMode] = useState<"perUnit" | "fixed">(
     currentFixedMonthlyRentAmount != null ? "fixed" : "perUnit"
   );
@@ -55,7 +56,7 @@ export function RenewLeaseAgreementDialog({
           <DialogTitle>{t("renewLease")}</DialogTitle>
         </DialogHeader>
         <form
-          action={(formData: FormData) => startTransition(() => renewLeaseAgreement(formData))}
+          onSubmit={onSubmit(renewLeaseAgreement)}
           className="grid gap-3"
         >
           <input type="hidden" name="propertyId" value={propertyId} />

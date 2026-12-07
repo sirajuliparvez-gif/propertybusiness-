@@ -1,3 +1,4 @@
+import { banglaSpellings } from "@/lib/bangla-spelling";
 import { resolveListMonth } from "@/lib/list-month";
 import { dashboardRentDueRows } from "@/lib/dashboard-ledger";
 import { toLatinDigits } from "@/lib/latin-digits";
@@ -10,6 +11,7 @@ import { isIncome, isExpenseType } from "@/lib/finance-types";
 import { getDashboardLedgerData } from "@/lib/dashboard-ledger-data";
 import { isMonthPastDue, SALARY_DUE_DAY } from "@/lib/rent-ledger";
 import { reportingMonthKey } from "@/lib/reporting-period";
+import type { NavCounts } from "@/lib/nav-menu";
 
 const DAYS_AHEAD = 7; // "expiring/due soon" window
 
@@ -429,8 +431,10 @@ export async function getTotalOutstanding() {
   const rent = ledgerData.totals.totalPastDueRent;
   const utility = Number(utilityAgg._sum.amount ?? 0) - Number(utilityAgg._sum.paidAmount ?? 0);
   const payroll = ledgerData.totals.totalPastDuePayroll;
+  // Part of `rent`: owed by tenants who have already left, shown on its own line.
+  const rentDeparted = ledgerData.totals.departedPastDueRent;
 
-  return { total: rent + utility + payroll, rent, utility, payroll };
+  return { total: rent + utility + payroll, rent, rentDeparted, utility, payroll };
 }
 
 // ---- Occupancy ----
@@ -531,15 +535,20 @@ export async function getCashFlowForecast() {
 
 export async function searchEverything(query: string) {
   if (!query || query.trim().length < 2) {
-    return { properties: [], tenants: [] };
+    return { properties: [], tenants: [], employees: [], vouchers: [] };
   }
   const q = query.trim();
+  // "খ-2026-007", "2026-7" or a bare "7" also find an expense voucher by its number.
+  const voucherNumber = toLatinDigits(q).match(/(?:(\d{4})\s*-\s*)?0*(\d{1,6})$/);
 
-  const [properties, tenants] = await Promise.all([
+  const [properties, tenants, employees, vouchers] = await Promise.all([
     prisma.property.findMany({
       where: {
         status: "ACTIVE",
-        OR: [{ name: { contains: q, mode: "insensitive" } }, { address: { contains: q, mode: "insensitive" } }],
+        OR: banglaSpellings(q).flatMap((term) => [
+          { name: { contains: term, mode: "insensitive" as const } },
+          { address: { contains: term, mode: "insensitive" as const } },
+        ]),
       },
       take: 8,
       select: { id: true, name: true, address: true },
@@ -547,7 +556,7 @@ export async function searchEverything(query: string) {
     prisma.tenant.findMany({
       where: {
         OR: [
-          { name: { contains: q, mode: "insensitive" } },
+          ...banglaSpellings(q).map((term) => ({ name: { contains: term, mode: "insensitive" as const } })),
           // Phone numbers are stored with English digits; ০১৭… should find them too.
           { contactInfo: { contains: toLatinDigits(q), mode: "insensitive" } },
         ],
@@ -566,10 +575,35 @@ export async function searchEverything(query: string) {
         },
       },
     }),
+    prisma.employee.findMany({
+      where: {
+        OR: [
+          ...banglaSpellings(q).map((term) => ({ name: { contains: term, mode: "insensitive" as const } })),
+          { contactInfo: { contains: toLatinDigits(q), mode: "insensitive" } },
+        ],
+      },
+      orderBy: [{ status: "asc" }, { name: "asc" }],
+      take: 5,
+      select: { id: true, name: true, role: true, status: true, property: { select: { name: true } } },
+    }),
+    prisma.expenseVoucher.findMany({
+      where: {
+        OR: [
+          ...banglaSpellings(q).map((term) => ({ payeeName: { contains: term, mode: "insensitive" as const } })),
+          { transaction: { notes: { contains: q, mode: "insensitive" } } },
+          ...(voucherNumber ? [{ serial: Number(voucherNumber[2]), ...(voucherNumber[1] ? { year: Number(voucherNumber[1]) } : {}) }] : []),
+        ],
+      },
+      orderBy: [{ year: "desc" }, { serial: "desc" }],
+      take: 5,
+      select: { id: true, year: true, serial: true, payeeName: true, transaction: { select: { amount: true, notes: true } } },
+    }),
   ]);
 
   return {
     properties,
+    employees: employees.map(({ property, ...employee }) => ({ ...employee, propertyName: property?.name ?? null })),
+    vouchers: vouchers.map(({ transaction, ...voucher }) => ({ ...voucher, amount: Number(transaction.amount), notes: transaction.notes })),
     tenants: tenants.map(({ leases, ...tenant }) => {
       const lease = leases.find((row) => row.status === "ACTIVE") ?? leases[0] ?? null;
       return {
@@ -581,6 +615,38 @@ export async function searchEverything(query: string) {
       };
     }),
   };
+}
+
+// "Take money": the shops being rented now whose tenant, phone or shop number matches.
+export async function findRentPayers(query: string) {
+  const q = query.trim();
+  if (q.length < 1) return [];
+  const terms = banglaSpellings(q);
+  const leases = await prisma.tenantLease.findMany({
+    where: {
+      status: "ACTIVE",
+      OR: [
+        ...terms.map((term) => ({ tenant: { name: { contains: term, mode: "insensitive" as const } } })),
+        { tenant: { contactInfo: { contains: toLatinDigits(q), mode: "insensitive" } } },
+        { unit: { label: { contains: toLatinDigits(q), mode: "insensitive" } } },
+        ...terms.map((term) => ({ unit: { unitType: { property: { name: { contains: term, mode: "insensitive" as const } } } } })),
+      ],
+    },
+    orderBy: [{ tenant: { name: "asc" } }],
+    take: 10,
+    select: {
+      id: true,
+      tenant: { select: { name: true, contactInfo: true } },
+      unit: { select: { label: true, unitType: { select: { property: { select: { name: true } } } } } },
+    },
+  });
+  return leases.map((lease) => ({
+    leaseId: lease.id,
+    tenantName: lease.tenant.name,
+    contactInfo: lease.tenant.contactInfo,
+    unitLabel: lease.unit.label,
+    propertyName: lease.unit.unitType.property.name,
+  }));
 }
 
 // ---- Notification bell (topbar) ----
@@ -606,7 +672,7 @@ export function toNotificationList(data: ActionRequiredData): NotificationItem[]
       title: `${r.tenantName} · ${r.propertyName}`,
       subtitle: r.overdue ? "bellRentOverdue" : "bellRentDueSoon",
       tone: r.overdue ? "destructive" : "warning",
-      href: "/rent",
+      href: `/tenants/${r.tenantLeaseId}`,
     });
   }
   for (const u of data.utilityDue) {
@@ -624,7 +690,7 @@ export function toNotificationList(data: ActionRequiredData): NotificationItem[]
       title: `${d.tenantName} · ${d.propertyName}`,
       subtitle: "bellAdvanceExhausted",
       tone: "destructive",
-      href: "/tenants",
+      href: `/tenants/${d.id}`,
     });
   }
   for (const p of data.payrollDue) {
@@ -651,7 +717,7 @@ export function toNotificationList(data: ActionRequiredData): NotificationItem[]
       title: `${l.tenantName} · ${l.propertyName}`,
       subtitle: "bellTenantLeaseEnding",
       tone: "warning",
-      href: "/tenants",
+      href: `/tenants/${l.id}`,
     });
   }
   // Missing documents stay on the dashboard tab; 100+ of them buried the bell's money alerts.
@@ -675,4 +741,15 @@ export function toNotificationList(data: ActionRequiredData): NotificationItem[]
   }
 
   return items.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "destructive" ? -1 : 1));
+}
+
+// The three numbers shown beside the menu items (see nav-menu.ts). Shares the request-scoped
+// query above, so the menu costs no extra database calls; null if it fails, so the menu still shows.
+export async function getNavCounts(): Promise<NavCounts | null> {
+  try {
+    const { counts } = await getActionRequiredData();
+    return { rentDue: counts.rentDue, utilityDue: counts.utilityDue, vacantUnits: counts.vacantUnits };
+  } catch {
+    return null;
+  }
 }

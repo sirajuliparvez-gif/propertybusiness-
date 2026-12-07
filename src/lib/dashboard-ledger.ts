@@ -1,4 +1,4 @@
-import { dhakaNow, dhakaMonthKey } from "@/lib/dhaka-time";
+import { dhakaNow, dhakaMonthKey, dhakaISO } from "@/lib/dhaka-time";
 import { buildRentLedger, pastDueEntries, totalOverdue, totalPastDue, isMonthPastDue, RENT_DUE_DAY, SALARY_DUE_DAY, LEDGER_START_MONTH, type ExistingRentPaymentRow } from "@/lib/rent-ledger";
 import { collectionRatePercent } from "@/lib/collection-rate";
 import { rentTermsDueAmount, resolveRentTermsForMonth, type RentTerms, type EffectiveRentTerms } from "@/lib/rent-terms";
@@ -23,9 +23,7 @@ export type DashboardEmployee = {
 // Use the same ledger as the directory pages, including historical rate changes,
 // recorded snapshots and the cutover for unrecorded months. No UI-only history
 // (payment methods, utility badges or vacant-unit options) is needed here.
-// Rent months that were recorded as unpaid or part-paid for tenants who have since moved out.
-// A vacated lease is not walked month by month (it owes nothing after it ended, and months nobody
-// recorded must not be invented), but rent that was really recorded as still owed stays owed.
+// Rent months that were recorded as unpaid or part-paid, judged against today.
 export function departedRentDue(rows: ExistingRentPaymentRow[], now = dhakaNow()) {
   let overdue = 0;
   let pastDue = 0;
@@ -38,8 +36,49 @@ export function departedRentDue(rows: ExistingRentPaymentRow[], now = dhakaNow()
   return { overdue, pastDue };
 }
 
-export function dashboardLedgerTotals(leases: DashboardLease[], employees: DashboardEmployee[], now = dhakaNow(), departedRent: ExistingRentPaymentRow[] = []) {
-  const departed = departedRentDue(departedRent, now);
+export type DepartedLease = RentTerms & {
+  startDate: Date;
+  // The move-out day (or the end date when no move-out day was written); null when neither is known.
+  endedAt: Date | null;
+  rentRates: EffectiveRentTerms[];
+  payments: ExistingRentPaymentRow[];
+};
+
+// Rent still owed by tenants who have moved out, by the same rule as the arrears report and the
+// deposit settlement: every month through the move-out month is owed (a month nobody wrote down
+// too, from LEDGER_START_MONTH on), and a month written down after that keeps what was written.
+// Without a move-out day only the written months count.
+export function departedLeaseDue(leases: DepartedLease[], now = dhakaNow()) {
+  let overdue = 0;
+  let pastDue = 0;
+  const currentMonth = dhakaMonthKey(now);
+  for (const lease of leases) {
+    const endMonth = lease.endedAt ? dhakaISO(lease.endedAt).slice(0, 7) : null;
+    const lastMonth = endMonth && endMonth > currentMonth ? currentMonth : endMonth;
+    if (lastMonth) {
+      const [year, month] = lastMonth.split("-").map(Number);
+      const ledger = buildRentLedger(
+        lease.startDate,
+        (key) => rentTermsDueAmount(resolveRentTermsForMonth(lease, lease.rentRates, key)),
+        lease.payments.filter((payment) => payment.month <= lastMonth),
+        new Date(year, month - 1, 15),
+        RENT_DUE_DAY,
+      );
+      for (const entry of ledger) {
+        if (entry.gap <= 0) continue;
+        overdue += entry.gap;
+        if (isMonthPastDue(entry.month, RENT_DUE_DAY, now)) pastDue += entry.gap;
+      }
+    }
+    const later = departedRentDue(lease.payments.filter((payment) => !lastMonth || payment.month > lastMonth), now);
+    overdue += later.overdue;
+    pastDue += later.pastDue;
+  }
+  return { overdue, pastDue };
+}
+
+export function dashboardLedgerTotals(leases: DashboardLease[], employees: DashboardEmployee[], now = dhakaNow(), departedLeases: DepartedLease[] = []) {
+  const departed = departedLeaseDue(departedLeases, now);
   let totalPastDueRent = departed.pastDue;
   let totalOverdueRent = departed.overdue;
   for (const lease of leases) {
@@ -54,7 +93,11 @@ export function dashboardLedgerTotals(leases: DashboardLease[], employees: Dashb
     totalPastDuePayroll += totalPastDue(ledger);
     totalOverduePayroll += totalOverdue(ledger);
   }
-  return { totalPastDueRent, totalOverdueRent, totalPastDuePayroll, totalOverduePayroll };
+  return {
+    totalPastDueRent, totalOverdueRent, totalPastDuePayroll, totalOverduePayroll,
+    // The part of the rent figures owed by tenants who have already left.
+    departedPastDueRent: departed.pastDue, departedOverdueRent: departed.overdue,
+  };
 }
 
 export function dashboardRentCollection(leases: DashboardLease[], month: string, now = dhakaNow()) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { dhakaTodayISO } from "@/lib/dhaka-time";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "@/i18n/navigation";
 import { Loader2, Plus } from "lucide-react";
@@ -27,6 +27,7 @@ import {
 import { FormField } from "@/components/properties/form-field";
 import { createEmployee } from "@/lib/actions/employees";
 import { cn } from "@/lib/utils";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 const COMPANY_STAFF_VALUE = "COMPANY";
 
@@ -44,14 +45,17 @@ const ROLE_PRESETS = [
 export function AddEmployeeDialogGlobal({
   properties,
   dismissTo,
+  returnTo = "/employees",
 }: {
   properties: { id: string; name: string }[];
+  // Where to go after saving; a market's own page passes itself.
+  returnTo?: string;
   // When set, the dialog opens straight away (a "+" shortcut link) and goes back here on close.
   dismissTo?: string;
 }) {
   const t = useTranslations("Properties");
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit();
   const [propertyId, setPropertyId] = useState(properties[0]?.id ?? COMPANY_STAFF_VALUE);
   const [role, setRole] = useState("");
   const [salaryAmount, setSalaryAmount] = useState("");
@@ -78,10 +82,10 @@ export function AddEmployeeDialogGlobal({
           <DialogTitle>{t("addEmployee")}</DialogTitle>
         </DialogHeader>
         <form
-          action={(formData: FormData) => startTransition(() => createEmployee(formData))}
+          onSubmit={onSubmit(createEmployee)}
           className="grid gap-3 sm:grid-cols-2"
         >
-          <input type="hidden" name="returnTo" value="/employees" />
+          <input type="hidden" name="returnTo" value={returnTo} />
 
           <FormField label={t("propertyLabel")} htmlFor="addEmployeeProperty" required className="sm:col-span-2">
             <Select

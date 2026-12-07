@@ -1,4 +1,4 @@
-import { rentBillPrintKeys, type RentBillPrintKey } from "@/lib/rent-bill-print";
+import { rentBillPrintKeys, type RentBillPrintKey, type RentBillPrintRow } from "@/lib/rent-bill-print";
 
 // What was chosen for a bill: the charges that print, and the earlier dues carried on it.
 export type BillChoice = { selected: RentBillPrintKey[]; arrearsIds: string[] };
@@ -28,4 +28,24 @@ export function startingChoice(
     rows.map((row) => row.key).filter((key) => key !== "ARREARS"),
     rows.find((row) => row.key === "ARREARS")?.lines?.map((line) => line.id) ?? [],
   );
+}
+
+// The lines a saved bill prints, the same way the bill form builds them: the ticked charges, the
+// service tax (it has no tick of its own) and the earlier dues it carries. `rows` must be built with
+// the saved dues, so the dues row is already in it.
+export function readyBillRows(rows: RentBillPrintRow[], choice: BillChoice) {
+  return rows.filter(({ key }) => key === "ARREARS" || key === "SERVICE_TAX" || choice.selected.includes(key));
+}
+
+// Bills are printed for a tenant, market and month at once: a tenant's shops in one market share a
+// bill. A shared bill goes in the print-all list only when every shop's part of it is saved and waiting.
+export function groupReadyBills<T extends { leaseId: string; tenantId: string; propertyId: string; month?: string; ready: boolean }>(leases: T[]) {
+  const groups = Map.groupBy(leases, (lease) => `${lease.tenantId}|${lease.propertyId}|${lease.month ?? ""}`);
+  const complete: T[][] = [];
+  const partial: T[][] = [];
+  for (const shops of groups.values()) {
+    if (shops.every((shop) => shop.ready)) complete.push(shops);
+    else if (shops.some((shop) => shop.ready)) partial.push(shops);
+  }
+  return { complete, partial };
 }

@@ -71,7 +71,7 @@ export function MergeTenantDialog({
   const shown = (choices ?? [])
     .filter((choice) => !key || tenantNameKey(choice.name).includes(key) || (choice.contactInfo ?? "").includes(query.trim()) || choice.units.some((unit) => unit.includes(query.trim())))
     .slice(0, 30);
-  const errorKey = { notFound: "mergeTenantNotFound", sameTenant: "mergeTenantSame", load: "mergeTenantLoadFailed" } as const;
+  const errorKey = { notFound: "mergeTenantNotFound", sameTenant: "mergeTenantSame", differentMarket: "mergeTenantDifferentMarket", load: "mergeTenantLoadFailed" } as const;
 
   return (
     <Dialog
@@ -165,7 +165,6 @@ export function MergeTenantDialog({
                       <span className="block text-xs text-muted-foreground">
                         {choice.units.length ? t("mergeTenantChoiceUnits", { units: choice.units.join(", ") }) : t("mergeTenantNoActiveUnit")}
                         {choice.contactInfo ? ` · ${choice.contactInfo}` : ""}
-                        {choice.sameProperty ? ` · ${t("mergeTenantSameMarket")}` : ""}
                       </span>
                     </button>
                   </li>

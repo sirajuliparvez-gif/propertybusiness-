@@ -8,6 +8,8 @@ import { DashboardNotifications } from "@/components/dashboard/dashboard-notific
 import { NotificationBell } from "@/components/notification-bell";
 import { requireCurrentUser } from "@/lib/auth/session";
 import { RentActionFeedback } from "@/components/properties/rent-action-feedback";
+import { getNavCounts } from "@/lib/dashboard-data";
+import { TakeMoneyFinder } from "@/components/take-money-finder";
 
 export default async function DashboardLayout({
   children,
@@ -25,8 +27,10 @@ export default async function DashboardLayout({
   return (
     <SidebarProvider>
       <RentActionFeedback />
+      <TakeMoneyFinder />
       <div data-dashboard-navigation className="print:hidden">
-        <AppSidebar owner={user.role === "ADMIN"} />
+        {/* Not awaited: the menu shows at once and its numbers arrive when ready. */}
+        <AppSidebar owner={user.role === "ADMIN"} counts={getNavCounts()} />
       </div>
       <SidebarInset>
         <div data-dashboard-topbar className="hidden print:hidden md:block">

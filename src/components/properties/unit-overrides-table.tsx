@@ -186,10 +186,11 @@ const UnitOverrideRow = memo(function UnitOverrideRow({
           min={0}
           value={row.tenantDownpayment}
           onChange={(e) => onUpdate(index, { tenantDownpayment: e.target.value })}
-          className="h-9 text-sm"
+          readOnly={!!row.tenantLeaseId}
+          className={row.tenantLeaseId ? "h-9 bg-muted text-sm" : "h-9 text-sm"}
         />
         {row.tenantLeaseId ? (
-          <p className="mt-1 whitespace-nowrap text-xs text-primary">{t("currentTenantBalanceHint")}</p>
+          <p className="mt-1 max-w-52 text-xs text-muted-foreground">{t("currentTenantBalanceHint")}</p>
         ) : null}
       </td>
       {showNightlyRate ? (

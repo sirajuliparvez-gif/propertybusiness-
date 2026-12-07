@@ -1,26 +1,10 @@
 "use client";
 
+import { Suspense } from "react";
 import { useTranslations } from "next-intl";
 import Image from "next/image";
 import { Link, usePathname } from "@/i18n/navigation";
-import {
-  Building2,
-  LayoutDashboard,
-  Users,
-  Wallet,
-  Zap,
-  DoorOpen,
-  BedDouble,
-  HardHat,
-  ArrowLeftRight,
-  BarChart3,
-  Settings,
-  FileSpreadsheet,
-  HandCoins,
-  Receipt,
-  Crown,
-  type LucideIcon,
-} from "lucide-react";
+import { Settings } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -34,63 +18,30 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 
-type SidebarItem = {
-  href: string;
-  label: string;
-  icon: LucideIcon;
-  prefetch?: boolean;
-};
+import { navGroups, type NavCounts, type NavItem } from "@/lib/nav-menu";
+import { NavCount } from "@/components/nav-count";
+import { SidebarRecentPages } from "@/components/recent-pages-nav";
+import { QuickActionsMenu } from "@/components/quick-actions-menu";
 
-export function AppSidebar({ owner = false }: {
+export function AppSidebar({ owner = false, counts }: {
   // Shows the owner's own report; the page itself also refuses anyone else.
   owner?: boolean;
+  // Work waiting beside a few items; arrives after the menu itself.
+  counts?: Promise<NavCounts | null>;
 }) {
   const t = useTranslations("Nav");
   const pathname = usePathname();
-  const groups: { label?: string; items: SidebarItem[] }[] = [
-    {
-      items: [
-        { href: "/", label: t("dashboard"), icon: LayoutDashboard },
-      ],
-    },
-    ...(owner ? [{ label: t("sidebarOwner"), items: [{ href: "/owner-report", label: t("ownerReport"), icon: Crown }] }] : []),
-    {
-      label: t("sidebarMonthly"),
-      items: [
-        { href: "/rent", label: t("rent"), icon: Wallet },
-        { href: "/utility-bills", label: t("utilityBills"), icon: Zap },
-        { href: "/transactions", label: t("transactions"), icon: ArrowLeftRight },
-        { href: "/transactions?add=expense", label: t("quickExpense"), icon: Receipt, prefetch: false },
-      ],
-    },
-    {
-      label: t("sidebarArrears"),
-      items: [
-        { href: "/rent/arrears", label: t("rentArrears"), icon: HandCoins, prefetch: false },
-        { href: "/utility-bills/arrears", label: t("utilityArrears"), icon: Zap, prefetch: false },
-      ],
-    },
-    {
-      label: t("sidebarManagement"),
-      items: [
-        { href: "/tenants", label: t("tenants"), icon: Users },
-        { href: "/properties", label: t("properties"), icon: Building2 },
-        { href: "/vacant-units", label: t("vacantUnits"), icon: DoorOpen },
-        { href: "/employees", label: t("employees"), icon: HardHat },
-        { href: "/guest-stays", label: t("guestStays"), icon: BedDouble },
-      ],
-    },
-    {
-      label: t("sidebarReports"),
-      items: [
-        { href: "/reports", label: t("reports"), icon: BarChart3 },
-        { href: "/import-export", label: t("importExport"), icon: FileSpreadsheet },
-      ],
-    },
-  ];
+  // The same list the phone's Menu page shows, with its words looked up here.
+  const groups = navGroups({ owner }).map((group) => ({
+    label: group.label ? t(group.label) : undefined,
+    items: group.items.map((item): NavItem => ({ ...item, label: t(item.label) })),
+  }));
   const items = groups.flatMap((group) => group.items);
   const currentPage = items.find((item) => item.href === pathname);
-  const activeItem = currentPage ?? items.find((item) => pathname.startsWith(`${item.href}/`));
+  // A page inside a section lights up the closest item: a voucher lights "vouchers", not "transactions".
+  const activeItem = currentPage ?? items
+    .filter((item) => pathname.startsWith(`${item.href}/`))
+    .sort((a, b) => b.href.length - a.href.length)[0];
 
   return (
     <Sidebar collapsible="icon">
@@ -103,6 +54,9 @@ export function AppSidebar({ owner = false }: {
               </div>
               <span className="truncate font-semibold">{t("brand")}</span>
             </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem className="mt-1">
+            <QuickActionsMenu />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
@@ -136,6 +90,9 @@ export function AppSidebar({ owner = false }: {
                     >
                       <item.icon />
                       <span>{item.label}</span>
+                      {item.count && counts ? (
+                        <Suspense fallback={null}><NavCount name={item.count} counts={counts} /></Suspense>
+                      ) : null}
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}
@@ -143,6 +100,7 @@ export function AppSidebar({ owner = false }: {
             </SidebarGroupContent>
           </SidebarGroup>
         ))}
+        <SidebarRecentPages />
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>

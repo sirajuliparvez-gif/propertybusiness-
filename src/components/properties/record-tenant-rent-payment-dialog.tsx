@@ -1,5 +1,6 @@
 "use client";
 
+import { PaymentMethodPicker } from "@/components/properties/payment-method-picker";
 import { receiptAttempt, type ReceiptAttempt } from "@/lib/receipt-request";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -8,13 +9,6 @@ import { Loader2, Plus, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Dialog,
   DialogClose,
@@ -79,6 +73,7 @@ export function RecordTenantRentPaymentDialog({
   triggerLabel,
   arrearsPeriod,
   collectionBalance,
+  deductFromAdvance = false,
 }: {
   fixedBillingMonth?: string;
   propertyId: string;
@@ -116,6 +111,9 @@ export function RecordTenantRentPaymentDialog({
   triggerLabel?: string;
   arrearsPeriod?: { from: string; to: string };
   collectionBalance?: number;
+  // Only "take this month's rent out of the advance": its own button on the tenant's page, kept
+  // apart from taking money so the two are not mixed up.
+  deductFromAdvance?: boolean;
 }) {
   const t = useTranslations("Properties");
   const locale = useLocale();
@@ -128,7 +126,7 @@ export function RecordTenantRentPaymentDialog({
   const [addingBill, setAddingBill] = useState(false);
   const billFields = useRef<{ read: (data: FormData) => FormData[] | null }>(null);
   const todayValue = dhakaTodayISO();
-  const [mode, setMode] = useState<Mode>(arrearsPeriod ? "overdue" : monthSettled && !initialBillingMonth ? "advance" : "cash");
+  const [mode, setMode] = useState<Mode>(deductFromAdvance ? "downpaymentAdjustment" : arrearsPeriod ? "overdue" : monthSettled && !initialBillingMonth ? "advance" : "cash");
   const [method, setMethod] = useState("CASH");
   const [paymentDate, setPaymentDate] = useState(todayValue);
   const [billingMonth, setBillingMonth] = useState(initialBillingMonth ?? todayValue.slice(0, 7));
@@ -148,7 +146,8 @@ export function RecordTenantRentPaymentDialog({
     const recorded = paymentProgress.find((payment) => payment.month === month);
     return recorded ? Math.max(0, recorded.dueAmount - recorded.paidAmount) : dueForMonth(month);
   };
-  const [amount, setAmount] = useState(String((collectionBalance ?? remainingForMonth(billingMonth)) || ""));
+  const [amount, setAmount] = useState(String((deductFromAdvance ? Math.min(dueAmount, currentDownpaymentBalance)
+    : collectionBalance ?? remainingForMonth(billingMonth)) || ""));
   const [startMonth, setStartMonth] = useState(todayValue.slice(0, 7));
   const [monthsCount, setMonthsCount] = useState("3");
   const totalOverdueAmount = overdueMonths.reduce((sum, m) => sum + m.gap, 0);
@@ -233,16 +232,6 @@ export function RecordTenantRentPaymentDialog({
   const basicPayment = simpleCollection && mode === "cash";
   const rentAmountRequired = mode !== "cash" || (!addingBill && !utilityPayments.length);
   const UtilityPaymentSection = basicPayment ? "details" : "section";
-  const PaymentDetails = basicPayment ? "details" : "div";
-  const paymentMethods = [
-    { value: "NONE", label: t("noPaymentRecord") },
-    { value: "CASH", label: t("paymentMethodCash") },
-    { value: "BKASH", label: t("paymentMethodBkash") },
-    { value: "NAGAD", label: t("paymentMethodNagad") },
-    { value: "BANK", label: t("paymentMethodBank") },
-    { value: "BANK_CHECK", label: t("paymentMethodBankCheck") },
-    { value: "OTHER", label: t("paymentMethodOther") },
-  ];
   const currentMonth = todayValue.slice(0, 7);
 
   const utilityTypeLabels = {
@@ -276,8 +265,9 @@ export function RecordTenantRentPaymentDialog({
   const actionAmount =
     mode === "advance" ? advanceTotal : mode === "overdue" ? (Number.isFinite(overdueValue) ? overdueValue : 0) + utilityTotal : Number(amount);
   const dialogTitle =
-    mode === "multiMonth" ? t("multiMonthTitle") : mode === "advance" ? t("advanceRentPayment") : mode === "overdue" ? (arrearsPeriod ? triggerLabel ?? t("settleOverdue") : t("settleOverdue")) : t("collectRent");
+    deductFromAdvance ? t("deductFromAdvanceTitle") : mode === "multiMonth" ? t("multiMonthTitle") : mode === "advance" ? t("advanceRentPayment") : mode === "overdue" ? (arrearsPeriod ? triggerLabel ?? t("settleOverdue") : t("settleOverdue")) : t("collectRent");
   const submitLabel =
+    deductFromAdvance ? t("deductFromAdvanceAction", { month: monthLabel(billingMonth, locale), amount: formatTaka(Number(amount) || 0) }) :
     simpleCollection && mode === "cash" ? t("invoicePaymentSave") :
     mode === "multiMonth" ? t("multiMonthSave") :
     mode === "advance"
@@ -528,14 +518,8 @@ export function RecordTenantRentPaymentDialog({
                   onClick={() => changeCollectionMode(mode === "cash" ? "multiMonth" : "cash")}>
                   {t(mode === "cash" ? "collectionMore" : "collectionOnlySelected")}
                 </Button>
-                {mode === "multiMonth" && currentDownpaymentBalance > 0 ? (
-                  <Button type="button" variant="ghost" size="sm" disabled={isPending || hasUtilityDraft}
-                    onClick={() => changeCollectionMode("downpaymentAdjustment")}>
-                    {t("adjustFromDownpayment")}
-                  </Button>
-                ) : null}
               </div>
-            ) : fixedBillingMonth || basicPayment ? null : <FormField label={t("paymentMode")} htmlFor="rentPaymentModeTabs">
+            ) : fixedBillingMonth || basicPayment || deductFromAdvance ? null : <FormField label={t("paymentMode")} htmlFor="rentPaymentModeTabs">
               <Tabs value={mode} onValueChange={(v) => handleModeChange(v as Mode)}>
                 <TabsList id="rentPaymentModeTabs" className="h-auto w-full flex-wrap">
                   <TabsTrigger value="cash" className="flex-1 text-xs">
@@ -550,11 +534,6 @@ export function RecordTenantRentPaymentDialog({
                   <TabsTrigger value="advance" disabled={hasUtilityDraft} className="flex-1 text-xs">
                     {t("advanceRentPayment")}
                   </TabsTrigger>
-                  {currentDownpaymentBalance > 0 ? (
-                    <TabsTrigger value="downpaymentAdjustment" disabled={hasUtilityDraft} className="flex-1 text-xs">
-                      {t("adjustFromDownpayment")}
-                    </TabsTrigger>
-                  ) : null}
                 </TabsList>
               </Tabs>
             </FormField>}
@@ -869,43 +848,19 @@ export function RecordTenantRentPaymentDialog({
                 <span className="tabular-nums">{formatTaka(multiMonthTotal, 2)}</span>
               </div>
             ) : null}
-            <PaymentDetails className={basicPayment ? "rounded-lg border px-3 py-2 text-sm" : undefined}>
-              {basicPayment ? (
-                <summary className="cursor-pointer text-muted-foreground">
-                  {t("invoicePaymentDetails")} · {paymentDate ? formatDate(paymentDate, locale) : "—"}
-                  {method !== "NONE" ? ` · ${paymentMethods.find(({ value }) => value === method)?.label}` : null}
-                </summary>
-              ) : null}
-              <div className={basicPayment ? "mt-2 grid gap-3 sm:grid-cols-2" : "grid gap-3"}>
-                <FormField label={t("paymentDate")} htmlFor="rentPaymentDate" required>
-                  <Input id="rentPaymentDate" name="date" type="date" max={todayValue}
-                    value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} required />
+            <div className="grid gap-3">
+              <FormField label={t("paymentDate")} htmlFor="rentPaymentDate" required>
+                <Input id="rentPaymentDate" name="date" type="date" max={todayValue} className="sm:max-w-48"
+                  value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} required />
+              </FormField>
+              {mode !== "downpaymentAdjustment" ? (
+                <PaymentMethodPicker value={method} onChange={setMethod} />
+              ) : (
+                <FormField label={t("notes")} htmlFor="rentPaymentNotes">
+                  <Input id="rentPaymentNotes" name="notes" />
                 </FormField>
-
-            {mode !== "downpaymentAdjustment" ? (
-              <FormField label={t("paymentMethod")} htmlFor="rentPaymentMethod">
-                <Select
-                  value={method}
-                  onValueChange={(v) => setMethod(v ?? "NONE")}
-                  items={paymentMethods}
-                >
-                  <SelectTrigger id="rentPaymentMethod" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {paymentMethods.map(({ value, label }) => (
-                      <SelectItem key={value} value={value}>{label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </FormField>
-            ) : (
-              <FormField label={t("notes")} htmlFor="rentPaymentNotes">
-                <Input id="rentPaymentNotes" name="notes" />
-              </FormField>
-            )}
-              </div>
-            </PaymentDetails>
+              )}
+            </div>
 
             {basicPayment ? (
               <Button type="button" variant="ghost" size="sm" className="self-start" disabled={isPending}

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
-import { ArrowUpRight, ArrowDownRight, SquareArrowOutUpRight } from "lucide-react";
+import { ArrowUpRight, ArrowDownRight, Printer, SquareArrowOutUpRight } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -136,6 +136,12 @@ export function MobileTransactionsList({
                   {canReverse && tx.reversal ? <ReversePaymentButton transactionId={tx.id} kind={tx.reversal} compact /> : null}
                   {tx.canEditDirectly ? (
                     <>
+                      {tx.voucherHref ? (
+                        <Button type="button" variant="ghost" size="icon-sm" aria-label={t("expenseVoucherButton")}
+                          title={t("expenseVoucherButton")} render={<Link href={tx.voucherHref} />} nativeButton={false}>
+                          <Printer className="size-3.5" />
+                        </Button>
+                      ) : null}
                       <EditTransactionDialog transaction={tx} compact />
                       <DeleteTransactionButton transactionId={tx.id} />
                     </>

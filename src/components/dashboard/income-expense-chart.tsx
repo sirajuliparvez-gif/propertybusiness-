@@ -90,7 +90,7 @@ export function IncomeExpenseChart({
     <Card>
       <CardHeader className="flex-row items-center justify-between space-y-0">
         <CardTitle className="flex items-center gap-2 text-base">
-          <span className="flex size-7 items-center justify-center rounded-lg bg-linear-to-br from-primary/25 to-primary/5 text-primary">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
             <BarChart3 className="size-3.5" />
           </span>
           {t("financialAnalytics")}
@@ -120,7 +120,7 @@ export function IncomeExpenseChart({
                 tickFormatter={(value) =>
                   range === "monthly"
                     ? shortMonthLabel(String(value), locale)
-                    : new Intl.NumberFormat(locale === "bn" ? "bn-BD" : "en-US", { useGrouping: false }).format(
+                    : new Intl.NumberFormat(locale === "bn" ? "bn-BD-u-nu-latn" : "en-US", { useGrouping: false }).format(
                         Number(value)
                       )
                 }

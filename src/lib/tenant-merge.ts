@@ -46,11 +46,18 @@ export function baseTenantNameKey(name: string) {
   return tenantNameKey(name.replace(/\s*\(\s*[০-৯0-9]+\s*\)\s*$/, ""));
 }
 
-export type MergeChoice = { id: string; name: string; contactInfo: string | null; units: string[]; sameProperty: boolean };
+export type MergeChoice = { id: string; name: string; contactInfo: string | null; units: string[] };
 
-// Records the person most likely means first: the same name (ignoring "(২)"), then the same market.
+// Only records from the same market can be joined: every unit of the removed name must be
+// in a market where the kept name also rents.
+export function inSameMarket(keepPropertyIds: string[], removePropertyIds: string[]) {
+  const keep = new Set(keepPropertyIds);
+  return removePropertyIds.length > 0 && removePropertyIds.every((id) => keep.has(id));
+}
+
+// Records the person most likely means first: the same name (ignoring "(২)"), then by name.
 export function sortMergeChoices<T extends MergeChoice>(choices: T[], name: string) {
   const key = baseTenantNameKey(name);
-  const rank = (choice: T) => (baseTenantNameKey(choice.name) === key ? 0 : choice.sameProperty ? 1 : 2);
+  const rank = (choice: T) => (baseTenantNameKey(choice.name) === key ? 0 : 1);
   return [...choices].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, "bn"));
 }

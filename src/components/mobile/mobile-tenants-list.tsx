@@ -31,10 +31,10 @@ export function MobileTenantsList({ tenants, directory = false }: { tenants: Pro
 
   // Search first, then the tab, so the tab counts match what the search finds.
   const matching = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim().normalize("NFC").toLowerCase();
     if (!q) return tenants;
     return tenants.filter((tn) =>
-      `${tn.tenantName} ${tn.contactInfo ?? ""} ${tn.propertyName} ${tn.unitLabel}`.toLowerCase().includes(q)
+      `${tn.tenantName} ${tn.contactInfo ?? ""} ${tn.propertyName} ${tn.unitLabel}`.normalize("NFC").toLowerCase().includes(q)
     );
   }, [tenants, query]);
   const current = matching.filter((tn) => tn.leaseStatus === "ACTIVE");

@@ -25,6 +25,8 @@ export type OwnerShopTransaction = {
   leaseId: string | null;
   billType: string | null;
   detail: string;
+  // The month a salary, landlord rent or bill payment was for (it still counts in the month paid).
+  forMonth?: string | null;
 };
 
 export type OwnerShop = {
@@ -43,7 +45,7 @@ export type OwnerShop = {
   received: number;
 };
 
-export type OwnerExpenseLine = { date: Date; key: OwnerExpenseKey; detail: string; amount: number };
+export type OwnerExpenseLine = { date: Date; key: OwnerExpenseKey; detail: string; amount: number; forMonth: string | null };
 
 export type OwnerMarketDetail = {
   id: string | null;
@@ -118,7 +120,7 @@ export function buildOwnerShopReport({ month, units, rentRows, olderDue, bills, 
     const name = markets.get(entry.propertyId)?.name ?? units.find((u) => u.propertyId === entry.propertyId)?.propertyName ?? unit?.propertyName ?? null;
     const home = market(entry.propertyId, name);
     if (!earned) {
-      home.expenses.push({ date: entry.date, key: ownerExpenseKey(entry.type), detail: entry.detail, amount: entry.amount });
+      home.expenses.push({ date: entry.date, key: ownerExpenseKey(entry.type), detail: entry.detail, amount: entry.amount, forMonth: entry.forMonth ?? null });
       continue;
     }
     const shop = (entry.leaseId ? shopOfLease(entry.leaseId) : null) ?? (entry.unitId ? shopOfUnit(entry.unitId) : null);

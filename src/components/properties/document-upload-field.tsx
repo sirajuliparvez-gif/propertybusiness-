@@ -2,7 +2,8 @@
 
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { FileText, Loader2, Upload, X } from "lucide-react";
+import { AlertTriangle, FileText, Loader2, Upload, X } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useUploadThing } from "@/lib/uploadthing";
 
@@ -24,15 +25,23 @@ export function DocumentUploadField({
   const inputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [uploaded, setUploaded] = useState<{ url: string; type: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  function fail() {
+    setFileName(null);
+    setFailed(true);
+    toast.error(t("uploadFailed"));
+    // The same file can be picked again after a failure.
+    if (inputRef.current) inputRef.current.value = "";
+  }
 
   const { startUpload, isUploading } = useUploadThing("documentUploader", {
     onClientUploadComplete: (res) => {
       const file = res?.[0];
       if (file) setUploaded({ url: file.ufsUrl, type: file.type });
+      else fail();
     },
-    onUploadError: () => {
-      setFileName(null);
-    },
+    onUploadError: fail,
   });
 
   if (uploaded) {
@@ -75,9 +84,22 @@ export function DocumentUploadField({
           const file = e.target.files?.[0];
           if (!file) return;
           setFileName(file.name);
-          startUpload([file]);
+          setFailed(false);
+          startUpload([file]).catch(fail);
         }}
       />
+      {/* While a file is on its way the form cannot be saved: it would be saved without it. */}
+      {isUploading ? (
+        <input
+          aria-hidden
+          tabIndex={-1}
+          required
+          value=""
+          onChange={() => {}}
+          onInvalid={(event) => event.currentTarget.setCustomValidity(t("uploadStillRunning"))}
+          className="sr-only"
+        />
+      ) : null}
       <Button
         type="button"
         variant="outline"
@@ -92,6 +114,12 @@ export function DocumentUploadField({
         )}
         {isUploading ? fileName : buttonLabel}
       </Button>
+      {failed ? (
+        <p role="alert" className="mt-1 flex items-center gap-1 text-xs text-destructive">
+          <AlertTriangle className="size-3.5 shrink-0" />
+          {t("uploadFailed")}
+        </p>
+      ) : null}
     </div>
   );
 }

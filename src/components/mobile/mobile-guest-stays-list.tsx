@@ -141,6 +141,7 @@ export function MobileGuestStaysList({ bookings }: { bookings: GuestStayRow[] })
                   ) : (
                     <GuestStayActions
                       guestStayId={b.id}
+                      guestName={b.guestName}
                       propertyId={b.propertyId}
                       status={b.status}
                       returnTo="/guest-stays"

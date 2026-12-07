@@ -9,6 +9,7 @@ import { dhakaISO, dhakaTodayISO } from "@/lib/dhaka-time";
 import { isPaymentMonth } from "@/lib/payment-month";
 import { earliestRentChangeMonth } from "@/lib/rent-terms";
 import { requireCurrentUser } from "@/lib/auth/session";
+import { recordAudit } from "@/lib/audit";
 import { localizedMutationPaths } from "@/lib/localized-revalidation";
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -110,10 +111,10 @@ export async function updateTenantLease(formData: FormData) {
 
   const monthlyRentAmount = str(formData, "monthlyRentAmount");
   const initialDownpaymentAmount = str(formData, "initialDownpaymentAmount");
-  const currentDownpaymentBalance = str(formData, "currentDownpaymentBalance");
   const notes = str(formData, "notes");
-  // initialDownpaymentAmount/currentDownpaymentBalance are optional — some
+  // initialDownpaymentAmount is optional — some
   // tenants aren't asked for an advance at all; monthlyRentAmount stays required.
+  // The advance still held is not edited here: adjustTenantDeposit changes it, with a reason.
   if (!monthlyRentAmount) {
     throw new Error("Missing required lease fields");
   }
@@ -123,7 +124,7 @@ export async function updateTenantLease(formData: FormData) {
     serviceChargeTypeRaw === "FLAT" || serviceChargeTypeRaw === "PERCENTAGE" ? serviceChargeTypeRaw : null;
   const serviceChargeValue = serviceChargeType ? str(formData, "serviceChargeValue") : null;
   const rentEffectiveMonth = str(formData, "rentEffectiveMonth");
-  assertAmounts(monthlyRentAmount, initialDownpaymentAmount, currentDownpaymentBalance, serviceChargeValue);
+  assertAmounts(monthlyRentAmount, initialDownpaymentAmount, serviceChargeValue);
 
   const existingLease = await prisma.tenantLease.findUnique({
     where: { id: leaseId },
@@ -171,7 +172,6 @@ export async function updateTenantLease(formData: FormData) {
       data: {
         monthlyRentAmount,
         initialDownpaymentAmount,
-        currentDownpaymentBalance,
         serviceChargeType,
         serviceChargeValue,
         notes,
@@ -216,4 +216,47 @@ export async function updateTenantLease(formData: FormData) {
   const returnTo = str(formData, "returnTo") ?? `/tenants/${leaseId}`;
   revalidatePath(returnTo);
   redirect({ href: returnTo, locale });
+}
+
+export type AdjustDepositResult = { ok: true } | { ok: false; error: "invalid" | "changed" };
+
+// Corrects the advance a tenant still has with the company. No money moves: it fixes the record,
+// so it needs a reason, and the old and new amounts go to the change log.
+export async function adjustTenantDeposit(formData: FormData): Promise<AdjustDepositResult> {
+  const user = await requireCurrentUser();
+  const locale = await getLocale();
+  const leaseId = str(formData, "leaseId");
+  const amount = str(formData, "amount");
+  const before = str(formData, "before");
+  const reason = str(formData, "reason");
+  if (!leaseId || !reason || amount == null || before == null) return { ok: false, error: "invalid" };
+  const next = Number(amount);
+  if (!Number.isFinite(next) || next < 0 || Math.round(next * 100) !== next * 100) return { ok: false, error: "invalid" };
+
+  const lease = await prisma.tenantLease.findUnique({
+    where: { id: leaseId },
+    select: { status: true, currentDownpaymentBalance: true, tenant: { select: { name: true } }, unit: { select: { label: true, unitType: { select: { propertyId: true } } } } },
+  });
+  // After moving out the advance is settled through the move-out steps, not here.
+  if (!lease || lease.status !== "ACTIVE") return { ok: false, error: "invalid" };
+  // Someone changed it since the form opened (a payment taken from it, say): look again first.
+  if (Number(lease.currentDownpaymentBalance) !== Number(before)) return { ok: false, error: "changed" };
+
+  const saved = await prisma.tenantLease.updateMany({
+    where: { id: leaseId, status: "ACTIVE", currentDownpaymentBalance: lease.currentDownpaymentBalance },
+    data: { currentDownpaymentBalance: amount },
+  });
+  if (!saved.count) return { ok: false, error: "changed" };
+  await recordAudit(user, {
+    action: "lease.depositAdjust",
+    entity: "TenantLease",
+    entityId: leaseId,
+    propertyId: lease.unit.unitType.propertyId,
+    summary: `Advance ${lease.tenant.name} (${lease.unit.label}): ${Number(lease.currentDownpaymentBalance)} -> ${next}. ${reason}`,
+    details: { before: Number(lease.currentDownpaymentBalance), after: next, reason },
+  });
+
+  for (const path of localizedMutationPaths(locale, `/tenants/${leaseId}`)) revalidatePath(path);
+  revalidatePath(`/${locale}/tenants`);
+  return { ok: true };
 }

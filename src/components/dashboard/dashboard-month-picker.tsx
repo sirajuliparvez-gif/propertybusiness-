@@ -22,7 +22,7 @@ export function DashboardMonthPicker({ month, currentMonth, years }: {
   const year = Number(month.slice(0, 4));
   const go = (next: string) => startTransition(() => router.push(`/?month=${next}`, { scroll: false }));
   const yearLabel = (value: number) =>
-    new Intl.NumberFormat(locale === "bn" ? "bn-BD" : "en-US", { useGrouping: false }).format(value);
+    new Intl.NumberFormat(locale === "bn" ? "bn-BD-u-nu-latn" : "en-US", { useGrouping: false }).format(value);
   const selectClass =
     "h-10 rounded-lg border bg-card px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-wait disabled:opacity-60";
 

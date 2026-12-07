@@ -1,7 +1,7 @@
 "use client";
 
 import { dhakaTodayISO } from "@/lib/dhaka-time";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Building2, Loader2, User, Home, FileText, MapPin } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,6 +25,7 @@ import { UnitOverridesTable } from "@/components/properties/unit-overrides-table
 import { createProperty } from "@/lib/actions/properties";
 import { MAX_UNITS_PER_FORM, unitCountNeedsConfirmation } from "@/lib/unit-limits";
 import { formatTaka } from "@/lib/format";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 function SectionHeader({
   icon: Icon,
@@ -37,7 +38,7 @@ function SectionHeader({
 }) {
   return (
     <CardTitle className="flex items-center gap-2 text-base">
-      <span className={`flex size-7 items-center justify-center rounded-lg bg-linear-to-br ${tone}`}>
+      <span className={`flex size-7 items-center justify-center rounded-lg ${tone}`}>
         <Icon className="size-3.5" />
       </span>
       {title}
@@ -47,7 +48,7 @@ function SectionHeader({
 
 export function PropertyCreateForm({ owners }: { owners: { id: string; name: string }[] }) {
   const t = useTranslations("Properties");
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit();
 
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
@@ -72,11 +73,11 @@ export function PropertyCreateForm({ owners }: { owners: { id: string; name: str
 
   return (
     <form
-      action={(formData: FormData) => {
+      onSubmit={onSubmit(async (formData: FormData) => {
         const count = Number(formData.get("unitCount"));
         if (unitCountNeedsConfirmation(count) && !window.confirm(t("confirmManyUnits", { count }))) return;
-        startTransition(() => createProperty(formData));
-      }}
+        await createProperty(formData);
+      })}
       className="flex flex-col gap-4"
     >
       <input type="hidden" name="rentMode" value={rentMode} />
@@ -86,7 +87,7 @@ export function PropertyCreateForm({ owners }: { owners: { id: string; name: str
           <CardHeader>
             <SectionHeader
               icon={Building2}
-              tone="from-blue-500/25 to-blue-500/5 text-blue-600 dark:text-blue-400"
+              tone="bg-muted text-foreground"
               title={t("basicInfo")}
             />
           </CardHeader>
@@ -123,7 +124,7 @@ export function PropertyCreateForm({ owners }: { owners: { id: string; name: str
           <CardHeader>
             <SectionHeader
               icon={User}
-              tone="from-violet-500/25 to-violet-500/5 text-violet-600 dark:text-violet-400"
+              tone="bg-muted text-foreground"
               title={t("ownerInfo")}
             />
           </CardHeader>
@@ -136,7 +137,7 @@ export function PropertyCreateForm({ owners }: { owners: { id: string; name: str
           <CardHeader>
             <SectionHeader
               icon={Home}
-              tone="from-teal-500/25 to-teal-500/5 text-teal-600 dark:text-teal-400"
+              tone="bg-muted text-foreground"
               title={t("unitTypeInfo")}
             />
           </CardHeader>
@@ -260,7 +261,7 @@ export function PropertyCreateForm({ owners }: { owners: { id: string; name: str
           <CardHeader>
             <SectionHeader
               icon={FileText}
-              tone="from-warning/25 to-warning/5 text-warning"
+              tone="bg-warning/12 text-warning"
               title={t("leaseAgreementInfo")}
             />
           </CardHeader>
@@ -351,7 +352,7 @@ export function PropertyCreateForm({ owners }: { owners: { id: string; name: str
         </Card>
       </div>
 
-      <Card className="border-none bg-linear-to-br from-primary/8 via-card to-card">
+      <Card className="border-none">
         <CardHeader className="pb-2">
           <CardTitle className="text-sm font-medium text-muted-foreground">
             {t("preview")}
@@ -359,7 +360,7 @@ export function PropertyCreateForm({ owners }: { owners: { id: string; name: str
         </CardHeader>
         <CardContent>
           <div className="flex flex-wrap items-center gap-4">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-blue-500/20 to-blue-500/5 text-blue-600 dark:text-blue-400">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
               <Building2 className="size-5" />
             </span>
             <div className="min-w-0 flex-1">

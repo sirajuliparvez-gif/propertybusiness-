@@ -1,7 +1,7 @@
 "use client";
 
 import { dhakaTodayISO } from "@/lib/dhaka-time";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import { FormField } from "@/components/properties/form-field";
 import { DocumentUploadField } from "@/components/properties/document-upload-field";
 import { createGuestStay } from "@/lib/actions/guest-stays";
 import type { AllGuestStaysData } from "@/lib/guest-stays-data";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 export function AddGuestStayDialogGlobal({
   properties,
@@ -42,7 +43,7 @@ export function AddGuestStayDialogGlobal({
   triggerClassName?: string;
 }) {
   const t = useTranslations("Properties");
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit();
   const initialProperty = properties.find((p) => p.id === initialPropertyId) ?? properties[0];
   const initialUnit = initialProperty?.units.find((u) => u.id === initialUnitId) ?? initialProperty?.units[0];
   const [propertyId, setPropertyId] = useState(initialProperty?.id ?? "");
@@ -113,7 +114,7 @@ export function AddGuestStayDialogGlobal({
           <DialogTitle>{t("addBooking")}</DialogTitle>
         </DialogHeader>
         <form
-          action={(formData: FormData) => startTransition(() => createGuestStay(formData))}
+          onSubmit={onSubmit(createGuestStay)}
           className="grid gap-3 sm:grid-cols-2"
         >
           <input type="hidden" name="propertyId" value={propertyId} />
@@ -224,6 +225,7 @@ export function AddGuestStayDialogGlobal({
               id="addGuestStayCheckOut"
               name="checkOutDate"
               type="date"
+              min={checkInDate || undefined}
               value={checkOutDate}
               onChange={(e) => handleCheckOutChange(e.target.value)}
             />

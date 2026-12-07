@@ -1,12 +1,13 @@
 "use client";
 
 import { flushSync } from "react-dom";
-import { Fragment, useState, useSyncExternalStore, useTransition, type ComponentProps, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, useTransition, type ComponentProps, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Plus, Printer, Scissors } from "lucide-react";
+import { Eye, Plus, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { CashMemoHeader, CashMemoReading, CashMemoSignatures, cashMemoClassName } from "@/components/properties/cash-memo";
+import type { CashMemoHeader } from "@/components/properties/cash-memo";
+import { RentBillPaper, useDueText, useRentBillLabels, useRentBillPaper, type DueWithUnit } from "@/components/properties/rent-bill-paper";
 import { useRouter } from "@/i18n/navigation";
 import { confirmRentBillPrint, reserveRentBillNumber, saveRentBillReady } from "@/lib/actions/rent-bill-print";
 import type { BillChoice } from "@/lib/rent-bill-ready";
@@ -15,9 +16,9 @@ import { addOlderUtilityDue } from "@/lib/actions/utility-bills";
 import { paymentMonthRange, previousPaymentMonth } from "@/lib/payment-month";
 import { Input } from "@/components/ui/input";
 import { useBillDraft, useBillSession } from "@/components/properties/bill-form-session";
-import { formatTaka, monthLabel, shortMonthLabel } from "@/lib/format";
+import { formatTaka } from "@/lib/format";
 import { combineBillRows } from "@/lib/combined-bill";
-import { arrearsRow, DUES_LISTED_ONE_BY_ONE, groupDues, isSmallLeftover, type ArrearsCandidate, type RentBillPrintKey, type RentBillPrintRow } from "@/lib/rent-bill-print";
+import { arrearsRow, isSmallLeftover, type ArrearsCandidate, type RentBillPrintKey, type RentBillPrintRow } from "@/lib/rent-bill-print";
 
 const money = (cents: number) => formatTaka(cents / 100, 2);
 
@@ -28,9 +29,6 @@ export type BillUnit = {
   olderDueMonths: string[]; olderRentByMonth: Record<string, number>; leaseStartMonth: string;
   choice: BillChoice | null;
 };
-
-const subscribePaper = (notify: () => void) => { window.addEventListener("rentBillPaper", notify); return () => window.removeEventListener("rentBillPaper", notify); };
-const readPaper = () => { try { return localStorage.getItem("rentBillPaper") === "A5" ? "A5" as const : "A4" as const; } catch { return "A4" as const; } };
 
 export function RentBillPrintForm({
   leaseId, month, rows, printed, printedDate, revision, header, prepare, returnTo, embedded = false, utilityEditors, arrearsCandidates: singleCandidates = [], olderDueMonths: singleOlderMonths = [], olderRentByMonth: singleOlderRent = {}, canAddDue = false, leaseStartMonth: singleStartMonth = "", arrearsOnly = false, units, choice = null, readyNote, taxControl,
@@ -70,8 +68,10 @@ export function RentBillPrintForm({
   const session = useBillSession();
   const [open, setOpen] = useState(prepare);
   const [billNumber, setBillNumber] = useState(header.billNumber);
-  const [printedDraft, setPrintedDraft] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  // Typed bills were just saved: print once the saved amounts are on screen.
+  const printAfterSave = useRef(false);
+  const [showPaper, setShowPaper] = useState(false);
   const [addingDue, setAddingDue] = useState(false);
   // A due added by hand belongs to one unit.
   const [dueUnitId, setDueUnitId] = useState(units?.[0]?.leaseId ?? leaseId);
@@ -81,18 +81,14 @@ export function RentBillPrintForm({
   const leaseStartMonth = dueUnit?.leaseStartMonth ?? singleStartMonth;
   // A one-unit bill keeps the dues exactly as given: the server rebuilds the same rows to check the
   // print, and any extra field here would make saving it fail.
-  const arrearsCandidates: (ArrearsCandidate & { unit?: string | null })[] = units
+  const arrearsCandidates: DueWithUnit[] = units
     ? units.flatMap((unit) => unit.arrears.map((due) => ({ ...due, id: `${unit.leaseId}:${due.id}`, meterLabel: due.meterLabel ?? null, unit: unit.unit })))
     : singleCandidates;
   const [dueKind, setDueKind] = useState<"RENT" | "ELECTRICITY" | "GAS" | "WASTE" | "SECURITY" | "OTHER">(olderDueMonths.length ? "RENT" : "ELECTRICITY");
   const [dueMonth, setDueMonth] = useState("");
   const [dueYear, setDueYear] = useState("");
   // A4 puts both copies on one sheet; A5 prints one copy per page. Remembered on this device.
-  const paper = useSyncExternalStore(subscribePaper, readPaper, () => "A4" as const);
-  function choosePaper(next: "A4" | "A5") {
-    try { localStorage.setItem("rentBillPaper", next); } catch { /* not remembered */ }
-    window.dispatchEvent(new Event("rentBillPaper"));
-  }
+  const [paper, choosePaper] = useRentBillPaper();
   const [dueAmount, setDueAmount] = useState("");
   // A bill that is already printed keeps its lines; only a new dues-only bill leaves out this month's charges.
   const duesOnly = arrearsOnly && !printed;
@@ -111,12 +107,8 @@ export function RentBillPrintForm({
     : printed
     ? printed.find(({ key }) => key === "ARREARS")?.lines.map(({ id }) => id) ?? []
     : arrearsCandidates.map(({ id }) => id));
-  const labels = {
-    ARREARS: t("rentBillPreviousDues"),
-    RENT: t("invoiceRentLabel"), ELECTRICITY: t("utilityTypeElectricity"), GAS: t("utilityTypeGas"),
-    WATER: t("utilityTypeWater"), WASTE: t("utilityTypeWaste"),
-    SECURITY: t("utilityTypeSecurity"), SERVICE_TAX: t("utilityTypeServiceTax"), OTHER: t("cashMemoOtherCharges"),
-  };
+  const labels = useRentBillLabels();
+  const { dueLabel, dueNote } = useDueText();
   const arrears = arrearsRow(arrearsCandidates, chosenArrears);
   // What each unit contributes, in the shape its own bill record keeps.
   const printsRow = (key: RentBillPrintRow["key"]) => key !== "ARREARS" && (key === "SERVICE_TAX" || selected.includes(key));
@@ -128,29 +120,9 @@ export function RentBillPrintForm({
   const draft = unitDrafts
     ? combineBillRows(unitDrafts.map((unit) => ({ unit: unit.unit, rows: unit.draft })))
     : [...rows.filter(({ key }) => printsRow(key)), ...(arrears ? [arrears] : [])];
-  const dueLabel = (due: ArrearsCandidate & { unit?: string | null }) => {
-    const what = due.kind === "rent" ? t("invoiceRentLabel")
-      : `${labels[(due.type ?? "OTHER") as keyof typeof labels]}${due.meterLabel ? ` · ${due.meterLabel}` : ""}`;
-    return `${due.unit ? `${t("unit")} ${due.unit} · ` : ""}${what} · ${monthLabel(due.month, locale)}`;
-  };
-  // "৳9,470 of ৳9,500 already received" — shown when only the balance of a charge is still due.
-  const dueNote = (due: ArrearsCandidate) => due.paidCents > 0
-    ? t("rentBillDuePartial", { paid: money(due.paidCents), total: money(due.dueCents) }) : null;
   const draftSnapshot = JSON.stringify(draft);
-  // How the earlier dues read on the paper.
-  const printedDues = (dues: (ArrearsCandidate & { unit?: string | null })[]) => dues.length <= DUES_LISTED_ONE_BY_ONE
-    ? dues.map((due) => `${dueLabel(due)} ${money(due.remainingCents)}${dueNote(due) ? ` (${dueNote(due)})` : ""}`).join(" · ")
-    : groupDues(dues).map((group) => group.count === 1
-      ? `${dueLabel(group.sample)} ${money(group.remainingCents)}`
-      : `${dueLabel(group.sample).split(" · ").slice(0, -1).join(" · ")} (${shortMonthLabel(group.first, locale)}–${shortMonthLabel(group.last, locale)}, ${t("moveOutDueMonths", { count: group.count })}) ${money(group.remainingCents)}`).join(" · ");
   const copy = open ? draft : printed ?? rows;
   const expected = copy.reduce((sum, row) => sum + row.remainingCents, 0);
-  const denseCopy = copy.some(({ key }) => key === "ARREARS");
-  // Last resort for a very long bill: print it a little smaller so both copies still share one sheet.
-  const duesText = copy.flatMap((row) => row.details?.length ? [printedDues(row.details)] : []).join("").length;
-  // Roughly how many printed lines the table takes: its rows, meter readings and the older-dues text.
-  const billLines = copy.length + copy.reduce((sum, row) => sum + row.readings.length, 0) + Math.ceil(duesText / 110);
-  const fitClass = billLines >= 18 ? " rent-bill-paper-copy--fit2" : billLines >= 13 ? " rent-bill-paper-copy--fit1" : "";
 
   // Saves every bill or rate still only typed in the popup. The typed values are taken down
   // when this is called, before anything is switched off for saving.
@@ -168,15 +140,47 @@ export function RentBillPrintForm({
   }
   const hasTyped = () => Boolean(session && [...session.drafts.keys()].some((key) => key.startsWith("utility:")));
 
-  function print() {
+  // Writes down the bill that was just sent to the printer, exactly as it was on the paper.
+  async function recordPrinted(snapshot: string) {
+    try {
+      let saved = true;
+      if (unitDrafts) {
+        for (const unit of unitDrafts) {
+          saved = saved && await confirmRentBillPrint(unit.leaseId, month, unit.revision, unit.draft.map(({ key }) => key), JSON.stringify(unit.draft), unit.ids);
+        }
+      } else {
+        saved = await confirmRentBillPrint(leaseId, month, revision, draft.map(({ key }) => key), snapshot, chosenArrears);
+      }
+      if (saved) {
+        session?.clear(`${draftKey}:`);
+        if (embedded && window.parent !== window) {
+          // The popup closes at once, so the page behind it says so.
+          window.parent.postMessage("rent-bill-printed", window.location.origin);
+        } else {
+          toast.success(t("rentBillPrintedSaved"));
+          router.push(returnTo);
+        }
+        return;
+      }
+    } catch {
+      // Keep the selection available if saving fails.
+    }
+    toast.error(t("rentBillPrintChanged"));
+    router.refresh();
+  }
+
+  // One press: save anything typed, print, and write the bill down as printed. A reprint of a
+  // printed bill (form closed) prints the same paper again and records nothing.
+  function print(afterSave = false) {
     if (session?.blocked) return;
-    const jobs = hasTyped() ? captureTyped() : null;
+    const jobs = !afterSave && hasTyped() ? captureTyped() : null;
     startTransition(async () => {
-      // The paper must show what is saved: save first, and let the new amounts appear.
+      // The paper must show what is saved: save first, let the new amounts appear, then print.
       if (jobs) {
         if (await saveTyped(jobs)) {
+          session?.clear("utility:");
+          printAfterSave.current = true;
           router.refresh();
-          toast.success(t("rentBillTypedSaved"));
         }
         return;
       }
@@ -201,14 +205,23 @@ export function RentBillPrintForm({
           }
           flushSync(() => setBillNumber(assigned));
         }
-        await document.fonts.ready;
-        window.print();
-        if (open) setPrintedDraft(draftSnapshot);
       } catch {
         toast.error(t("rentBillNumberFailed"));
+        return;
       }
+      await document.fonts.ready;
+      const snapshot = draftSnapshot;
+      window.print();
+      if (open) await recordPrinted(snapshot);
     });
   }
+
+  // After the typed bills are saved and the page has the new amounts, print straight away.
+  useEffect(() => {
+    if (pending || !printAfterSave.current) return;
+    printAfterSave.current = false;
+    print(true);
+  });
 
   function saveReady() {
     if (session?.blocked) return;
@@ -233,36 +246,6 @@ export function RentBillPrintForm({
     });
   }
 
-  function confirm() {
-    if (session?.blocked || printedDraft !== draftSnapshot) return;
-    startTransition(async () => {
-      try {
-        let saved = true;
-        if (unitDrafts) {
-          for (const unit of unitDrafts) {
-            saved = saved && await confirmRentBillPrint(unit.leaseId, month, unit.revision, unit.draft.map(({ key }) => key), JSON.stringify(unit.draft), unit.ids);
-          }
-        } else {
-          saved = await confirmRentBillPrint(leaseId, month, revision, draft.map(({ key }) => key), printedDraft, chosenArrears);
-        }
-        if (saved) {
-          toast.success(t("rentBillPrinted"));
-          if (embedded && window.parent !== window) {
-            window.parent.postMessage("rent-bill-print-saved", window.location.origin);
-          } else {
-            router.push(returnTo);
-          }
-          return;
-        }
-      } catch {
-        // Keep the selection available if saving fails.
-      }
-      toast.error(t("rentBillPrintChanged"));
-      setPrintedDraft(null);
-      router.refresh();
-    });
-  }
-
   // Months a utility due can be added for: from the lease start up to the month before this bill.
   const utilityDueMonths = (() => {
     try { return leaseStartMonth && leaseStartMonth <= previousPaymentMonth(month) ? paymentMonthRange(leaseStartMonth, previousPaymentMonth(month), 600) : []; } catch { return []; }
@@ -271,17 +254,16 @@ export function RentBillPrintForm({
   // Year first, then only the months of that year that may really be added.
   const dueYears = [...new Set(dueMonthOptions.map((option) => option.slice(0, 4)))].reverse();
   const selectedYear = dueYear || (dueYears.length === 1 ? dueYears[0] : "");
-  const intlLocale = locale === "bn" ? "bn-BD" : "en-US";
+  const intlLocale = locale === "bn" ? "bn-BD-u-nu-latn" : "en-US";
   const monthsOfYear = dueMonthOptions.filter((option) => option.startsWith(`${selectedYear}-`));
   const dueAmountNumber = Number(dueAmount);
-  const dueItem = (due: ArrearsCandidate & { unit?: string | null }) => (
+  const dueItem = (due: DueWithUnit) => (
     <li key={due.id}>
       <label className="flex cursor-pointer items-center gap-3 py-1 text-sm">
         <input type="checkbox" checked={chosenArrears.includes(due.id)}
           onChange={(event) => {
             const checked = event.target.checked;
             setChosenArrears((previous) => checked ? [...previous, due.id] : previous.filter((id) => id !== due.id));
-            setPrintedDraft(null);
           }} />
         <span className="flex-1">
           {dueLabel(due)}
@@ -293,7 +275,7 @@ export function RentBillPrintForm({
       </label>
     </li>
   );
-  const dueGroup = (title: string, empty: string, dues: (ArrearsCandidate & { unit?: string | null })[]) => (
+  const dueGroup = (title: string, empty: string, dues: DueWithUnit[]) => (
     <div className="mt-2">
       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</p>
       {dues.length ? <ul className="divide-y">{dues.map(dueItem)}</ul> : <p className="py-1 text-sm text-muted-foreground">{empty}</p>}
@@ -376,7 +358,6 @@ export function RentBillPrintForm({
           onChange={(event) => {
             const checked = event.target.checked;
             setSelected((previous) => checked ? [...previous, row.key as RentBillPrintKey] : previous.filter((key) => key !== row.key));
-            setPrintedDraft(null);
           }} />
         <span className="flex-1 font-medium">{labels[row.key]}</span>
         <span className="tabular-nums font-medium">{row.dueCents == null ? "—" : money(row.remainingCents)}</span>
@@ -400,7 +381,6 @@ export function RentBillPrintForm({
         const ownId = "id" in result ? String(result.id) : dueMonth;
         const newId = units ? `${target}:${ownId}` : ownId;
         setChosenArrears((previous) => [...previous, newId]);
-        setPrintedDraft(null);
         setAddingDue(false);
         setDueMonth("");
         setDueYear("");
@@ -413,49 +393,6 @@ export function RentBillPrintForm({
   }
 
   const correction = open ? revision : revision - 1;
-  const copyContents = (
-    <>
-      <CashMemoHeader {...header} billNumber={billNumber || "—"} date={!open && printedDate ? printedDate : header.date} />
-      <table className="w-full border-collapse text-sm">
-        <thead><tr className="border-b">
-          <th scope="col" className="p-2 text-start">{t("cashMemoCharge")}</th>
-          <th scope="col" className="p-2 text-end">{t("invoiceSimpleBillTotal")}</th>
-          <th scope="col" className="p-2 text-end">{t("invoiceSimplePaid")}</th>
-          <th scope="col" className="p-2 text-end">{t("remaining")}</th>
-        </tr></thead>
-        <tbody>
-          {copy.map((row) => (
-            <Fragment key={row.key}>
-            <tr className={row.details?.length ? undefined : "border-b"}>
-              <th scope="row" className="p-2 text-start">
-                {labels[row.key]}
-                {row.readings.map((reading, index) => (
-                  <CashMemoReading key={index} {...reading} compact={row.readings.length > 1} label={t("cashMemoReading")} unitLabel={t("cashMemoUnits")}
-                    missing={t("cashMemoReadingMissing")} locale={locale} />
-                ))}
-              </th>
-              {row.dueCents == null ? <td colSpan={3} className="min-w-28 border-b border-dashed p-2" /> : (
-                <>
-                  <td className="p-2 text-end tabular-nums">{money(row.dueCents)}</td>
-                  <td className="p-2 text-end tabular-nums">{money(row.dueCents - row.remainingCents)}</td>
-                  <td className="p-2 text-end tabular-nums">{money(row.remainingCents)}</td>
-                </>
-              )}
-            </tr>
-            {row.details?.length ? (
-              <tr className="border-b">
-                <td colSpan={4} className="cash-memo-arrears px-2 pb-1 text-xs">{printedDues(row.details)}</td>
-              </tr>
-            ) : null}
-            </Fragment>
-          ))}
-        </tbody>
-      </table>
-      <p className="flex justify-between gap-2 font-semibold"><span>{t("rentBillExpected")}</span><span>{money(expected)}</span></p>
-      <CashMemoSignatures tenant={t("cashMemoTenantSignature")} company={t("cashMemoCompanySignature")} />
-    </>
-  );
-
   return (
     <>
       <div className="space-y-2 print:hidden">
@@ -503,7 +440,7 @@ export function RentBillPrintForm({
               </p>
               <Button type="button" variant="ghost" className="max-sm:hidden" disabled={pending} onClick={() => {
                 if (embedded && window.parent !== window) window.parent.postMessage("rent-bill-print-cancelled", window.location.origin);
-                else { setOpen(false); setPrintedDraft(null); }
+                else setOpen(false);
               }}>
                 {t("cancel")}
               </Button>
@@ -512,33 +449,30 @@ export function RentBillPrintForm({
                 <option value="A4">{t("rentBillPaperA4")}</option>
                 <option value="A5">{t("rentBillPaperA5")}</option>
               </select>
-              <Button type="button" variant={readyNote ? "outline" : "default"} onClick={saveReady} disabled={!draft.length || pending}>{t("rentBillPrepare")}</Button>
-              <Button type="button" variant={readyNote ? "default" : "outline"} onClick={print} disabled={!draft.length || pending}><Printer className="size-4" />{t("invoicePrintBill")}</Button>
-              {printedDraft === draftSnapshot ? (
-                <Button type="button" variant="outline" disabled={pending} onClick={confirm}>{t("rentBillConfirmPrinted")}</Button>
-              ) : null}
+              <Button type="button" variant="outline" onClick={() => setShowPaper((shown) => !shown)} aria-pressed={showPaper}>
+                <Eye className="size-4" />{t(showPaper ? "rentBillHidePaper" : "rentBillShowPaper")}
+              </Button>
+              <Button type="button" variant="ghost" onClick={saveReady} disabled={!draft.length || pending}>{t("rentBillKeepForLater")}</Button>
+              <Button type="button" onClick={() => print()} disabled={!draft.length || pending}><Printer className="size-4" />{t("invoicePrintBill")}</Button>
             </div>
+            {showPaper ? (
+              <div className="overflow-x-auto rounded-md border bg-white p-3 text-black">
+                <RentBillPaper preview rows={draft} correction={correction} paper={paper}
+                  header={{ ...header, billNumber: billNumber || "—" }} />
+              </div>
+            ) : null}
           </section>
         ) : (
           <div className="flex flex-wrap gap-2">
-            {printed ? <Button type="button" variant="outline" disabled={pending} onClick={print}>{t("rentBillReprint")}</Button> : null}
+            {printed ? <Button type="button" variant="outline" disabled={pending} onClick={() => print()}>{t("rentBillReprint")}</Button> : null}
             <Button type="button" variant="outline" onClick={() => setOpen(true)}>
               {revision ? t("rentBillCorrection") : t("rentBillPrintOptions")}
             </Button>
           </div>
         )}
       </div>
-      <div data-testid="issued-rent-bill-copy" className={`print-invoice-a4 hidden print:block${paper === "A5" ? " rent-bill-a5" : ""}`}>
-        <section className={`${cashMemoClassName} rent-bill-paper-copy${denseCopy ? " rent-bill-paper-copy--dense" : ""}${fitClass}`}>
-          <p className="rent-bill-copy-label">{t("rentBillTenantCopy")}{correction > 0 ? ` · ${t("rentBillRevisionLabel", { count: correction })}` : ""}</p>
-          {copyContents}
-        </section>
-        <div className="rent-bill-cut-line" aria-hidden="true"><Scissors /></div>
-        <section className={`${cashMemoClassName} rent-bill-paper-copy${denseCopy ? " rent-bill-paper-copy--dense" : ""}${fitClass}`}>
-          <p className="rent-bill-copy-label">{t("rentBillOfficeCopy")}{correction > 0 ? ` · ${t("rentBillRevisionLabel", { count: correction })}` : ""}</p>
-          {copyContents}
-        </section>
-      </div>
+      <RentBillPaper rows={copy} correction={correction} paper={paper}
+        header={{ ...header, billNumber: billNumber || "—", date: !open && printedDate ? printedDate : header.date }} />
     </>
   );
 }

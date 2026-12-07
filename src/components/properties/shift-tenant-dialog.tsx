@@ -83,8 +83,8 @@ export function ShiftTenantDialog({
   const units = (choices ?? []).flatMap((property) =>
     property.units.map((unit) => ({ ...unit, propertyName: property.propertyName, text: `${property.propertyName} · ${unit.label}` }))
   );
-  const needle = search.trim().toLowerCase();
-  const shown = needle ? units.filter((unit) => unit.text.toLowerCase().includes(needle) || unit.id === unitId) : units;
+  const needle = search.trim().normalize("NFC").toLowerCase();
+  const shown = needle ? units.filter((unit) => unit.text.normalize("NFC").toLowerCase().includes(needle) || unit.id === unitId) : units;
   const chosen = units.find((unit) => unit.id === unitId);
 
   const methods = [

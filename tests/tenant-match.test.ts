@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findSimilarTenants, nextMonthStartISO, phoneKey, tenantNameKey } from "@/lib/tenant-match";
+import { findSimilarTenants, nextMonthStartISO, phoneKey, searchTenants, tenantNameKey } from "@/lib/tenant-match";
 
 const tenants = [
   { id: "a", name: "আরাফাত সার্জিক্যাল", contactInfo: "01822681144" },
@@ -29,4 +29,16 @@ test("the next month starts the day after the last charged month", () => {
   assert.equal(nextMonthStartISO("2026-10-31"), "2026-11-01");
   assert.equal(nextMonthStartISO("2026-10-05"), "2026-11-01");
   assert.equal(nextMonthStartISO("2026-12-15"), "2027-01-01");
+});
+
+test("search finds a tenant by part of the name or the phone, best match first", () => {
+  assert.deepEqual(searchTenants(tenants, "মেডি", null).map((t) => t.id), ["b"]);
+  assert.deepEqual(searchTenants(tenants, "medi", null).map((t) => t.id), ["c"]);
+  assert.deepEqual(searchTenants(tenants, "", "১৭২৯").map((t) => t.id), ["b"]);
+  assert.deepEqual(searchTenants(tenants, "আরাফাত", "01729880833").map((t) => t.id), ["b", "a"]);
+});
+
+test("search waits for two letters or four digits", () => {
+  assert.deepEqual(searchTenants(tenants, "ম", null), []);
+  assert.deepEqual(searchTenants(tenants, "", "017"), []);
 });

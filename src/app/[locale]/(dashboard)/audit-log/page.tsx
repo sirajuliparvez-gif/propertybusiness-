@@ -17,8 +17,10 @@ const ACTION_KEYS: Record<string, string> = {
   "utilityPayment.reverse": "auditActUtilityReverse",
   "ownerWithdrawal.create": "auditActOwnerWithdrawal",
   "property.delete": "auditActPropertyDelete",
+  "property.restore": "auditActPropertyRestore",
   "lease.vacate": "auditActLeaseVacate",
   "lease.reactivate": "auditActLeaseReactivate",
+  "lease.depositAdjust": "auditActDepositAdjust",
   "unit.status": "auditActUnitStatus",
   "import.run": "auditActImport",
   "tenant.merge": "auditActTenantMerge",
@@ -31,7 +33,7 @@ export default async function AuditLogPage() {
   await requireAdmin();
   const t = await getTranslations("Settings");
   const locale = await getLocale();
-  const formatter = new Intl.DateTimeFormat(locale === "bn" ? "bn-BD" : "en-GB", {
+  const formatter = new Intl.DateTimeFormat(locale === "bn" ? "bn-BD-u-nu-latn" : "en-GB", {
     dateStyle: "medium",
     timeStyle: "short",
     timeZone: "Asia/Dhaka",

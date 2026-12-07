@@ -62,6 +62,15 @@ async function currentMonthResult(now: Date) {
   return (propertyId: string) => result.get(propertyId) ?? { income: 0, expense: 0, ownerRentPaid: 0 };
 }
 
+// Markets taken off the list, newest first, so they can be brought back.
+export async function getDeletedProperties() {
+  return prisma.property.findMany({
+    where: { deletedAt: { not: null } },
+    orderBy: { deletedAt: "desc" },
+    select: { id: true, name: true, deletedAt: true },
+  });
+}
+
 export async function getPropertiesList() {
   const now = dhakaNow();
   const { monthStart, monthEnd } = monthRange(now);
@@ -814,6 +823,8 @@ export async function getPropertyDetail(id: string) {
       label: u.label,
       unitTypeLabel: ut.label,
       tenantName: u.tenantName,
+      // A guest can be booked only into a room that is open and has no tenant.
+      bookable: u.status === "ACTIVE" && !u.currentTenant,
       leaseStart: u.currentTenant ? dhakaISO(u.currentTenant.startDate) : null,
       utilityDefaults: u.currentTenant?.utilityDefaults,
       ownerRentAmount: u.ownerRentAmount,

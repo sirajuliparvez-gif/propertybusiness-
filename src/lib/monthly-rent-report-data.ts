@@ -3,6 +3,9 @@ import { dhakaNow } from "@/lib/dhaka-time";
 import { isPaymentMonth } from "@/lib/payment-month";
 import { numericRentRates } from "@/lib/rent-terms";
 import { buildMonthlyRentReport } from "@/lib/monthly-rent-report";
+import { getBillReceipts, getRentReceipts } from "@/lib/rent-cash-data";
+import { receiptsByShop } from "@/lib/rent-cash";
+import { dhakaISO } from "@/lib/dhaka-time";
 
 export async function getMonthlyRentReport(requestedMonth?: string, propertyId?: string | string[]) {
   const now = dhakaNow();
@@ -13,7 +16,7 @@ export async function getMonthlyRentReport(requestedMonth?: string, propertyId?:
   const nextMonth = new Date(Date.UTC(year, number, 1, -6));
   // Not one $transaction: Prisma then runs the relation reads side by side on that single
   // connection, which pg deprecates. These are independent reads, so each takes its own.
-  const [leases, recordedMonths] = await Promise.all([
+  const [leases, recordedMonths, receipts, billReceipts] = await Promise.all([
     prisma.tenantLease.findMany({
       where: {
         ...(propertyId ? { unit: { unitType: { propertyId: typeof propertyId === "string" ? propertyId : { in: propertyId } } } } : {}),
@@ -32,7 +35,12 @@ export async function getMonthlyRentReport(requestedMonth?: string, propertyId?:
       },
     }),
     prisma.rentPayment.findMany({ where: { month: { lte: currentMonth } }, distinct: ["month"], select: { month: true } }),
+    // Rent money that arrived during the month, whichever month's rent it paid.
+    getRentReceipts(month),
+    // Bill money that arrived during the month, shown beside the rent.
+    getBillReceipts(month),
   ]);
+  const wanted = propertyId == null ? null : new Set(typeof propertyId === "string" ? [propertyId] : propertyId);
   const report = buildMonthlyRentReport(leases.map((lease) => ({
     ...lease,
     tenantName: lease.tenant.name,
@@ -49,5 +57,7 @@ export async function getMonthlyRentReport(requestedMonth?: string, propertyId?:
       adjustments: lease.rentPayments[0].downpaymentAdjustments.map((a) => Number(a.amountAdjusted)),
     } : null,
   })), month);
-  return { ...report, month, months: [...new Set([month, currentMonth, ...recordedMonths.map((m) => m.month)])].sort().reverse() };
+  const inScope = <T extends { propertyId: string }>(list: T[]) => (wanted ? list.filter((row) => wanted.has(row.propertyId)) : list);
+  const received = receiptsByShop(inScope(receipts), month, dhakaISO, inScope(billReceipts));
+  return { ...report, received, month, months: [...new Set([month, currentMonth, ...recordedMonths.map((m) => m.month)])].sort().reverse() };
 }
