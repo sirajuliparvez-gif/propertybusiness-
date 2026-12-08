@@ -26,6 +26,7 @@ import { RecordPayrollPaymentDialog } from "@/components/properties/record-payro
 import { PayUtilityBillButton } from "@/components/properties/utility-bills-table";
 import { formatDate, formatTaka, monthLabel } from "@/lib/format";
 import type { ActionRequiredData } from "@/lib/dashboard-data";
+import type { RentTaken } from "@/lib/rent-paid-through";
 
 function EmptyState({ label }: { label: string }) {
   return (
@@ -102,10 +103,13 @@ function Row({
 
 type PaymentTab = "rentDue" | "utilityDue" | "payrollDue";
 
-export function ActionRequired({ data, month, initialTab }: {
+export function ActionRequired({ data, month, initialTab, rentAsk }: {
   data: ActionRequiredData;
   month: string;
   initialTab?: string;
+  // For this month's rent rows: how far each lease has paid and the rent taken this month, so the
+  // money button asks before taking a second month's rent (see TakeMoneyButton).
+  rentAsk?: { paidThrough: Record<string, string>; rentTakenThisMonth: Record<string, RentTaken[]> };
 }) {
   const t = useTranslations("Dashboard");
   const locale = useLocale();
@@ -143,6 +147,8 @@ export function ActionRequired({ data, month, initialTab }: {
                     leaseId={r.tenantLeaseId}
                     month={r.month}
                     label={tp("rentBillReceive")}
+                    paidThrough={rentAsk?.paidThrough[r.tenantLeaseId]}
+                    rentTakenThisMonth={rentAsk?.rentTakenThisMonth[r.tenantLeaseId]}
                   />
                 ) : undefined}
                 badge={{

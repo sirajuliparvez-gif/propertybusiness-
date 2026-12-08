@@ -2,14 +2,17 @@ import { resolveListMonth } from "@/lib/list-month";
 import { prisma } from "@/lib/prisma";
 
 // Every rent payment that arrived in `month`, tenants who have since left included.
-export async function getRentReceipts(month: string, tenantLeaseId?: string) {
+// `tenantLeaseId`: one lease, or a few (only theirs are loaded); none for every lease.
+export async function getRentReceipts(month: string, tenantLeaseId?: string | string[]) {
   const { start, end } = resolveListMonth(month);
   const rows = await prisma.transaction.findMany({
     where: {
       type: { in: ["RENT_RECEIVED_FROM_TENANT", "SERVICE_CHARGE_RECEIVED_FROM_TENANT"] },
       direction: "INCOMING",
       date: { gte: start, lt: end },
-      rentPayment: tenantLeaseId ? { tenantLeaseId } : { isNot: null },
+      rentPayment: tenantLeaseId
+        ? { tenantLeaseId: Array.isArray(tenantLeaseId) ? { in: tenantLeaseId } : tenantLeaseId }
+        : { isNot: null },
     },
     orderBy: { date: "asc" },
     select: {

@@ -56,6 +56,7 @@ import { PropertyTabs } from "@/components/properties/property-tabs";
 import { AddTenantDialogGlobal } from "@/components/properties/add-tenant-dialog-global";
 import { AddEmployeeDialogGlobal } from "@/components/properties/add-employee-dialog-global";
 import { RememberVisit } from "@/lib/recent-pages";
+import { getRentPaidThrough, getRentTakenThisMonth } from "@/lib/rent-paid-through-data";
 
 const EXPENSE_TYPE_LABEL_KEYS: Record<string, string> = {
   UTILITY_EXPENSE: "expenseTypeUtility",
@@ -80,6 +81,8 @@ export default async function PropertyDetailPage({
   ]);
 
   if (!property) notFound();
+  const leaseIds = property.tenants.map((tenant) => tenant.id);
+  const [paidThrough, rentTakenThisMonth] = await Promise.all([getRentPaidThrough(leaseIds), getRentTakenThisMonth(leaseIds)]);
 
   const vacantUnits = property.totalUnits - property.occupiedUnits;
   const isFixedRent = property.activeAgreement?.fixedMonthlyRentAmount != null;
@@ -395,7 +398,7 @@ export default async function PropertyDetailPage({
                   <CardContent>
                     <MobileTenantsList tenants={property.tenants} />
                     <div className="hidden md:block">
-                      <TenantsTable tenants={property.tenants} />
+                      <TenantsTable tenants={property.tenants} paidThrough={paidThrough} rentTakenThisMonth={rentTakenThisMonth} />
                     </div>
                   </CardContent>
                 </Card>

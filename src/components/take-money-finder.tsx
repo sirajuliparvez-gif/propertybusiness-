@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { useTranslations } from "next-intl";
-import { Loader2, Search, Store } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { Check, Loader2, Search, Store } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { TakeMoneyButton } from "@/components/properties/rent-bill-row-actions";
 import { findRentPayersAction } from "@/lib/actions";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
+import { monthLabel } from "@/lib/format";
+import { isPaidFor } from "@/lib/rent-paid-through";
+import { cn } from "@/lib/utils";
 
 const OPEN_EVENT = "open-take-money";
 
@@ -22,13 +25,14 @@ type Payer = Awaited<ReturnType<typeof findRentPayersAction>>[number];
 // the shop, and the usual money form opens. Mounted once, in the app's layout.
 export function TakeMoneyFinder() {
   const t = useTranslations("Nav");
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [payers, setPayers] = useState<Payer[]>([]);
   const [searched, setSearched] = useState("");
   const [isPending, startTransition] = useTransition();
   // A new key each time, so picking the same shop again opens the form again.
-  const [picked, setPicked] = useState<{ leaseId: string; key: number } | null>(null);
+  const [picked, setPicked] = useState<{ payer: Payer; key: number } | null>(null);
 
   useEffect(() => {
     const show = () => { setQuery(""); setPayers([]); setSearched(""); setOpen(true); };
@@ -50,6 +54,7 @@ export function TakeMoneyFinder() {
   }, [query, open]);
 
   const shown = query.trim() ? payers : [];
+  const thisMonth = dhakaTodayISO().slice(0, 7);
 
   return (
     <>
@@ -69,16 +74,23 @@ export function TakeMoneyFinder() {
               {shown.map((payer) => (
                 <li key={payer.leaseId}>
                   <button type="button" data-testid="take-money-payer"
-                    onClick={() => { setOpen(false); setPicked({ leaseId: payer.leaseId, key: Date.now() }); }}
+                    onClick={() => { setOpen(false); setPicked({ payer, key: Date.now() }); }}
                     className="flex w-full items-center gap-3 px-3 py-2.5 text-start transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-success/15 text-success">
-                      <Store className="size-4" />
+                    {/* A tick only when this month too is paid: then there is nothing to take. */}
+                    <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg",
+                      isPaidFor(payer.paidThrough, thisMonth) ? "bg-muted text-muted-foreground" : "bg-success/12 text-success")}>
+                      {isPaidFor(payer.paidThrough, thisMonth) ? <Check className="size-4" /> : <Store className="size-4" />}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{payer.tenantName}</span>
                       <span className="block truncate text-xs text-muted-foreground">
                         {[payer.propertyName, t("takeMoneyShop", { unit: payer.unitLabel }), payer.contactInfo].filter(Boolean).join(" · ")}
                       </span>
+                      {payer.paidThrough ? (
+                        <span className="block text-xs text-muted-foreground">
+                          {t("takeMoneyDoneTag", { month: monthLabel(payer.paidThrough, locale) })}
+                        </span>
+                      ) : null}
                     </span>
                   </button>
                 </li>
@@ -89,7 +101,8 @@ export function TakeMoneyFinder() {
           ) : null}
         </DialogContent>
       </Dialog>
-      {picked ? <TakeMoneyButton key={picked.key} leaseId={picked.leaseId} month={dhakaTodayISO().slice(0, 7)} startOpen /> : null}
+      {picked ? <TakeMoneyButton key={picked.key} leaseId={picked.payer.leaseId} month={thisMonth} paidThrough={picked.payer.paidThrough}
+        rentTakenThisMonth={picked.payer.rentTakenThisMonth} startOpen /> : null}
     </>
   );
 }

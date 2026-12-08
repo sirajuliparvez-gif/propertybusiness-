@@ -32,6 +32,7 @@ import {
 } from "@/lib/dashboard-data";
 import { getDashboardRentCollection } from "@/lib/dashboard-ledger-data";
 import { ActionRequired, Reminders } from "@/components/dashboard/action-required";
+import { getRentPaidThrough, getRentTakenThisMonth } from "@/lib/rent-paid-through-data";
 import { IncomeExpenseChart } from "@/components/dashboard/income-expense-chart";
 import { PropertyPerformance } from "@/components/dashboard/property-performance";
 import { MobileDashboard } from "@/components/mobile/mobile-dashboard";
@@ -86,9 +87,14 @@ async function getDashboardData(requestedMonth?: string) {
     getDashboardRentCollection(selectedMonth),
   ]);
   // The first year with any money recorded, so the year picker offers every year there is data for.
-  const [firstTransaction, firstRentMonth] = await Promise.all([
+  // Also, for this month's rows in the "rent due" list: how far each has paid and the rent taken
+  // this month, so their money button asks the same questions as on the Rent page.
+  const askLeaseIds = actionRequired.rentDue.filter((row) => row.month === scope.currentMonth).map((row) => row.tenantLeaseId);
+  const [firstTransaction, firstRentMonth, rentPaidThrough, rentTakenThisMonth] = await Promise.all([
     prisma.transaction.aggregate({ _min: { date: true } }),
     prisma.rentPayment.aggregate({ _min: { month: true } }),
+    getRentPaidThrough(askLeaseIds),
+    getRentTakenThisMonth(askLeaseIds),
   ]);
   const firstYears = [
     firstTransaction._min.date ? firstTransaction._min.date.getFullYear() : null,
@@ -115,6 +121,7 @@ async function getDashboardData(requestedMonth?: string) {
     net: income - expense,
     recentTransactions,
     actionRequired,
+    rentAsk: { paidThrough: rentPaidThrough, rentTakenThisMonth },
     monthlyFinancials,
     yearlyFinancials,
     propertyPerformance,
@@ -186,7 +193,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             }
           />
         </div>
-        <ActionRequired data={data.actionRequired} month={data.selectedMonth} initialTab={dues} />
+        <ActionRequired data={data.actionRequired} month={data.selectedMonth} initialTab={dues} rentAsk={data.rentAsk} />
         <div className="grid gap-4 md:grid-cols-2">
           <div className="hidden md:block">
             <Card className="h-full border-none">
