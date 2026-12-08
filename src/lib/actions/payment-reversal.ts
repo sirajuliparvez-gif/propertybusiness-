@@ -7,6 +7,7 @@ import { requireAdmin } from "@/lib/auth/session";
 import { recordAudit } from "@/lib/audit";
 import { localizedMutationPaths } from "@/lib/localized-revalidation";
 import { reversedPaymentState } from "@/lib/payment-reversal";
+import { removeFromReceiptCheck } from "@/lib/receipt-check";
 
 export type PaymentReversalErrorCode = "missingFields" | "notFound" | "notReversible";
 export type PaymentReversalResult = { ok: true } | { ok: false; error: PaymentReversalErrorCode };
@@ -97,11 +98,6 @@ export async function reverseUtilityPayment(formData: FormData): Promise<Payment
     if (!(UTILITY_PAYMENT_TYPES as readonly string[]).includes(payment.type) || !payment.utilityBillId) {
       return "notReversible" as const;
     }
-    if (payment.paymentReceiptId) {
-      const receipt = await tx.rentBillReceiptCheck.findUnique({ where: { receiptId: payment.paymentReceiptId }, select: { receiptId: true } });
-      if (receipt) return "notReversible" as const;
-    }
-
     // Extra money paid over the bill never counted toward its paid amount.
     if (payment.type !== "UTILITY_PROFIT_FROM_TENANT") {
       const bill = await tx.utilityBill.findUnique({
@@ -116,6 +112,10 @@ export async function reverseUtilityPayment(formData: FormData): Promise<Payment
       });
     }
     await tx.transaction.delete({ where: { id: transactionId } });
+    // A payment on a printed bill's receipt is taken off that receipt's tally too.
+    await removeFromReceiptCheck(tx, payment.paymentReceiptId, [
+      { id: payment.utilityBillId, utility: true, cents: Math.round(Number(payment.amount) * 100) },
+    ]);
     return { payment };
   }, { isolationLevel: "Serializable" });
 
