@@ -879,6 +879,9 @@
     "deleteRentPayment": "ভুল পেমেন্ট মুছুন",
     "confirmDeleteRentPaymentTitle": "এই পেমেন্টটি মুছবেন?",
     "confirmDeleteRentPaymentDesc": "{month} মাসের ভাড়ার টাকা ও তার এন্ট্রি মুছে যাবে। মাসটা আবার বাকি দেখাবে। এটা আর ফেরানো যাবে না।",
+    "deleteRentReceiptBills": "একই রসিদে এই বিলের টাকাও নেওয়া হয়েছিল:",
+    "deleteRentAlsoBills": "বিলের এই টাকাও মুছুন (বিল আবার বাকি দেখাবে)",
+    "deleteRentAlsoBillsHint": "পুরো রসিদটাই ভুল হলে, মানে কোনো টাকাই আসেনি, টিক দিন। শুধু ভাড়ার টাকা ভুল হলে টিক দেবেন না।",
     "rentPaymentDeleteErrNotEditable": "কিস্তি বা অ্যাডভান্স থেকে কাটা টাকা এভাবে মোছা যাবে না।",
 
     "actions": "কাজ",

@@ -879,6 +879,9 @@
     "deleteRentPayment": "Delete mistaken payment",
     "confirmDeleteRentPaymentTitle": "Delete this payment?",
     "confirmDeleteRentPaymentDesc": "The {month} payment and its transaction record will be deleted. The month will appear unpaid/overdue again. This cannot be undone.",
+    "deleteRentReceiptBills": "This bill money was also taken on the same receipt:",
+    "deleteRentAlsoBills": "Delete this bill money too (the bills will show as due again)",
+    "deleteRentAlsoBillsHint": "Tick this if the whole receipt was a mistake and no money came. Leave it if only the rent was wrong.",
     "rentPaymentDeleteErrNotEditable": "Installment or downpayment-adjusted payments cannot be deleted this way.",
 
     "actions": "Actions",

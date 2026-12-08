@@ -20,6 +20,9 @@ import { localizedMutationPaths } from "@/lib/localized-revalidation";
 import { buildRentArrearsReport } from "@/lib/rent-arrears-report";
 import { requireCurrentUser, requireAdmin } from "@/lib/auth/session";
 import { recordAudit } from "@/lib/audit";
+import { removeFromReceiptCheck, type RemovedReceiptMoney } from "@/lib/receipt-check";
+import type { Prisma } from "@/generated/prisma/client";
+import { reversedPaymentState } from "@/lib/payment-reversal";
 import { isValidTransactionDate } from "@/lib/transaction-edit";
 import { isPastOrTodayDate } from "@/lib/money-input";
 import { withRentActionFeedback } from "@/lib/rent-action-feedback";
@@ -457,6 +460,54 @@ export async function updateTenantRentPayment(formData: FormData): Promise<RentP
   return { ok: true };
 }
 
+const RECEIPT_BILL_PAYMENT_TYPES = ["UTILITY_REIMBURSEMENT_FROM_TENANT", "UTILITY_PROFIT_FROM_TENANT"] as const;
+
+// Bill payments taken on the same receipt as a rent payment: shown before the rent is deleted,
+// so the person can take them back too when the whole receipt was a mistake.
+export async function receiptBillPayments(rentPaymentId: string, tenantLeaseId: string) {
+  await requireAdmin();
+  const rent = await prisma.transaction.findFirst({
+    where: { rentPaymentId, tenantLeaseId, paymentReceiptId: { not: null } },
+    select: { paymentReceiptId: true },
+  });
+  if (!rent?.paymentReceiptId) return [];
+  const payments = await prisma.transaction.findMany({
+    where: { paymentReceiptId: rent.paymentReceiptId, tenantLeaseId, utilityBillId: { not: null }, type: { in: [...RECEIPT_BILL_PAYMENT_TYPES] } },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, amount: true, utilityBill: { select: { type: true, month: true } } },
+  });
+  return payments.flatMap((payment) => payment.utilityBill
+    ? [{ id: payment.id, amount: Number(payment.amount), type: payment.utilityBill.type, month: payment.utilityBill.month }]
+    : []);
+}
+
+// Takes back every bill payment on the receipt: each bill's "paid so far" goes down by that
+// amount (as reverseUtilityPayment does for one payment) and the cash-flow entry is deleted.
+async function reverseReceiptBillPayments(tx: Prisma.TransactionClient, receiptId: string, tenantLeaseId: string) {
+  const payments = await tx.transaction.findMany({
+    where: { paymentReceiptId: receiptId, tenantLeaseId, utilityBillId: { not: null }, type: { in: [...RECEIPT_BILL_PAYMENT_TYPES] } },
+    select: { id: true, type: true, amount: true, date: true, method: true, utilityBillId: true },
+  });
+  const reversed = [];
+  for (const payment of payments) {
+    const utilityBillId = payment.utilityBillId!;
+    // Extra money paid over the bill never counted toward its paid amount.
+    if (payment.type !== "UTILITY_PROFIT_FROM_TENANT") {
+      const bill = await tx.utilityBill.findUnique({ where: { id: utilityBillId }, select: { amount: true, paidAmount: true } });
+      if (bill) {
+        const next = reversedPaymentState(Number(bill.paidAmount), Number(payment.amount), Number(bill.amount));
+        await tx.utilityBill.update({
+          where: { id: utilityBillId },
+          data: { paidAmount: next.paid, status: next.state === "PAID" ? "PAID" : next.state === "PARTIAL" ? "PARTIAL" : "UNPAID" },
+        });
+      }
+    }
+    await tx.transaction.delete({ where: { id: payment.id } });
+    reversed.push({ ...payment, utilityBillId });
+  }
+  return reversed;
+}
+
 // Removes one mistaken, directly-recorded payment together with its matching
 // cash-flow entry. Installments and downpayment adjustments retain their audit
 // history and cannot be deleted from the tenant payment-history row.
@@ -466,6 +517,7 @@ export async function deleteTenantRentPayment(formData: FormData): Promise<RentP
   const rentPaymentId = str(formData, "rentPaymentId");
   const tenantLeaseId = str(formData, "tenantLeaseId");
   const returnTo = str(formData, "returnTo") ?? (tenantLeaseId ? `/tenants/${tenantLeaseId}` : "/rent");
+  const alsoBills = formData.get("alsoBills") === "true";
   if (!rentPaymentId || !tenantLeaseId) return { ok: false, error: "missingFields" };
 
   const result = await prisma.$transaction(async (tx) => {
@@ -487,38 +539,37 @@ export async function deleteTenantRentPayment(formData: FormData): Promise<RentP
     await tx.transaction.delete({ where: { id: payment.transactions[0].id } });
     await tx.rentPayment.delete({ where: { id: rentPaymentId } });
 
-    // The receipt's own tally of what was received must not keep counting money just removed.
     const receiptId = payment.transactions[0].paymentReceiptId;
-    const check = receiptId ? await tx.rentBillReceiptCheck.findUnique({ where: { receiptId } }) : null;
-    if (receiptId && check) {
-      if (!await tx.transaction.count({ where: { paymentReceiptId: receiptId } })) {
-        await tx.rentBillReceiptCheck.delete({ where: { receiptId } });
-      } else {
-        const lines = Array.isArray(check.lines) ? check.lines.map((line) =>
-          line && typeof line === "object" && !Array.isArray(line) && line.id === payment.month && !line.utilityType
-            ? { ...line, paidCents: 0 }
-            : line) : undefined;
-        await tx.rentBillReceiptCheck.update({ where: { receiptId }, data: {
-          receivedCents: check.receivedCents - Math.round(Number(payment.transactions[0].amount) * 100),
-          ...(lines ? { lines } : {}),
-        } });
-      }
-    }
-    return { month: payment.month, dueAmount: payment.dueAmount, paidAmount: payment.paidAmount, transaction: payment.transactions[0] };
-  }).catch((error: unknown) => {
+    const removed: RemovedReceiptMoney[] = [
+      { id: payment.month, utility: false, cents: Math.round(Number(payment.transactions[0].amount) * 100) },
+    ];
+    // When the whole receipt was a mistake, the bill money taken on it goes too — otherwise it
+    // stays counted as paid and can no longer be collected (see receiptBillPayments).
+    const reversedBills = alsoBills && receiptId ? await reverseReceiptBillPayments(tx, receiptId, tenantLeaseId) : [];
+    for (const bill of reversedBills) removed.push({ id: bill.utilityBillId, utility: true, cents: Math.round(Number(bill.amount) * 100) });
+
+    // The receipt's own tally of what was received must not keep counting money just removed.
+    await removeFromReceiptCheck(tx, receiptId, removed);
+    return { month: payment.month, dueAmount: payment.dueAmount, paidAmount: payment.paidAmount, transaction: payment.transactions[0], reversedBills };
+  }, { isolationLevel: "Serializable" }).catch((error: unknown) => {
     const code = error instanceof Error && "code" in error ? error.code : null;
     if (code === "P2025" || code === "P2034") return "notFound" as const;
     throw error;
   });
   if (typeof result === "string") return { ok: false, error: result };
+  const billTotal = result.reversedBills.reduce((sum, bill) => sum + Number(bill.amount), 0);
   await recordAudit(user, {
     action: "rentPayment.delete",
     entity: "RentPayment",
     entityId: rentPaymentId,
-    summary: `Rent ${result.month}: ৳${result.paidAmount} deleted`,
+    summary: `Rent ${result.month}: ৳${result.paidAmount} deleted` +
+      (result.reversedBills.length ? `, with ${result.reversedBills.length} bill payment(s) on the same receipt (৳${billTotal})` : ""),
     details: { ...result, tenantLeaseId },
   });
 
+  if (result.reversedBills.length) {
+    for (const path of ["/utility-bills", "/utility-bills/arrears", `/tenants/${tenantLeaseId}/invoice`]) revalidateLocalizedPath(locale, path);
+  }
   revalidateLocalizedPath(locale, returnTo);
   redirect({ href: withRentActionFeedback(returnTo, "deleted", { month: result.month }), locale });
   return { ok: true };
