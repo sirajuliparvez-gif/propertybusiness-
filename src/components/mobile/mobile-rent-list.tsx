@@ -87,7 +87,8 @@ export function MobileRentList({
   const filters: { key: Filter; label: string }[] = [
     { key: "pending", label: t("filterCollectionPending") },
     { key: "all", label: t("filterAll") },
-    { key: "paid", label: t("filterPaid") },
+    // Anyone who gave money this month, for any month's rent: so it can overlap "to collect".
+    { key: "paid", label: t("filterMoneyIn") },
     { key: "overdue", label: t("filterPastDue") },
     { key: "ready", label: t("filterBillReady") },
   ];
@@ -215,10 +216,10 @@ export function MobileRentList({
                       onClick={() => setOpenRows((ids) => ids.includes(p.id) ? ids.filter((id) => id !== p.id) : [...ids, p.id])}>
                       {t(openRows.includes(p.id) ? "togetherHideShops" : "togetherShowShops", { count: p.shops.length })}
                     </Button>
-                    <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={false} together className="ms-auto" />
+                    <RentBillRowActions leaseId={p.id} month={selectedMonth} paidThrough={p.paidThrough} rentTakenThisMonth={p.received} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={false} together className="ms-auto" />
                   </div>
                 ) : (
-                  <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={!!tenantLeaseId} />
+                  <RentBillRowActions leaseId={p.id} month={selectedMonth} paidThrough={p.paidThrough} rentTakenThisMonth={p.received} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={!!tenantLeaseId} />
                 )}
               </li>
             ))}

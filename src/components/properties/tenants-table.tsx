@@ -19,6 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { TakeMoneyButton } from "@/components/properties/rent-bill-row-actions";
+import type { RentTaken } from "@/lib/rent-paid-through";
 import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
 import { formatTaka, formatDate } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payment-method";
@@ -32,9 +33,15 @@ const ALL_PROPERTIES = "ALL";
 export function TenantsTable({
   tenants,
   showPropertyColumn = false,
+  paidThrough = {},
+  rentTakenThisMonth = {},
 }: {
   tenants: PropertyDetail["tenants"];
   showPropertyColumn?: boolean;
+  // Leases with nothing left to pay, and the month they are paid up to (getRentPaidThrough).
+  paidThrough?: Record<string, string>;
+  // Rent that came in this month, by lease (getRentTakenThisMonth).
+  rentTakenThisMonth?: Record<string, RentTaken[]>;
 }) {
   const t = useTranslations("Properties");
   const locale = useLocale();
@@ -308,7 +315,7 @@ export function TenantsTable({
                       </Button> : null}
                       {isFormer ? null : (
                         <>
-                          {!showPropertyColumn ? <TakeMoneyButton leaseId={tn.id} month={dhakaTodayISO().slice(0, 7)} iconOnly
+                          {!showPropertyColumn ? <TakeMoneyButton leaseId={tn.id} month={dhakaTodayISO().slice(0, 7)} iconOnly paidThrough={paidThrough[tn.id]} rentTakenThisMonth={rentTakenThisMonth[tn.id]}
                             label={`${t("collectRent")} · ${tn.tenantName}`} /> : null}
                           <VacateTenantDialog
                             leaseId={tn.id}

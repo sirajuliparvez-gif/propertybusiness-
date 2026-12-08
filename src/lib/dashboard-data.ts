@@ -7,6 +7,7 @@ import { dhakaNow } from "@/lib/dhaka-time";
 import { lettableUnitWhere, occupiedUnitWhere, vacantUnitWhere } from "@/lib/unit-scope";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
+import { getRentPaidThrough, getRentTakenThisMonth } from "@/lib/rent-paid-through-data";
 import { isIncome, isExpenseType } from "@/lib/finance-types";
 import { getDashboardLedgerData } from "@/lib/dashboard-ledger-data";
 import { isMonthPastDue, SALARY_DUE_DAY } from "@/lib/rent-ledger";
@@ -640,12 +641,18 @@ export async function findRentPayers(query: string) {
       unit: { select: { label: true, unitType: { select: { property: { select: { name: true } } } } } },
     },
   });
+  const leaseIds = leases.map((lease) => lease.id);
+  const [paidThrough, rentTaken] = await Promise.all([getRentPaidThrough(leaseIds), getRentTakenThisMonth(leaseIds)]);
   return leases.map((lease) => ({
     leaseId: lease.id,
     tenantName: lease.tenant.name,
     contactInfo: lease.tenant.contactInfo,
     unitLabel: lease.unit.label,
     propertyName: lease.unit.unitType.property.name,
+    // Set when nothing is left to pay: the month it is all paid up to.
+    paidThrough: paidThrough[lease.id] ?? null,
+    // Rent that came in this month, to ask before taking a second month's.
+    rentTakenThisMonth: rentTaken[lease.id] ?? [],
   }));
 }
 

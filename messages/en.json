@@ -43,7 +43,8 @@
     "takeMoneyNone": "No rented shop matches.",
     "recentPages": "Recently opened",
     "searchTasks": "Tasks",
-    "searchPages": "Pages"
+    "searchPages": "Pages",
+    "takeMoneyDoneTag": "Collected up to {month}"
   },
   "Auth": {
     "subtitle": "Sign in to continue",
@@ -1734,7 +1735,24 @@
     "expenseVouchersOpen": "Open / print",
     "expenseVouchersEmpty": "No vouchers yet.",
     "expenseVouchersEmptyHint": "Expenses written with \"New expense & voucher\" show their voucher here. Salaries, deposit refunds and rent have none.",
-    "expenseVouchersNoneFound": "No voucher matches."
+    "expenseVouchersNoneFound": "No voucher matches.",
+    "takeMoneyDoneTitle": "Already collected",
+    "takeMoneyDoneBody": "All rent and bills up to {month} have been collected.",
+    "takeMoneyDoneAsk": "You can take next month's rent in advance.",
+    "takeMoneyDoneCancel": "Cancel",
+    "takeMoneyDoneTip": "Collected up to {month}",
+    "takeMoneyDoneLater": "{month} is still owed.",
+    "takenThisMonthTitle": "Rent already taken this month",
+    "takenThisMonthLine": "{date}: rent for {month}, {amount}",
+    "takenThisMonthAsk": "Take the rent for {month} now as well?",
+    "takenThisMonthYes": "Yes, receive {month} too",
+    "takeMoneyDoneNext": "{month} rent has not come in yet. It is due by day {day}.",
+    "takeMoneyDoneTakeMonth": "Receive {month} rent",
+    "takeMoneyDoneAdvance": "Receive {month} rent in advance",
+    "takeMoneyDoneShort": "Collected",
+    "takenThisMonthUnprinted": "This month's bill has not been printed yet.",
+    "monthChangedReloaded": "A new month has started. The figures were reloaded; press again.",
+    "filterMoneyIn": "Money in"
   },
   "OwnerReport": {
     "left": "left this shop",

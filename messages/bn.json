@@ -43,7 +43,8 @@
     "takeMoneyNone": "এই নামে বা নম্বরে চালু কোনো দোকান পাওয়া যায়নি।",
     "recentPages": "সম্প্রতি দেখা",
     "searchTasks": "কাজ",
-    "searchPages": "পাতা"
+    "searchPages": "পাতা",
+    "takeMoneyDoneTag": "{month} পর্যন্ত নেওয়া শেষ"
   },
   "Auth": {
     "subtitle": "চালিয়ে যেতে লগইন করুন",
@@ -1734,7 +1735,24 @@
     "expenseVouchersOpen": "দেখুন / ছাপুন",
     "expenseVouchersEmpty": "এখনো কোনো ভাউচার নেই।",
     "expenseVouchersEmptyHint": "\"নতুন খরচ ও ভাউচার\" দিয়ে খরচ লিখলে তার ভাউচার এখানে আসবে। বেতন, জামানত ফেরত বা ভাড়ার ভাউচার হয় না।",
-    "expenseVouchersNoneFound": "এই খোঁজে কোনো ভাউচার পাওয়া যায়নি।"
+    "expenseVouchersNoneFound": "এই খোঁজে কোনো ভাউচার পাওয়া যায়নি।",
+    "takeMoneyDoneTitle": "এই টাকা নেওয়া শেষ",
+    "takeMoneyDoneBody": "{month} পর্যন্ত সব ভাড়া আর বিল নেওয়া হয়ে গেছে।",
+    "takeMoneyDoneAsk": "চাইলে পরের মাসের ভাড়া আগাম নিতে পারেন।",
+    "takeMoneyDoneCancel": "বাদ দিন",
+    "takeMoneyDoneTip": "{month} পর্যন্ত নেওয়া শেষ",
+    "takeMoneyDoneLater": "{month}-এর টাকা এখনো বাকি।",
+    "takenThisMonthTitle": "এই মাসে আগেই ভাড়া নেওয়া হয়েছে",
+    "takenThisMonthLine": "{date}: {month}-এর ভাড়া {amount}",
+    "takenThisMonthAsk": "{month}-এর ভাড়াও কি এখন নেবেন?",
+    "takenThisMonthYes": "হ্যাঁ, {month}-এরও নিন",
+    "takeMoneyDoneNext": "{month}-এর ভাড়া এখনো নেওয়া হয়নি। দেওয়ার শেষ দিন {day} তারিখ।",
+    "takeMoneyDoneTakeMonth": "{month}-এর টাকা নিন",
+    "takeMoneyDoneAdvance": "{month}-এর ভাড়া আগাম নিন",
+    "takeMoneyDoneShort": "নেওয়া শেষ",
+    "takenThisMonthUnprinted": "এই মাসের বিল এখনো ছাপা হয়নি।",
+    "monthChangedReloaded": "নতুন মাস শুরু হয়েছে। হিসাব নতুন করে আনা হলো, আবার চাপুন।",
+    "filterMoneyIn": "টাকা এসেছে"
   },
   "OwnerReport": {
     "left": "দোকান ছেড়েছেন",

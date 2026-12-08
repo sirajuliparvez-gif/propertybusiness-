@@ -124,7 +124,8 @@ export function RentCollectionTable({
   const filters: { key: Filter; label: string }[] = [
     { key: "pending", label: t("filterCollectionPending") },
     { key: "all", label: t("filterAll") },
-    { key: "paid", label: t("filterPaid") },
+    // Anyone who gave money this month, for any month's rent: so it can overlap "to collect".
+    { key: "paid", label: t("filterMoneyIn") },
     { key: "overdue", label: t("filterPastDue") },
     { key: "ready", label: t("filterBillReady") },
   ];
@@ -318,9 +319,9 @@ export function RentCollectionTable({
                   </TableCell>
                   <TableCell className="sticky right-0 bg-background text-right">
                     {p.shops ? (
-                      <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={false} together className="flex-col items-end 2xl:flex-row 2xl:items-center" />
+                      <RentBillRowActions leaseId={p.id} month={selectedMonth} paidThrough={p.paidThrough} rentTakenThisMonth={p.received} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={false} together className="flex-col items-end 2xl:flex-row 2xl:items-center" />
                     ) : (
-                      <RentBillRowActions leaseId={p.id} month={selectedMonth} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={!!tenantLeaseId} className="flex-col items-end 2xl:flex-row 2xl:items-center" />
+                      <RentBillRowActions leaseId={p.id} month={selectedMonth} paidThrough={p.paidThrough} rentTakenThisMonth={p.received} revision={p.printRevision} ready={!!p.readyAt} due={p.overdueAmount > 0} scoped={!!tenantLeaseId} className="flex-col items-end 2xl:flex-row 2xl:items-center" />
                     )}
                   </TableCell>
                 </TableRow>

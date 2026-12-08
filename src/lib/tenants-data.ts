@@ -4,6 +4,7 @@ import { sortByUnitLabel } from "@/lib/unit-label-key";
 import { cache } from "react";
 import { dhakaNow, dhakaMonthKey, dhakaISO } from "@/lib/dhaka-time";
 import { prisma } from "@/lib/prisma";
+import { getRentPaidThrough } from "@/lib/rent-paid-through-data";
 import { computeServiceChargeAmount } from "@/lib/service-charge";
 import { isBillReady } from "@/lib/rent-bill-ready";
 import { attachElectricityConsumption } from "@/lib/electricity-consumption";
@@ -287,7 +288,7 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
   const selectedMonth = resolveRentCollectionMonth(requestedMonth, currentMonth);
   const activeTenants = data.tenants.filter((t) => t.leaseStatus === "ACTIVE" && (!tenantLeaseId || t.id === tenantLeaseId));
   const leaseFilter = { in: activeTenants.map((tenant) => tenant.id) };
-  const [selectedRows, recordedMonths, printed, received, readied, receipts, billCash] = await Promise.all([
+  const [selectedRows, recordedMonths, printed, received, readied, receipts, billCash, paidThroughByLease] = await Promise.all([
     prisma.rentPayment.findMany({
       where: { tenantLeaseId: leaseFilter, month: selectedMonth },
       select: {
@@ -330,6 +331,8 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
     }),
     getRentReceipts(selectedMonth, tenantLeaseId),
     getBillCash(selectedMonth, tenantLeaseId),
+    // How far each one has paid, for the grey "take money" button (see rent-paid-through.ts).
+    getRentPaidThrough(activeTenants.map((tenant) => tenant.id)),
   ]);
   const readyByLease = new Map(readied.map((item) => [item.tenantLeaseId, item.preparedAt]));
   const trackedMonths = currentMonth >= LEDGER_START_MONTH
@@ -340,7 +343,7 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
   const receivedByLease = new Map(received.map((item) => [item.tenantLeaseId, item._max.date]));
   const [year, monthNumber] = selectedMonth.split("-").map(Number);
 
-  const payments = activeTenants.flatMap((tenant) => {
+  const rows = activeTenants.flatMap((tenant) => {
     const row = rowByLease.get(tenant.id);
     const print = printByLease.get(tenant.id);
     // Before the ledger reset, only explicitly recorded months are real dues.
@@ -377,6 +380,7 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
       received: receipts.filter((receipt) => receipt.leaseId === tenant.id),
     }];
   });
+  const payments = rows.map((row) => ({ ...row, paidThrough: paidThroughByLease[row.id] ?? null }));
   const totalDue = payments.reduce((sum, payment) => sum + payment.selectedDueAmount, 0);
   const totalCollected = payments.reduce((sum, payment) => sum + payment.selectedPaidAmount, 0);
   const totalRemaining = payments.reduce((sum, payment) => sum + payment.overdueAmount, 0);

@@ -43,6 +43,7 @@ import { TenantUtilityDefaultsDialog } from "@/components/properties/tenant-util
 import { UtilityBillsTable } from "@/components/properties/utility-bills-table";
 import { MobileUtilityBillsList } from "@/components/mobile/mobile-utility-bills-list";
 import { getTenantProfile } from "@/lib/tenants-data";
+import { getRentPaidThrough, getRentTakenThisMonth } from "@/lib/rent-paid-through-data";
 import { formatTaka, formatDate, monthLabel } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payment-method";
 import { dhakaISO, dhakaTodayISO } from "@/lib/dhaka-time";
@@ -70,19 +71,27 @@ export default async function TenantProfilePage({
 
   const isFormer = tenant.leaseStatus !== "ACTIVE";
   const currentMonth = dhakaTodayISO().slice(0, 7);
-  // Every shop this person has rented, in any market, so one person is read on one page.
-  const personLeases = await prisma.tenantLease.findMany({
-    where: { tenantId: tenant.tenantId, unit: { unitType: { property: { deletedAt: null } } } },
-    orderBy: [{ status: "asc" }, { startDate: "desc" }],
-    select: {
-      id: true, status: true, startDate: true, movedOutAt: true, endDate: true, monthlyRentAmount: true,
-      unit: { select: { label: true, unitType: { select: { property: { select: { name: true } } } } } },
-      rentRates: {
-        where: { effectiveMonth: { lte: currentMonth } },
-        orderBy: { effectiveMonth: "desc" }, take: 1, select: { monthlyRentAmount: true },
+  // For the money button (not shown for a former tenant): how far it is paid, and rent already
+  // taken this month. Loaded together with every shop this person has rented, in any market, so
+  // one person is read on one page.
+  const [paidThroughByLease, takenByLease, personLeases] = await Promise.all([
+    isFormer ? null : getRentPaidThrough([tenant.id]),
+    isFormer ? null : getRentTakenThisMonth([tenant.id]),
+    prisma.tenantLease.findMany({
+      where: { tenantId: tenant.tenantId, unit: { unitType: { property: { deletedAt: null } } } },
+      orderBy: [{ status: "asc" }, { startDate: "desc" }],
+      select: {
+        id: true, status: true, startDate: true, movedOutAt: true, endDate: true, monthlyRentAmount: true,
+        unit: { select: { label: true, unitType: { select: { property: { select: { name: true } } } } } },
+        rentRates: {
+          where: { effectiveMonth: { lte: currentMonth } },
+          orderBy: { effectiveMonth: "desc" }, take: 1, select: { monthlyRentAmount: true },
+        },
       },
-    },
-  });
+    }),
+  ]);
+  const paidThrough = paidThroughByLease?.[tenant.id] ?? null;
+  const rentTakenThisMonth = takenByLease?.[tenant.id] ?? [];
   // Rate rows are ordered by effective month in the tenant profile query.
   const rentHistory = tenant.rentRates.flatMap((rate, index, rates) => {
     const previousRent = rates[index - 1]?.monthlyRentAmount;
@@ -163,7 +172,7 @@ export default async function TenantProfilePage({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!isFormer ? <TakeMoneyButton leaseId={tenant.id} month={currentMonth} primary /> : null}
+          {!isFormer ? <TakeMoneyButton leaseId={tenant.id} month={currentMonth} primary paidThrough={paidThrough} rentTakenThisMonth={rentTakenThisMonth} /> : null}
           <Button variant="outline" render={<Link href={`/tenants/${tenant.id}/invoice`} />} nativeButton={false}>
             <Printer className="size-3.5" />
             {t("invoicePrintBill")}

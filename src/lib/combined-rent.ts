@@ -1,4 +1,5 @@
 import { isPaymentMonth } from "@/lib/payment-month";
+import { sharedPaidThrough } from "@/lib/rent-paid-through";
 import type { RentReceipt } from "@/lib/rent-cash";
 
 // One tenant holding several shops in the same market: shown as one row, collected in one go,
@@ -26,6 +27,7 @@ type RentRow = {
   readyAt: Date | null;
   printRevision: number;
   received?: RentReceipt[];
+  paidThrough?: string | null;
 };
 
 const latest = (dates: (Date | null)[]) =>
@@ -65,6 +67,7 @@ export function groupRentRows<T extends RentRow>(rows: T[]): GroupedRentRow<T>[]
       readyAt: shops.every((row) => row.readyAt) ? latest(shops.map((row) => row.readyAt)) : null,
       printRevision: Math.min(...shops.map((row) => row.printRevision)),
       received: shops.flatMap((row) => row.received ?? []),
+      paidThrough: sharedPaidThrough(shops.map((row) => row.paidThrough)),
       shops,
     } as GroupedRentRow<T>;
   });
