@@ -111,6 +111,7 @@ export default async function EmployeeProfilePage({
                 defaultAmount={employee.salaryAmount}
                 overdueMonths={employee.overdueMonths}
                 settled={employee.payrollStatus === "PAID" && employee.remaining <= 0}
+                canPickMonth={employee.status === "ACTIVE"}
                 returnTo={`/employees/${employee.id}`}
               />
               <EmployeeActions
