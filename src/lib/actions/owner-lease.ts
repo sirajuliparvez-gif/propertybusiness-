@@ -9,37 +9,38 @@ import { redirect } from "@/i18n/navigation";
 import { requireCurrentUser } from "@/lib/auth/session";
 import { assertAmounts, moneyDate, parseMoneyAmount, isPastOrTodayDate } from "@/lib/money-input";
 import { validReceiptRequestId } from "@/lib/receipt-request";
+import { isPaymentMonth } from "@/lib/payment-month";
+import { remainingAmount } from "@/lib/payment-progress";
+import { getMarketOwnerMonths } from "@/lib/market-owner-rent-data";
+import { localizedMutationPaths } from "@/lib/localized-revalidation";
 function str(formData: FormData, key: string) {
   const v = formData.get(key);
   return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
 }
 
-// Records that this month's rent was paid to the owner — either a whole-
-// property lump sum (unitId omitted) or one specific unit's share (unitId
-// set); both forms can coexist across different months for the same
-// agreement, per the user's own call. Finds-then-writes manually rather than
-// relying on the (agreementId, month, unitId) unique constraint's upsert
-// shortcut, because Postgres treats every NULL unitId as distinct — a DB-level
-// upsert would never match an existing whole-property (null-unit) row and
-// would just keep inserting duplicates instead of correcting the entry.
+// Records rent handed to a market's owner for one chosen month (`billingMonth`), whatever day the
+// money was paid: the month decides which rent is settled, the date decides which month's cost it is.
+// Either a whole-property sum (unitId omitted) or one shop's share; both count toward the month,
+// and together they can never pass what the month comes to.
+// Finds-then-writes manually rather than relying on the (agreementId, month, unitId) unique
+// constraint's upsert shortcut, because Postgres treats every NULL unitId as distinct — a DB-level
+// upsert would never match an existing whole-property (null-unit) row and would just keep inserting
+// duplicates instead of correcting the entry.
 export async function recordOwnerRentPayment(formData: FormData) {
   const user = await requireCurrentUser();
   const locale = await getLocale();
-  const propertyId = formData.get("propertyId") as string;
-  const ownerLeaseAgreementId = formData.get("ownerLeaseAgreementId") as string;
-  if (!propertyId || !ownerLeaseAgreementId) throw new Error("Missing property or agreement id");
-
+  const propertyId = str(formData, "propertyId");
+  const month = str(formData, "billingMonth");
   const dateStr = str(formData, "date");
-  const amountRaw = str(formData, "amount");
+  const amountRaw = parseMoneyAmount(str(formData, "amount"));
   const unitId = str(formData, "unitId");
-  if (!dateStr || !amountRaw) throw new Error("Missing required payment fields");
-  const amount = parseMoneyAmount(amountRaw);
-  if (!amount) throw new Error("Invalid owner rent amount");
-  if (!isPastOrTodayDate(dateStr)) throw new Error("Invalid owner rent date");
-  const month = dateStr.slice(0, 7);
-  const paidDate = new Date(dateStr);
   const requestId = str(formData, "paymentRequestId");
+  if (!propertyId || !isPaymentMonth(month)) throw new Error("Missing property or month");
+  if (!amountRaw) throw new Error("Invalid owner rent amount");
+  if (!dateStr || !isPastOrTodayDate(dateStr)) throw new Error("Invalid owner rent date");
   if (!validReceiptRequestId(requestId)) throw new Error("Invalid owner rent request");
+  const amount = Number(amountRaw);
+  const paidDate = new Date(dateStr);
 
   const methodRaw = formData.get("method");
   const method =
@@ -52,47 +53,39 @@ export async function recordOwnerRentPayment(formData: FormData) {
       : null;
 
   await prisma.$transaction(async (tx) => {
-    // The agreement, and the unit if one is named, must belong to the property being booked.
-    if (!await tx.ownerLeaseAgreement.findFirst({ where: { id: ownerLeaseAgreementId, propertyId }, select: { id: true } }) ||
-        (unitId && !await tx.unit.findFirst({ where: { id: unitId, unitType: { propertyId } }, select: { id: true } }))) {
-      throw new Error("Agreement or unit does not belong to this property");
-    }
     // The same form sent twice (double click, retry) must not pay twice.
     if (requestId && await tx.transaction.findFirst({
       where: { paymentReceiptId: requestId, type: "RENT_PAID_TO_OWNER" }, select: { id: true },
     })) return;
 
-    const existing = await tx.ownerRentPayment.findFirst({
-      where: { ownerLeaseAgreementId, month, unitId },
-    });
-    // What the month should come to, so a part payment shows as part paid.
-    const rentOf = (unit: { ownerRentAmount: unknown; unitType: { ownerRentAmount: unknown } }) =>
-      Number(unit.ownerRentAmount ?? unit.unitType.ownerRentAmount ?? 0);
-    const unitSelect = { ownerRentAmount: true, unitType: { select: { ownerRentAmount: true } } } as const;
-    let expected: number;
-    if (unitId) {
-      expected = rentOf(await tx.unit.findUniqueOrThrow({ where: { id: unitId }, select: unitSelect }));
-    } else {
-      const agreement = await tx.ownerLeaseAgreement.findUniqueOrThrow({
-        where: { id: ownerLeaseAgreementId }, select: { fixedMonthlyRentAmount: true },
-      });
-      expected = agreement.fixedMonthlyRentAmount != null
-        ? Number(agreement.fixedMonthlyRentAmount)
-        : (await tx.unit.findMany({ where: { unitType: { propertyId } }, select: unitSelect })).reduce((sum, unit) => sum + rentOf(unit), 0);
-    }
+    // Only months the market's agreement covers, from the start of the accounts up to now.
+    const owed = (await getMarketOwnerMonths(propertyId, tx)).find((m) => m.month === month);
+    if (!owed) throw new Error("No owner rent for this market and month");
+    if (amount > owed.left) throw new Error("Owner rent payment exceeds the outstanding amount for this month");
 
+    const unit = unitId
+      ? await tx.unit.findFirst({
+          where: { id: unitId, unitType: { propertyId } },
+          select: { ownerRentAmount: true, unitType: { select: { ownerRentAmount: true } } },
+        })
+      : null;
+    if (unitId && !unit) throw new Error("Unit does not belong to this property");
+
+    const existing = await tx.ownerRentPayment.findFirst({
+      where: { ownerLeaseAgreementId: owed.agreementId, month, unitId },
+    });
     // `amount` is the money handed over this time; it adds to what the month already has.
-    const total = Math.round((Number(existing?.paidAmount ?? 0) + Number(amount)) * 100) / 100;
-    const dueAmount = Math.max(expected, total);
-    const status = total >= dueAmount ? "PAID" : "PARTIAL";
+    const paidAmount = Math.round((Number(existing?.paidAmount ?? 0) + amount) * 100) / 100;
+    const dueAmount = unit
+      ? Math.max(Number(existing?.dueAmount ?? unit.ownerRentAmount ?? unit.unitType.ownerRentAmount ?? 0), paidAmount)
+      : owed.due;
+    const settled = unit ? paidAmount >= dueAmount : remainingAmount(owed.left, amount) === 0;
+    const data = { dueAmount, paidAmount, status: settled ? "PAID" : "PARTIAL", paidAt: paidDate } as const;
 
     const payment = existing
-      ? await tx.ownerRentPayment.update({
-          where: { id: existing.id },
-          data: { dueAmount, paidAmount: total, status, paidAt: paidDate },
-        })
+      ? await tx.ownerRentPayment.update({ where: { id: existing.id }, data })
       : await tx.ownerRentPayment.create({
-          data: { ownerLeaseAgreementId, unitId, month, dueDate: paidDate, dueAmount, paidAmount: total, status, paidAt: paidDate },
+          data: { ...data, ownerLeaseAgreementId: owed.agreementId, unitId, month, dueDate: new Date(`${month}-01`) },
         });
 
     await tx.transaction.create({
@@ -101,7 +94,7 @@ export async function recordOwnerRentPayment(formData: FormData) {
         propertyId,
         type: "RENT_PAID_TO_OWNER",
         direction: "OUTGOING",
-        amount,
+        amount: amountRaw,
         method,
         unitId,
         ownerRentPaymentId: payment.id,
@@ -111,8 +104,10 @@ export async function recordOwnerRentPayment(formData: FormData) {
     });
   }, { isolationLevel: "Serializable" });
 
-  revalidatePath(`/properties/${propertyId}`);
-  redirect({ href: `/properties/${propertyId}`, locale });
+  // No redirect: the form is opened from more than one page and simply closes.
+  for (const path of ["/market-owner-rent", `/properties/${propertyId}`, "/transactions"].flatMap((p) => localizedMutationPaths(locale, p))) {
+    revalidatePath(path);
+  }
 }
 
 // Ending the agreement also settles the downpayment the company originally

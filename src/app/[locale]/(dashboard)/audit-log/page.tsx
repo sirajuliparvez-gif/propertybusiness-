@@ -9,6 +9,8 @@ const ACTION_KEYS: Record<string, string> = {
   "transaction.delete": "auditActTransactionDelete",
   "rentPayment.update": "auditActRentPaymentUpdate",
   "rentPayment.delete": "auditActRentPaymentDelete",
+  "rentPayment.reverse": "auditActRentReverse",
+  "advanceDeduction.reverse": "auditActAdvanceReverse",
   "serviceTax.set": "auditActServiceTaxSet",
   "serviceTax.remove": "auditActServiceTaxRemove",
   "utilityBill.update": "auditActUtilityBillUpdate",

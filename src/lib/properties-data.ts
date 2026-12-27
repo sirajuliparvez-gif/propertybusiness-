@@ -4,6 +4,7 @@ import { dhakaISO, dhakaNow, dhakaMonthKey } from "@/lib/dhaka-time";
 import { prisma } from "@/lib/prisma";
 import { isExpenseType, isIncome } from "@/lib/finance-types";
 import { resolveListMonth } from "@/lib/list-month";
+import { getMarketOwnerMonths } from "@/lib/market-owner-rent-data";
 import { computeServiceChargeAmount } from "@/lib/service-charge";
 import { attachElectricityConsumption } from "@/lib/electricity-consumption";
 import { serializeUtilityBillDefaults } from "@/lib/utility-bill-defaults";
@@ -24,6 +25,7 @@ import {
   rentTermsDueAmount,
   resolveRentTermsForMonth,
 } from "@/lib/rent-terms";
+import { leaseStartedBy } from "@/lib/rent-balances";
 
 // Utility bills get their own dedicated feature/flow (see the "ইউটিলিটি বিল"
 // nav item) rather than living in this generic property-level expense list —
@@ -49,17 +51,14 @@ async function currentMonthResult(now: Date) {
     where: { propertyId: { not: null }, date: { gte: start, lt: end } },
     select: { type: true, amount: true, date: true, propertyId: true, utilityBill: { select: { type: true } } },
   });
-  const result = new Map<string, { income: number; expense: number; ownerRentPaid: number }>();
+  const result = new Map<string, { income: number; expense: number }>();
   for (const t of rows) {
-    const entry = result.get(t.propertyId!) ?? { income: 0, expense: 0, ownerRentPaid: 0 };
+    const entry = result.get(t.propertyId!) ?? { income: 0, expense: 0 };
     if (isIncome(t.type, t.utilityBill?.type)) entry.income += Number(t.amount);
-    else if (isExpenseType(t.type)) {
-      entry.expense += Number(t.amount);
-      if (t.type === "RENT_PAID_TO_OWNER") entry.ownerRentPaid += Number(t.amount);
-    }
+    else if (isExpenseType(t.type)) entry.expense += Number(t.amount);
     result.set(t.propertyId!, entry);
   }
-  return (propertyId: string) => result.get(propertyId) ?? { income: 0, expense: 0, ownerRentPaid: 0 };
+  return (propertyId: string) => result.get(propertyId) ?? { income: 0, expense: 0 };
 }
 
 // Markets taken off the list, newest first, so they can be brought back.
@@ -101,6 +100,7 @@ export async function getPropertiesList() {
               tenantLeases: {
                 where: { status: "ACTIVE" },
                 select: {
+                  startDate: true,
                   monthlyRentAmount: true,
                   serviceChargeType: true,
                   serviceChargeValue: true,
@@ -164,6 +164,8 @@ export async function getPropertiesList() {
       (sum, u) =>
         sum +
         u.tenantLeases.reduce((s, tl) => {
+          // A shop let from next month on brings in nothing this month.
+          if (!leaseStartedBy(tl.startDate, currentMonth)) return s;
           const terms = resolveRentTermsForMonth(
             {
               monthlyRentAmount: Number(tl.monthlyRentAmount),
@@ -248,7 +250,7 @@ export async function getPropertyDetail(id: string) {
         include: {
           documents: { orderBy: { uploadedAt: "desc" } },
           ownerRentPayments: {
-            orderBy: { dueDate: "desc" },
+            orderBy: { month: "desc" },
             select: {
               id: true,
               unitId: true,
@@ -755,7 +757,9 @@ export async function getPropertyDetail(id: string) {
     )
     .reduce((sum, g) => sum + g.totalAmount, 0);
   const expectedIncome =
-    activeTenants.reduce((sum, t) => sum + t.monthlyRentAmount + t.serviceChargeAmount, 0) + guestStayIncome;
+    activeTenants
+      .filter((t) => leaseStartedBy(t.startDate, dhakaMonthKey(now)))
+      .reduce((sum, t) => sum + t.monthlyRentAmount + t.serviceChargeAmount, 0) + guestStayIncome;
 
   const staff = property.employees.map((e) => {
     const asOf = e.status === "ACTIVE" ? dhakaNow() : (e.terminatedAt ?? dhakaNow());
@@ -776,8 +780,10 @@ export async function getPropertyDetail(id: string) {
       SALARY_DUE_DAY
     );
     const overdue = overdueEntries(ledger);
-    const overdueAmount = e.status === "ACTIVE" ? totalOverdue(ledger) : 0;
-    const pastDueAmount = e.status === "ACTIVE" ? totalPastDue(ledger) : 0;
+    // Same rule as the staff list: someone let go is still owed what was unpaid until they left.
+    const isOwed = e.status !== "INACTIVE";
+    const overdueAmount = isOwed ? totalOverdue(ledger) : 0;
+    const pastDueAmount = isOwed ? totalPastDue(ledger) : 0;
     const currentEntry = ledger[ledger.length - 1] ?? null;
     return {
       id: e.id,
@@ -791,16 +797,17 @@ export async function getPropertyDetail(id: string) {
       payrollStatus: e.status === "ACTIVE" ? (currentEntry ? fromLedgerStatus(currentEntry.status) : null) : null,
       paymentMethod: currentEntry?.method ?? null,
       overdueAmount,
-      overdueMonths: e.status === "ACTIVE" ? overdue : [],
+      overdueMonths: isOwed ? overdue : [],
+      owedMonths: overdue,
       pastDueAmount,
-      pastDueMonthsCount: e.status === "ACTIVE" ? pastDueEntries(ledger).length : 0,
+      pastDueMonthsCount: isOwed ? pastDueEntries(ledger).length : 0,
       payrollPastDue: e.status === "ACTIVE" && (currentEntry?.pastDue ?? false),
     };
   });
   const activeStaff = staff.filter((s) => s.status === "ACTIVE");
   const payrollCost = activeStaff.reduce((sum, s) => sum + s.salaryAmount, 0);
-  const totalOverduePayroll = activeStaff.reduce((sum, s) => sum + s.overdueAmount, 0);
-  const totalPastDuePayroll = activeStaff.reduce((sum, s) => sum + s.pastDueAmount, 0);
+  const totalOverduePayroll = staff.reduce((sum, s) => sum + s.overdueAmount, 0);
+  const totalPastDuePayroll = staff.reduce((sum, s) => sum + s.pastDueAmount, 0);
 
   const vacantUnitsList = unitTypes.flatMap((ut) =>
     ut.units
@@ -896,7 +903,8 @@ export async function getPropertyDetail(id: string) {
   });
 
   // Actual result so far this month, the same figures the dashboard and reports show.
-  const { income: collectedIncome, expense: monthExpense, ownerRentPaid } = (await currentMonthResult(now))(property.id);
+  const [resultOf, ownerRent] = await Promise.all([currentMonthResult(now), getMarketOwnerMonths(property.id)]);
+  const { income: collectedIncome, expense: monthExpense } = resultOf(property.id);
   const netProfit = collectedIncome - monthExpense;
   const profitMargin = collectedIncome > 0 ? Math.round((netProfit / collectedIncome) * 100) : 0;
 
@@ -970,8 +978,9 @@ export async function getPropertyDetail(id: string) {
     totalOverduePayroll,
     totalPastDuePayroll,
     netProfit,
-    // What the owner agreement says is due this month but has not been paid yet.
-    ownerRentUnpaid: Math.max(0, monthlyOwnerRent - ownerRentPaid),
+    // This month's owner rent not paid yet: by the month the rent is for, not the day it was paid.
+    ownerRentUnpaid: ownerRent.find((m) => m.month === dhakaMonthKey(now))?.left ?? 0,
+    ownerRentOwedMonths: ownerRent.filter((m) => m.left > 0).map(({ month, left }) => ({ month, left })),
     profitMargin,
     thisMonthIncome: collectedIncome,
     thisMonthExpense: totalExpense,

@@ -117,8 +117,10 @@ export const getAllStaffData = cache(async function getAllStaffData(requestedMon
       SALARY_DUE_DAY
     );
     const overdue = overdueEntries(ledger);
-    const overdueAmount = e.status === "ACTIVE" ? totalOverdue(ledger) : 0;
-    const pastDueAmount = e.status === "ACTIVE" ? totalPastDue(ledger) : 0;
+    // Someone let go is still owed what was unpaid up to the month they left.
+    const isOwed = e.status !== "INACTIVE";
+    const overdueAmount = isOwed ? totalOverdue(ledger) : 0;
+    const pastDueAmount = isOwed ? totalPastDue(ledger) : 0;
     const currentEntry = scope.selectedMonth ? ledger.find((entry) => entry.month === scope.selectedMonth) ?? null : ledger[ledger.length - 1] ?? null;
     return {
       id: e.id,
@@ -134,9 +136,11 @@ export const getAllStaffData = cache(async function getAllStaffData(requestedMon
       payrollStatus: scope.selectedMonth ? monthly?.status ?? null : e.status === "ACTIVE" ? (currentEntry ? fromLedgerStatus(currentEntry.status) : null) : null,
       paymentMethod: currentEntry?.method ?? null,
       overdueAmount: scope.selectedMonth ? monthly?.remaining ?? 0 : overdueAmount,
-      overdueMonths: scope.selectedMonth ? overdue.filter((entry) => entry.month === scope.selectedMonth) : e.status === "ACTIVE" ? overdue : [],
+      overdueMonths: scope.selectedMonth ? overdue.filter((entry) => entry.month === scope.selectedMonth) : isOwed ? overdue : [],
+      // All unpaid months whatever month is on screen, for the question before letting someone go.
+      owedMonths: overdue,
       pastDueAmount: scope.selectedMonth ? (isMonthPastDue(scope.selectedMonth, SALARY_DUE_DAY, now) ? monthly?.remaining ?? 0 : 0) : pastDueAmount,
-      pastDueMonthsCount: scope.selectedMonth ? (monthly && monthly.remaining > 0 && isMonthPastDue(scope.selectedMonth, SALARY_DUE_DAY, now) ? 1 : 0) : e.status === "ACTIVE" ? pastDueEntries(ledger).length : 0,
+      pastDueMonthsCount: scope.selectedMonth ? (monthly && monthly.remaining > 0 && isMonthPastDue(scope.selectedMonth, SALARY_DUE_DAY, now) ? 1 : 0) : isOwed ? pastDueEntries(ledger).length : 0,
       payrollPastDue: scope.selectedMonth ? Boolean(monthly && monthly.remaining > 0 && isMonthPastDue(scope.selectedMonth, SALARY_DUE_DAY, now)) : e.status === "ACTIVE" && (currentEntry?.pastDue ?? false),
     };
   });
@@ -144,8 +148,9 @@ export const getAllStaffData = cache(async function getAllStaffData(requestedMon
   const scopedStaff = scope.selectedMonth ? staff.filter((employee) => monthlyById.has(employee.id)) : staff;
   const activeStaff = scopedStaff.filter((s) => s.status === "ACTIVE");
   const totalMonthlyPayroll = monthlyReport?.totals.due ?? activeStaff.reduce((sum, s) => sum + s.salaryAmount, 0);
-  const totalOverduePayroll = monthlyReport?.totals.remaining ?? activeStaff.reduce((sum, s) => sum + s.overdueAmount, 0);
-  const totalPastDuePayroll = activeStaff.reduce((sum, s) => sum + s.pastDueAmount, 0);
+  // What is owed counts staff who have left as well.
+  const totalOverduePayroll = monthlyReport?.totals.remaining ?? scopedStaff.reduce((sum, s) => sum + s.overdueAmount, 0);
+  const totalPastDuePayroll = scopedStaff.reduce((sum, s) => sum + s.pastDueAmount, 0);
   const paidThisMonth = monthlyReport?.totals.paid ?? Number(paidThisMonthAgg._sum.amount ?? 0);
   const settledThisMonthCount = activeStaff.filter((s) => s.payrollStatus === "PAID").length;
   const payrollSettledRate = monthlyReport ? (monthlyReport.rows.length > 0 ? Math.round(monthlyReport.rows.filter((row) => row.status === "PAID").length / monthlyReport.rows.length * 100) : 0) :
@@ -223,6 +228,8 @@ export async function getEmployeeProfile(employeeId: string) {
     month: entry.month,
     dueDate: entry.dueDate,
     amountPaid: entry.paidAmount,
+    // Still to pay for this month, so a part-paid month does not read as settled.
+    amountLeft: entry.status === "PAID" ? 0 : Math.max(0, entry.dueAmount - entry.paidAmount),
     dueAmount: entry.dueAmount,
     status: fromLedgerStatus(entry.status),
     paidAt: entry.paidAt,

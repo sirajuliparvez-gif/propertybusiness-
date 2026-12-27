@@ -43,22 +43,16 @@ export default async function RentArrearsPage({ searchParams }: {
       <InvoicePrintButton />
     </div>
     <form key={returnParams.toString()} action={`/${locale}/rent/arrears`} method="get" className={`${clean.filters} grid gap-3 p-4 print:hidden`}>
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-        <label className="min-w-0 space-y-1 text-xs font-medium">
-          {t("searchTenant")}
-          <input type="search" name="q" defaultValue={report.query} maxLength={120} placeholder={t("searchTenant")} className={filterClass} />
-        </label>
-        <label className="min-w-0 space-y-1 text-xs font-medium">{t("property")}<select aria-label={t("property")} name="property" defaultValue={report.property} className={filterClass}>
-          <option value="">{t("allProperties")}</option>{report.properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}
-        </select></label>
-        <div className="flex flex-wrap items-end gap-2">
-          <Button type="submit" className="h-10">{t("apply")}</Button>
-          <Button variant="outline" className="h-10" render={<Link href="/rent/arrears" />} nativeButton={false}>{t("clearFilters")}</Button>
-        </div>
+      <div className="flex gap-2">
+        <input type="search" name="q" defaultValue={report.query} maxLength={120} aria-label={t("searchTenant")} placeholder={t("searchTenant")} className={filterClass} />
+        <Button type="submit" className="h-10">{t("apply")}</Button>
       </div>
       <details className="border-t pt-2">
-        <summary className="cursor-pointer text-sm text-muted-foreground">{t("moreFilters")} · {period}</summary>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <summary className="cursor-pointer text-sm text-muted-foreground">{t("moreFilters")} · {period} · {selectedProperty ?? t("allProperties")}</summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <label className="min-w-0 space-y-1 text-xs font-medium">{t("property")}<select aria-label={t("property")} name="property" defaultValue={report.property} className={filterClass}>
+            <option value="">{t("allProperties")}</option>{report.properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}
+          </select></label>
           <label className="min-w-0 space-y-1 text-xs font-medium">{t("from")}<input aria-label={t("from")} type="month" name="from" required defaultValue={report.from} min={report.earliest} max={report.lastMonth} className={filterClass} /></label>
           <label className="min-w-0 space-y-1 text-xs font-medium">{t("to")}<input aria-label={t("to")} type="month" name="to" required defaultValue={report.to} min={report.earliest} max={report.lastMonth} className={filterClass} /></label>
           <label className="min-w-0 space-y-1 text-xs font-medium">{p("tenantName")}<select aria-label={p("tenantName")} name="tenant" defaultValue={report.tenant} className={filterClass}>
@@ -67,6 +61,10 @@ export default async function RentArrearsPage({ searchParams }: {
           <label className="min-w-0 space-y-1 text-xs font-medium">{t("show")}<select aria-label={t("show")} name="show" defaultValue={report.includeSettled ? "all" : "owing"} className={filterClass}>
             <option value="owing">{t("owingOnly")}</option><option value="all">{t("includeSettled")}</option>
           </select></label>
+          <div className="flex flex-wrap items-end gap-2">
+            <Button type="submit" className="h-10">{t("apply")}</Button>
+            <Button variant="outline" className="h-10" render={<Link href="/rent/arrears" />} nativeButton={false}>{t("clearFilters")}</Button>
+          </div>
         </div>
       </details>
     </form>

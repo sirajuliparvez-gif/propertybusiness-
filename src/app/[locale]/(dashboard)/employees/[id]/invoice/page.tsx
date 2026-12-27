@@ -137,7 +137,7 @@ export default async function EmployeeSalarySlipPage({
               </p>
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">{t("paidDate")}</p>
+              <p className="text-xs text-muted-foreground">{t("salaryPaidDate")}</p>
               <p className="font-mono font-medium tabular-nums">
                 {payment?.paidAt ? formatDate(payment.paidAt, locale) : t("notYetPaid")}
               </p>

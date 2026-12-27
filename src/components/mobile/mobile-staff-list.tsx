@@ -9,7 +9,6 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
 import { StatusPill, isRentSettled, payrollPillStatus } from "@/components/properties/status-pill";
-import { EmployeeActions } from "@/components/properties/employee-actions";
 import { RecordPayrollPaymentDialog } from "@/components/properties/record-payroll-payment-dialog";
 import { formatTaka, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -38,7 +37,7 @@ export function MobileStaffList({
 
   const filtered = useMemo(() => {
     if (filter === "paid") return staff.filter((s) => (selectedMonth || s.status === "ACTIVE") && isRentSettled(s.payrollStatus, s.overdueAmount));
-    if (filter === "overdue") return staff.filter((s) => (selectedMonth || s.status === "ACTIVE") && s.pastDueAmount > 0);
+    if (filter === "overdue") return staff.filter((s) => s.pastDueAmount > 0);
     if (filter === "inactive") return staff.filter((s) => s.status === "INACTIVE");
     if (filter === "former") return staff.filter((s) => s.status === "TERMINATED");
     return staff;
@@ -79,17 +78,18 @@ export function MobileStaffList({
       {filtered.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">{t("noStaff")}</p>
       ) : (
-        <div className="flex flex-col gap-3">
+        <Card className="overflow-hidden p-0">
+          <ul className="divide-y">
           {filtered.map((s) => {
             const isInactive = s.status === "INACTIVE";
             const isTerminated = s.status === "TERMINATED";
             const rowPropertyId = propertyId ?? (s as { propertyId?: string | null }).propertyId ?? null;
             const rowPropertyName = (s as { propertyName?: string | null }).propertyName;
             return (
-              <Card key={s.id} className={cn("p-0", isInactive || isTerminated ? "opacity-60" : undefined)}>
+              <li key={s.id} className={cn(isInactive || (isTerminated && s.overdueAmount <= 0) ? "opacity-60" : undefined)}>
                 <Link
                   href={`/employees/${s.id}`}
-                  className="flex items-center gap-3 p-4 transition-colors active:bg-muted/60"
+                  className="flex items-center gap-3 px-4 pt-3 pb-2 transition-colors active:bg-muted/60"
                 >
                   <InitialAvatar name={s.name} />
                   <div className="min-w-0 flex-1">
@@ -128,23 +128,23 @@ export function MobileStaffList({
                   </div>
                 </Link>
                 {isTerminated && !selectedMonth && s.terminatedAt ? (
-                  <p className="border-t px-4 py-2 text-xs text-muted-foreground">
+                  <p className="px-4 pb-3 text-xs text-muted-foreground">
                     {formatDate(s.terminatedAt, locale)}
+                    {s.overdueAmount > 0 ? <span className="font-medium text-destructive"> · {t("salaryStillOwed", { amount: formatTaka(s.overdueAmount) })}</span> : null}
                   </p>
-                ) : (
-                  <div className="flex items-center justify-end gap-1.5 border-t px-4 py-2">
+                ) : null}
+                {isTerminated && !selectedMonth && s.overdueAmount <= 0 ? null : (
+                  <div className="flex flex-wrap items-center justify-end gap-2 px-4 pb-3">
                     <Button
                       variant="outline"
-                      size="icon-sm"
-                      title={t("salarySlipTitle")}
+                      size="sm"
                       render={<Link href={`/employees/${s.id}/invoice${selectedMonth ? `?month=${selectedMonth}` : ""}`} />}
                       nativeButton={false}
-                      className="border-primary/40 text-primary hover:bg-primary/10"
                     >
                       <Printer className="size-3.5" />
-                      <span className="sr-only">{t("salarySlipTitle")}</span>
+                      {t("salarySlipTitle")}
                     </Button>
-                    {s.status === "ACTIVE" ? (
+                    {s.status === "ACTIVE" || (isTerminated && s.overdueAmount > 0) ? (
                       <RecordPayrollPaymentDialog
                         key={filter}
                         propertyId={rowPropertyId}
@@ -154,23 +154,17 @@ export function MobileStaffList({
                         employeeName={s.name}
                         initialMode={!selectedMonth && s.overdueMonths.length > 0 && (filter === "overdue" || s.payrollStatus === "PAID") ? "overdue" : "cash"}
                         overdueMonths={s.overdueMonths}
-                        settled={s.overdueAmount <= 0 && (Boolean(selectedMonth) || s.payrollStatus === "PAID")}
+                        settled={s.overdueAmount <= 0 && (Boolean(selectedMonth) || isTerminated || s.payrollStatus === "PAID")}
                         returnTo={!propertyId ? (selectedMonth ? `/employees?month=${selectedMonth}` : "/employees") : undefined}
-                        iconOnly={Boolean(propertyId)}
                       />
                     ) : null}
-                    <EmployeeActions
-                      employeeId={s.id}
-                      propertyId={rowPropertyId}
-                      status={s.status}
-                      returnTo={propertyId ? undefined : "/employees"}
-                    />
                   </div>
                 )}
-              </Card>
+              </li>
             );
           })}
-        </div>
+          </ul>
+        </Card>
       )}
     </div>
   );

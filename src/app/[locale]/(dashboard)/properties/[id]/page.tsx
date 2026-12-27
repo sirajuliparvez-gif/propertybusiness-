@@ -7,17 +7,11 @@ import {
   MapPin,
   User,
   FileText,
-  TrendingUp,
-  TrendingDown,
-  Wallet,
-  Receipt,
   Pencil,
   Users2,
   HardHat,
   Banknote,
-  AlertTriangle,
   DoorOpen,
-  UserX,
   Zap,
   BedDouble,
 } from "lucide-react";
@@ -26,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { StatTile } from "@/components/stat-tile";
+import { SummaryCard, netTone } from "@/components/summary-card";
 import { TenantsTable } from "@/components/properties/tenants-table";
 import { StaffTable } from "@/components/properties/staff-table";
 import { GuestStaysTable } from "@/components/properties/guest-stays-table";
@@ -35,7 +29,7 @@ import { MobileStaffList } from "@/components/mobile/mobile-staff-list";
 import { MobileGuestStaysList } from "@/components/mobile/mobile-guest-stays-list";
 import { MobileUtilityBillsList } from "@/components/mobile/mobile-utility-bills-list";
 import { AddGuestStayDialogGlobal } from "@/components/properties/add-guest-stay-dialog-global";
-import { formatTaka, formatDate } from "@/lib/format";
+import { formatTaka, formatDate, monthLabel } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payment-method";
 import { cn } from "@/lib/utils";
 import { getPropertyDetail, getAllTenants } from "@/lib/properties-data";
@@ -87,7 +81,6 @@ export default async function PropertyDetailPage({
   const vacantUnits = property.totalUnits - property.occupiedUnits;
   const isFixedRent = property.activeAgreement?.fixedMonthlyRentAmount != null;
   const typeIcon = getTypeIcon(t, property.type);
-  const profitable = property.netProfit >= 0;
   // Takes guests: a hotel, or a property given a nightly rate.
   const isHotel = isHotelType(property.type) || property.allUnits.some((unit) => unit.tenantDefaultNightlyRateAmount != null);
   const bookableRooms = property.allUnits.filter((unit) => unit.bookable);
@@ -104,17 +97,9 @@ export default async function PropertyDetailPage({
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-6">
       <RememberVisit kind="property" href={`/properties/${property.id}`} label={property.name} />
-      <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-        <Link href="/properties" className="hover:text-foreground hover:underline">
-          {t("title")}
-        </Link>
-        <span>/</span>
-        <span className="truncate text-foreground">{property.name}</span>
-      </div>
-
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon-sm" render={<Link href="/properties" />} nativeButton={false}>
+          <Button variant="ghost" size="icon-sm" aria-label={t("title")} render={<Link href="/properties" />} nativeButton={false}>
             <ArrowLeft className="size-4" />
           </Button>
           <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
@@ -126,16 +111,9 @@ export default async function PropertyDetailPage({
             </p>
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-bold tracking-tight">{property.name}</h1>
-              <Badge
-                className={cn(
-                  "border-transparent",
-                  property.status === "ACTIVE"
-                    ? "bg-success/15 text-success"
-                    : "bg-muted text-muted-foreground"
-                )}
-              >
-                {property.status === "ACTIVE" ? t("active") : t("inactive")}
-              </Badge>
+              {property.status === "ACTIVE" ? null : (
+                <Badge className="border-transparent bg-muted text-muted-foreground">{t("inactive")}</Badge>
+              )}
             </div>
             {property.address ? (
               <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -154,52 +132,31 @@ export default async function PropertyDetailPage({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4 2xl:grid-cols-7">
-        <StatTile
-          label={t("expectedIncome")}
-          value={formatTaka(property.expectedIncome)}
-          icon={TrendingUp}
-          tone="default"
-          hint={t("receivedThisMonth", { amount: formatTaka(property.collectedIncome) })}
-        />
-        <StatTile
-          label={t("leaseCost")}
-          value={formatTaka(property.monthlyOwnerRent)}
-          icon={Wallet}
-          tone="violet"
-          hint={property.ownerRentUnpaid > 0 ? `${t("paidToOwner")} · ${t("ownerRentNotPaidYet", { amount: formatTaka(property.ownerRentUnpaid) })}` : t("paidToOwner")}
-        />
-        <StatTile
-          label={t("otherExpenseThisMonth")}
-          value={formatTaka(property.totalExpense)}
-          icon={Receipt}
-          tone="warning"
-          hint={`${property.expenses.length} ${t("entries")}`}
-        />
-        <StatTile
-          label={t("netProfit")}
+      <div className="grid gap-4 xl:grid-cols-2">
+        {/* Money that moved this month: in minus out is the figure on top. */}
+        <SummaryCard
+          label={t("netThisMonth")}
           value={formatTaka(property.netProfit)}
-          icon={profitable ? TrendingUp : TrendingDown}
-          tone={profitable ? "success" : "destructive"}
-          hint={`${property.profitMargin}% ${t("margin")}`}
+          tone={netTone(property.netProfit)}
+          items={[
+            { label: t("cameThisMonth"), value: formatTaka(property.collectedIncome), tone: "success" },
+            { label: t("spentThisMonth"), value: formatTaka(property.collectedIncome - property.netProfit), tone: "destructive" },
+          ]}
         />
-        <StatTile
+        <SummaryCard
           label={t("overdueRent")}
           value={formatTaka(property.totalPastDueRent)}
-          icon={AlertTriangle}
           tone={property.totalPastDueRent > 0 ? "destructive" : "default"}
-        />
-        <StatTile
-          label={t("vacantUnitsCount")}
-          value={String(vacantUnits)}
-          icon={DoorOpen}
-          tone={vacantUnits > 0 ? "warning" : "teal"}
-        />
-        <StatTile
-          label={t("overduePayroll")}
-          value={formatTaka(property.totalPastDuePayroll)}
-          icon={UserX}
-          tone={property.totalPastDuePayroll > 0 ? "destructive" : "default"}
+          items={[
+            { label: t("expectedIncome"), value: formatTaka(property.expectedIncome) },
+            { label: t("vacantUnitsCount"), value: `${vacantUnits} / ${property.totalUnits}`, tone: vacantUnits > 0 ? "warning" : "default" },
+            {
+              label: t("leaseCost"),
+              value: formatTaka(property.monthlyOwnerRent),
+              hint: property.ownerRentUnpaid > 0 ? t("ownerRentNotPaidYet", { amount: formatTaka(property.ownerRentUnpaid) }) : undefined,
+            },
+            { label: t("overduePayroll"), value: formatTaka(property.totalPastDuePayroll), tone: property.totalPastDuePayroll > 0 ? "destructive" : "default" },
+          ]}
         />
       </div>
 
@@ -640,8 +597,8 @@ export default async function PropertyDetailPage({
                         <>
                           <RecordOwnerRentPaymentDialog
                             propertyId={property.id}
-                            ownerLeaseAgreementId={property.activeAgreement.id}
-                            defaultAmount={property.ownerRentUnpaid}
+                            marketName={property.name}
+                            owedMonths={property.ownerRentOwedMonths}
                             units={property.allUnits}
                           />
                           <EndLeaseAgreementButton
@@ -722,11 +679,15 @@ export default async function PropertyDetailPage({
                                   key={p.id}
                                   className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-xs"
                                 >
-                                  <span className="font-mono text-muted-foreground">{formatDate(p.dueDate, locale)}</span>
+                                  <span className="font-mono text-muted-foreground">{monthLabel(p.month, locale)}</span>
                                   <span className="text-muted-foreground">{p.unitLabel ?? t("wholeProperty")}</span>
                                   <span className="text-muted-foreground">{paymentMethodLabel(t, p.paymentMethod)}</span>
                                   <span className="font-mono font-medium tabular-nums">{formatTaka(p.paidAmount)}</span>
-                                  <Badge className="border-transparent bg-success/15 text-success">{t("paid")}</Badge>
+                                  {p.status === "PARTIAL" ? (
+                                    <Badge className="border-transparent bg-warning/15 text-warning">{t("pending")}</Badge>
+                                  ) : (
+                                    <Badge className="border-transparent bg-success/15 text-success">{t("paid")}</Badge>
+                                  )}
                                 </div>
                               ))}
                             </div>

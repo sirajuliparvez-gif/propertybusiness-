@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
+import { dhakaISO } from "@/lib/dhaka-time";
 import { StatusPill, isRentSettled, payrollPillStatus } from "@/components/properties/status-pill";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -92,7 +93,7 @@ export function StaffTable({
       filter === "paid"
         ? byProperty.filter((s) => (selectedMonth || s.status === "ACTIVE") && isRentSettled(s.payrollStatus, s.overdueAmount))
         : filter === "overdue"
-          ? byProperty.filter((s) => (selectedMonth || s.status === "ACTIVE") && s.pastDueAmount > 0)
+          ? byProperty.filter((s) => s.pastDueAmount > 0)
           : filter === "inactive"
             ? byProperty.filter((s) => s.status === "INACTIVE")
             : filter === "former"
@@ -231,7 +232,7 @@ export function StaffTable({
               const rowPropertyId = propertyId ?? (s as { propertyId?: string | null }).propertyId ?? null;
               const rowPropertyName = (s as { propertyName?: string | null }).propertyName;
               return (
-                <TableRow key={s.id} className={isInactive || isTerminated ? "opacity-60" : undefined}>
+                <TableRow key={s.id} className={isInactive || (isTerminated && s.overdueAmount <= 0) ? "opacity-60" : undefined}>
                   <TableCell>
                     <Link href={`/employees/${s.id}`} className="flex items-center gap-2 hover:underline">
                       <InitialAvatar name={s.name} />
@@ -278,6 +279,9 @@ export function StaffTable({
                             {formatDate(s.terminatedAt, locale)}
                           </span>
                         ) : null}
+                        {s.overdueAmount > 0 ? (
+                          <span className="text-xs font-medium text-destructive">{t("salaryStillOwed", { amount: formatTaka(s.overdueAmount) })}</span>
+                        ) : null}
                       </div>
                     ) : isInactive && !selectedMonth ? (
                       <Badge className="w-fit border-transparent bg-muted text-muted-foreground">
@@ -307,7 +311,7 @@ export function StaffTable({
                         <Printer className="size-3.5" />
                         <span className="sr-only">{t("salarySlipTitle")}</span>
                       </Button>
-                      {s.status === "ACTIVE" ? (
+                      {s.status === "ACTIVE" || (isTerminated && s.overdueAmount > 0) ? (
                         <RecordPayrollPaymentDialog
                           key={filter}
                           propertyId={rowPropertyId}
@@ -317,7 +321,7 @@ export function StaffTable({
                           employeeName={s.name}
                           initialMode={!selectedMonth && s.overdueMonths.length > 0 && (filter === "overdue" || s.payrollStatus === "PAID") ? "overdue" : "cash"}
                           overdueMonths={s.overdueMonths}
-                          settled={s.overdueAmount <= 0 && (Boolean(selectedMonth) || s.payrollStatus === "PAID")}
+                          settled={s.overdueAmount <= 0 && (Boolean(selectedMonth) || isTerminated || s.payrollStatus === "PAID")}
                           returnTo={showPropertyColumn ? (selectedMonth ? `/employees?month=${selectedMonth}` : "/employees") : undefined}
                         />
                       ) : null}
@@ -325,6 +329,8 @@ export function StaffTable({
                         employeeId={s.id}
                         propertyId={rowPropertyId}
                         status={s.status}
+                        owed={s.owedMonths}
+                        joinedAt={dhakaISO(s.joinedAt)}
                         returnTo={showPropertyColumn ? "/employees" : undefined}
                       />
                     </div>

@@ -1,9 +1,9 @@
 import { getTranslations } from "next-intl/server";
-import { Home, TrendingDown, Clock, Percent } from "lucide-react";
 import { getAllVacantUnitsData } from "@/lib/vacant-units-data";
 import { getAllTenants } from "@/lib/properties-data";
 import { VacantUnitsGrid } from "@/components/properties/vacant-units-grid";
-import { StatTile } from "@/components/stat-tile";
+import { PageHeader } from "@/components/page-header";
+import { SummaryCard } from "@/components/summary-card";
 import { formatTaka } from "@/lib/format";
 
 export default async function VacantUnitsPage() {
@@ -27,37 +27,19 @@ export default async function VacantUnitsPage() {
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{t("vacantUnitsListTitle")}</h1>
-        <p className="text-sm text-muted-foreground">{t("vacantUnitsPageSubtitle")}</p>
-      </div>
+      <PageHeader title={t("vacantUnitsListTitle")} subtitle={t("vacantUnitsPageSubtitle")} />
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
-        <StatTile
-          label={t("vacantUnitsCount")}
-          value={String(totalVacant)}
-          icon={Home}
-          tone={totalVacant > 0 ? "warning" : "default"}
-        />
-        <StatTile
-          label={t("potentialMonthlyLoss")}
-          value={formatTaka(potentialMonthlyLoss)}
-          icon={TrendingDown}
-          tone={potentialMonthlyLoss > 0 ? "destructive" : "default"}
-        />
-        <StatTile
-          label={t("longestVacantUnit")}
-          value={longestVacantDays != null ? t("vacantDays", { count: longestVacantDays }) : "—"}
-          icon={Clock}
-          tone="warning"
-        />
-        <StatTile
-          label={t("occupancy")}
-          value={`${occupancyRate}%`}
-          icon={Percent}
-          tone="teal"
-        />
-      </div>
+      <SummaryCard
+        label={t("vacantUnitsCount")}
+        value={String(totalVacant)}
+        tone={totalVacant > 0 ? "warning" : "default"}
+        progress={{ pct: occupancyRate, label: t("occupancy") }}
+        note={`${t("occupancy")} ${occupancyRate}%`}
+        items={[
+          { label: t("potentialMonthlyLoss"), value: formatTaka(potentialMonthlyLoss), tone: potentialMonthlyLoss > 0 ? "destructive" : "default" },
+          { label: t("longestVacantUnit"), value: longestVacantDays != null ? t("vacantDays", { count: longestVacantDays }) : "—" },
+        ]}
+      />
 
       <VacantUnitsGrid
         properties={properties}

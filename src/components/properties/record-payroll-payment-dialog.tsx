@@ -61,7 +61,7 @@ export function RecordPayrollPaymentDialog({
   // This month is fully paid and nothing older is owed — a further payment
   // would double-count, so the button is not offered.
   settled?: boolean;
-  // Paying one chosen month is only allowed for active staff (see recordPayrollPayment).
+  // Paying one chosen month is not allowed while a staff member is switched off (see recordPayrollPayment).
   canPickMonth?: boolean;
   returnTo?: string;
   iconOnly?: boolean;

@@ -1,12 +1,13 @@
 import { banglaSpellings } from "@/lib/bangla-spelling";
 import { resolveListMonth } from "@/lib/list-month";
-import { dashboardRentDueRows } from "@/lib/dashboard-ledger";
+import { dashboardRentDueRows, formerStaffDueRows, groupRentDueRows } from "@/lib/dashboard-ledger";
 import { toLatinDigits } from "@/lib/latin-digits";
 import { dashboardMonthKeys, dashboardFinancialBuckets, dashboardYearlyBuckets } from "@/lib/dashboard-period";
 import { dhakaNow } from "@/lib/dhaka-time";
 import { lettableUnitWhere, occupiedUnitWhere, vacantUnitWhere } from "@/lib/unit-scope";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
+import { getOwnerRentLeftThisMonth } from "@/lib/market-owner-rent-data";
 import { getRentPaidThrough, getRentTakenThisMonth } from "@/lib/rent-paid-through-data";
 import { isIncome, isExpenseType } from "@/lib/finance-types";
 import { getDashboardLedgerData } from "@/lib/dashboard-ledger-data";
@@ -212,18 +213,19 @@ export const getActionRequiredData = cache(async function getActionRequiredData(
   ] = listResults;
 
   const rentDueRows = dashboardRentDueRows(ledgerData.leases, now);
+  const formerStaffDue = formerStaffDueRows(ledgerData.formerStaff, now);
   return {
     counts: {
       rentDue: rentDueRows.tenantCount,
       utilityDue: utilityCount,
-      payrollDue: payrollDue.filter((p) => Number(p.dueAmount ?? p.amountPaid) > Number(p.amountPaid)).length + unpaidEmployees.length,
+      payrollDue: payrollDue.filter((p) => Number(p.dueAmount ?? p.amountPaid) > Number(p.amountPaid)).length + unpaidEmployees.length + formerStaffDue.length,
       vacantUnits: vacantCount,
       agreementsExpiring: agreementExpiringCount,
       tenantLeaseExpiring: tenantExpiringCount,
       missingDocuments: nidCount + tenantDocCount + ownerDocCount,
     },
-    // Oldest first, capped so the dashboard stays quick; the badge counts every tenant who owes.
-    rentDue: rentDueRows.rows.slice(0, 30),
+    // One line per tenant and shop, oldest first, capped so the dashboard stays quick; the badge counts all of them.
+    rentDue: groupRentDueRows(rentDueRows.rows).slice(0, 30),
     utilityDue: utilityDue.map((u) => ({
       id: u.id,
       propertyId: u.propertyId,
@@ -271,6 +273,7 @@ export const getActionRequiredData = cache(async function getActionRequiredData(
         dueDate: new Date(now.getFullYear(), now.getMonth(), SALARY_DUE_DAY),
         overdue: true,
       })),
+      ...formerStaffDue.map((row) => ({ ...row, propertyName: row.propertyName ?? "কোম্পানি স্টাফ", overdue: true })),
     ],
     vacantUnits: vacantUnits.map((u) => ({
       id: u.id,
@@ -458,10 +461,7 @@ export async function getOccupancyStats() {
 // ---- Cash flow forecast (next 30 days) ----
 
 export async function getCashFlowForecast() {
-  const now = dhakaNow();
-  const { start: monthStart, end: monthEnd } = resolveListMonth(undefined, now);
-
-  const [ledgerData, companyBillAgg, ownerRentPaid, ownerRentDue] = await Promise.all([
+  const [ledgerData, companyBillAgg, outgoingOwnerRent] = await Promise.all([
     getDashboardLedgerData(),
     // Only bills the company bears itself are a real outflow — tenant-billed
     // ones are reimbursed, a pass-through that nets to zero (see finance-types).
@@ -469,29 +469,8 @@ export async function getCashFlowForecast() {
       _sum: { amount: true, paidAmount: true },
       where: { status: { in: ["UNPAID", "PARTIAL"] }, paidByCompany: true },
     }),
-    prisma.transaction.aggregate({
-      _sum: { amount: true },
-      where: { type: "RENT_PAID_TO_OWNER", date: { gte: monthStart, lt: monthEnd } },
-    }),
-    // Approximate owner rent obligation for the period, per active Property —
-    // prefers the active agreement's fixedMonthlyRentAmount (whole-property
-    // lease) over summing per-UnitType owner rent when both could apply.
-    prisma.property.findMany({
-      where: { status: "ACTIVE" },
-      select: {
-        unitTypes: {
-          select: {
-            ownerRentAmount: true,
-            units: { select: { ownerRentAmount: true } },
-          },
-        },
-        ownerLeaseAgreements: {
-          where: { status: "ACTIVE" },
-          take: 1,
-          select: { fixedMonthlyRentAmount: true },
-        },
-      },
-    }),
+    // By the month the rent is for: November's rent paid in December leaves December's still to pay.
+    getOwnerRentLeftThisMonth(),
   ]);
 
   // Rent still to collect, from the ledger (recorded and unrecorded months alike).
@@ -499,24 +478,6 @@ export async function getCashFlowForecast() {
   const outgoingUtility =
     Number(companyBillAgg._sum.amount ?? 0) - Number(companyBillAgg._sum.paidAmount ?? 0);
   const outgoingPayroll = ledgerData.totals.totalOverduePayroll;
-  const ownerRentTotal = ownerRentDue.reduce((sum, property) => {
-    const fixedRent = property.ownerLeaseAgreements[0]?.fixedMonthlyRentAmount;
-    if (fixedRent != null) return sum + Number(fixedRent);
-    return (
-      sum +
-      property.unitTypes.reduce(
-        (s, ut) =>
-          s +
-          ut.units.reduce(
-            (us, u) => us + Number(u.ownerRentAmount ?? ut.ownerRentAmount ?? 0),
-            0
-          ),
-        0
-      )
-    );
-  }, 0);
-  // Owner rent already paid this month is no longer a future outflow.
-  const outgoingOwnerRent = Math.max(0, ownerRentTotal - Number(ownerRentPaid._sum.amount ?? 0));
   const outgoing = outgoingUtility + outgoingPayroll + outgoingOwnerRent;
 
   return {

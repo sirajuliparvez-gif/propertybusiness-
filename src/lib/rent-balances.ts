@@ -26,6 +26,12 @@ export function addMonthsToMonthStr(monthStr: string, offset: number) {
 
 type Amount = number | { toString(): string };
 
+// Whether the lease has begun by this month. Rent of an earlier month is not owed: the ledger never
+// shows it, so money put there would disappear from the tenant's page.
+export function leaseStartedBy(startDate: Date, month: string) {
+  return dhakaISO(startDate).slice(0, 7) <= month;
+}
+
 export type BalanceLease<P extends { month: string; dueAmount: Amount; paidAmount: Amount }> = {
   startDate: Date;
   endDate: Date | null;

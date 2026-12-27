@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dashboardLedgerTotals, dashboardRentCollection, dashboardRentDueRows, departedLeaseDue, departedRentDue, type DashboardLease, type DepartedLease } from "@/lib/dashboard-ledger";
+import { dashboardLedgerTotals, dashboardRentCollection, dashboardRentDueRows, groupRentDueRows, departedLeaseDue, departedRentDue, formerStaffDueRows, type DashboardLease, type DepartedLease } from "@/lib/dashboard-ledger";
 
 const lease = (overrides: Partial<DashboardLease> = {}): DashboardLease => ({
   id: "lease", propertyId: "property", tenantName: "Tenant", propertyName: "Property", unitLabel: "1",
@@ -43,6 +43,20 @@ test("dashboard ledger totals retain historical rent rates and salary snapshots"
   assert.equal(result.totalOverduePayroll, 2400);
 });
 
+test("salary owed to staff who left stays in the totals and stops growing after they leave", () => {
+  const now = new Date(2026, 11, 20);
+  const former = {
+    id: "e", name: "Guard", propertyId: null, propertyName: null,
+    joinedAt: new Date(2026, 9, 1), salaryAmount: 5000, leftOn: new Date(2026, 10, 12),
+    payments: [{ id: "s", month: "2026-10", dueAmount: 5000, paidAmount: 2000, status: "PARTIAL" as const, dueDate: new Date(2026, 9, 15), paidAt: null }],
+  };
+  const totals = dashboardLedgerTotals([], [former], now);
+  assert.equal(totals.totalOverduePayroll, 8000);
+  assert.equal(totals.totalPastDuePayroll, 8000);
+  assert.deepEqual(formerStaffDueRows([former], now).map(({ month, amount }) => [month, amount]), [["2026-10", 3000], ["2026-11", 5000]]);
+  // The month they left in is not late before the 15th.
+  assert.deepEqual(formerStaffDueRows([former], new Date(2026, 10, 13)).map(({ month }) => month), ["2026-10"]);
+});
 
 test("rent still recorded as owed by a tenant who moved out stays in the outstanding totals", () => {
   const now = new Date(2026, 10, 20);
@@ -103,4 +117,18 @@ test("the rent-due list includes months nobody entered, past their deadline only
     ["a", "2026-10", 1050], ["a", "2026-11", 1050], ["b", "2026-11", 1050],
   ]);
   assert.equal(tenantCount, 2);
+});
+
+test("the rent-due list shows a tenant once per shop, with every late month added up", () => {
+  const { rows, tenantCount } = dashboardRentDueRows([
+    lease({ id: "a", startDate: new Date(2026, 9, 1) }),
+    lease({ id: "b", startDate: new Date(2026, 10, 1) }),
+  ], new Date(2026, 10, 20));
+  const groups = groupRentDueRows(rows);
+  assert.equal(groups.length, tenantCount);
+  assert.deepEqual(groups.map((g) => [g.tenantLeaseId, g.month, g.lastMonth, g.monthCount, g.amount]), [
+    ["a", "2026-10", "2026-11", 2, 2100],
+    ["b", "2026-11", "2026-11", 1, 1050],
+  ]);
+  assert.equal(groups.reduce((sum, g) => sum + g.amount, 0), rows.reduce((sum, r) => sum + r.amount, 0));
 });

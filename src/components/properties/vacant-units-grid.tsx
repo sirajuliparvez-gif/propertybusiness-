@@ -2,9 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { MapPin, Check, Plus as PlusIcon, ArrowRight } from "lucide-react";
+import { Plus as PlusIcon } from "lucide-react";
 import { Link } from "@/i18n/navigation";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { AddTenantDialogGlobal } from "@/components/properties/add-tenant-dialog-global";
 import { formatTaka } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -13,7 +13,6 @@ import type { AllVacantUnitsData } from "@/lib/vacant-units-data";
 import type { AllTenantsData } from "@/lib/tenants-data";
 
 const ALL_TYPES = "ALL";
-const MAX_PIPS = 16;
 
 export function VacantUnitsGrid({
   properties,
@@ -69,118 +68,46 @@ export function VacantUnitsGrid({
         </div>
       ) : null}
 
+      <p className="text-sm text-muted-foreground">{t("vacantUnitsPressToAdd")}</p>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {filtered.map((p) => {
           const TypeIcon = getTypeIcon(t, p.type);
-          const vacantCount = p.vacantUnits.length;
-          const perUnitLoss = vacantCount > 0 ? Math.round(p.potentialMonthlyLoss / vacantCount) : 0;
-          const pipsShown = Math.min(p.totalUnits, MAX_PIPS);
-          const overflow = p.totalUnits - pipsShown;
-
           return (
-            <Card key={p.id} className="overflow-hidden border-l-4 border-l-warning py-0">
-              <CardContent className="flex flex-col gap-3 p-4">
-                <div className="flex items-start gap-3">
-                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                    <TypeIcon className="size-4" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-medium text-muted-foreground">{p.displayId}</p>
-                    <p className="truncate font-semibold">{p.name}</p>
-                    {p.address ? (
-                      <p className="flex items-center gap-1 truncate text-xs text-muted-foreground">
-                        <MapPin className="size-3 shrink-0" />
-                        {p.address}
-                      </p>
-                    ) : null}
-                  </div>
+            <Card key={p.id} className="gap-3 p-4">
+              <div className="flex items-start gap-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                  <TypeIcon className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <Link href={`/properties/${p.id}`} className="font-semibold break-words hover:underline">{p.name}</Link>
+                  <p className="text-sm text-warning">{t("vacantOfTotal", { vacant: p.vacantUnits.length, total: p.totalUnits })}</p>
+                  {p.address ? <p className="text-xs break-words text-muted-foreground">{p.address}</p> : null}
                 </div>
-
-                <div className="flex flex-wrap gap-1">
-                  {Array.from({ length: pipsShown }).map((_, i) => {
-                    const isVacant = i >= p.occupiedUnits;
-                    return (
-                      <span
-                        key={i}
-                        className={cn(
-                          "flex size-4 items-center justify-center rounded-full",
-                          isVacant
-                            ? "border border-dashed border-warning text-warning"
-                            : "bg-success/15 text-success"
-                        )}
-                      >
-                        {isVacant ? <PlusIcon className="size-2.5" /> : <Check className="size-2.5" />}
-                      </span>
-                    );
-                  })}
-                  {overflow > 0 ? (
-                    <span className="text-xs text-muted-foreground">+{overflow}</span>
-                  ) : null}
-                </div>
-
-                <div className="grid gap-1.5">
-                  <p className="text-xs text-muted-foreground">{t("vacantUnitsPressToAdd")}</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {p.vacantUnits.map((u) => (
-                      <AddTenantDialogGlobal
-                        key={u.id}
-                        properties={addTenantProperties}
-                        existingTenants={existingTenants}
-                        initialPropertyId={p.id}
-                        initialUnitId={u.id}
-                        returnTo="/vacant-units"
-                        trigger={
-                          <button
-                            type="button"
-                            aria-label={t("addTenantToUnitLabel", { unit: u.unitLabel })}
-                            className="inline-flex min-h-9 items-center gap-1 rounded-md border border-warning/30 bg-warning/10 px-2.5 text-sm font-medium text-warning hover:bg-warning/20"
-                          />
-                        }
-                      >
-                        <PlusIcon className="size-3" />
-                        {u.unitLabel}
-                      </AddTenantDialogGlobal>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 border-t pt-3 text-xs">
-                  <div>
-                    <p className="text-muted-foreground">{t("vacantUnitsCount")}</p>
-                    <p className="font-mono font-semibold tabular-nums text-warning">
-                      {vacantCount}/{p.totalUnits}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">{t("perUnitLoss")}</p>
-                    <p className="font-mono font-semibold tabular-nums">
-                      {perUnitLoss > 0 ? `~${formatTaka(perUnitLoss)}` : "—"}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">{t("potentialMonthlyLoss")}</p>
-                    <p className="font-mono font-semibold tabular-nums text-destructive">
-                      {p.potentialMonthlyLoss > 0 ? formatTaka(p.potentialMonthlyLoss) : "—"}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <Link
-                    href={`/properties/${p.id}`}
-                    className="flex items-center gap-1 text-xs text-muted-foreground hover:text-primary hover:underline"
-                  >
-                    {t("viewPropertyLink")}
-                    <ArrowRight className="size-3" />
-                  </Link>
+              </div>
+              {/* Each empty shop is its own button, so the tenant always lands in the shop that was pressed. */}
+              <div className="flex flex-wrap gap-2">
+                {p.vacantUnits.map((u) => (
                   <AddTenantDialogGlobal
+                    key={u.id}
                     properties={addTenantProperties}
                     existingTenants={existingTenants}
                     initialPropertyId={p.id}
+                    initialUnitId={u.id}
                     returnTo="/vacant-units"
-                  />
-                </div>
-              </CardContent>
+                    trigger={
+                      <button
+                        type="button"
+                        aria-label={t("addTenantToUnitLabel", { unit: u.unitLabel })}
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-3 text-sm font-medium text-foreground hover:bg-warning/20"
+                      />
+                    }
+                  >
+                    <PlusIcon className="size-3.5 text-warning" />
+                    {u.unitLabel}
+                    {u.expectedRent ? <span className="font-mono text-xs font-normal text-muted-foreground tabular-nums">{formatTaka(u.expectedRent)}</span> : null}
+                  </AddTenantDialogGlobal>
+                ))}
+              </div>
             </Card>
           );
         })}

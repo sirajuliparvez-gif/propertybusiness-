@@ -25,6 +25,7 @@ import { TakeMoneyButton } from "@/components/properties/rent-bill-row-actions";
 import { RecordPayrollPaymentDialog } from "@/components/properties/record-payroll-payment-dialog";
 import { PayUtilityBillButton } from "@/components/properties/utility-bills-table";
 import { formatDate, formatTaka, monthLabel } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import type { ActionRequiredData } from "@/lib/dashboard-data";
 import type { RentTaken } from "@/lib/rent-paid-through";
 
@@ -43,6 +44,7 @@ function Row({
   title,
   subtitle,
   right,
+  rightNote,
   badge,
   renderAction,
   href,
@@ -51,6 +53,8 @@ function Row({
   title: string;
   subtitle: string;
   right?: string;
+  // A short line under the amount.
+  rightNote?: string;
   badge?: { label: string; tone: "destructive" | "warning" };
   // The whole row opens a payment form.
   renderAction?: (content: ReactNode) => ReactNode;
@@ -61,12 +65,15 @@ function Row({
   const content = (
     <>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{title}</span>
-        <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>
+        <span className="block text-sm font-medium break-words">{title}</span>
+        <span className="block text-xs break-words text-muted-foreground">{subtitle}</span>
       </span>
       <span className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         {right ? (
-          <span className="font-mono text-sm font-semibold tabular-nums">{right}</span>
+          <span className="text-right">
+            <span className="block font-mono text-sm font-semibold tabular-nums">{right}</span>
+            {rightNote ? <span className="block text-xs text-muted-foreground">{rightNote}</span> : null}
+          </span>
         ) : null}
         {badge ? (
           <Badge
@@ -79,14 +86,15 @@ function Row({
             {badge.label}
           </Badge>
         ) : null}
-        {renderAction || href ? <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" /> : null}
+        {renderAction || href ? <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", action ? "max-sm:hidden" : undefined)} /> : null}
       </span>
     </>
   );
   if (href) {
     return (
-      <li className="-mx-2 flex items-center gap-2">
-        <Link href={href} className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-muted/60">
+      // A long button ("Confirm rent received") drops to its own line on a phone instead of crushing the name.
+      <li className="-mx-2 flex flex-wrap items-center justify-end gap-x-2 max-sm:pb-1">
+        <Link href={href} className="flex min-w-56 flex-1 items-center gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-muted/60">
           {content}
         </Link>
         {action}
@@ -139,8 +147,9 @@ export function ActionRequired({ data, month, initialTab, rentAsk }: {
               <Row
                 key={`${r.id}:${r.amount}`}
                 title={r.tenantName}
-                subtitle={`${r.propertyName} · ${r.unitLabel} · ${monthLabel(r.month, locale)}`}
+                subtitle={`${r.unitLabel} · ${r.propertyName}`}
                 right={formatTaka(r.amount)}
+                rightNote={r.monthCount > 1 ? tp("monthsOverdueCount", { count: r.monthCount }) : monthLabel(r.month, locale)}
                 href={`/tenants/${r.tenantLeaseId}`}
                 action={r.amount > 0 ? (
                   <TakeMoneyButton
@@ -151,10 +160,7 @@ export function ActionRequired({ data, month, initialTab, rentAsk }: {
                     rentTakenThisMonth={rentAsk?.rentTakenThisMonth[r.tenantLeaseId]}
                   />
                 ) : undefined}
-                badge={{
-                  label: r.overdue ? t("overdue") : t("dueSoon"),
-                  tone: r.overdue ? "destructive" : "warning",
-                }}
+                badge={r.overdue ? undefined : { label: t("dueSoon"), tone: "warning" }}
               />
             ))}
           </ul>
@@ -190,10 +196,7 @@ export function ActionRequired({ data, month, initialTab, rentAsk }: {
                     rowContent={content}
                   />
                 ) : undefined}
-                badge={{
-                  label: u.overdue ? t("overdue") : t("dueSoon"),
-                  tone: u.overdue ? "destructive" : "warning",
-                }}
+                badge={u.overdue ? undefined : { label: t("dueSoon"), tone: "warning" }}
               />
             ))}
           </ul>
@@ -249,10 +252,7 @@ export function ActionRequired({ data, month, initialTab, rentAsk }: {
                     rowContent={content}
                   />
                 ) : undefined}
-                badge={{
-                  label: p.overdue ? t("overdue") : t("dueSoon"),
-                  tone: p.overdue ? "destructive" : "warning",
-                }}
+                badge={p.overdue ? undefined : { label: t("dueSoon"), tone: "warning" }}
               />
             ))}
           </ul>
@@ -274,8 +274,8 @@ export function ActionRequired({ data, month, initialTab, rentAsk }: {
       </CardHeader>
       <CardContent>
         <Tabs key={selectedTab} defaultValue={selectedTab}>
-          <div className="-mx-1 overflow-x-auto px-1 pb-1">
-            <TabsList className="h-auto w-max justify-start gap-1 bg-transparent p-0">
+          <div className="-mx-1 px-1 pb-1">
+            <TabsList className="h-auto w-full flex-wrap justify-start gap-1 group-data-horizontal/tabs:h-auto bg-transparent p-0">
               {tabs.map((tab) => (
                 <TabsTrigger
                   key={tab.key}
@@ -285,7 +285,7 @@ export function ActionRequired({ data, month, initialTab, rentAsk }: {
                   <tab.icon className="size-3.5" />
                   {tab.label}
                   {tab.count > 0 ? (
-                    <Badge className="ml-0.5 h-4 min-w-4 justify-center rounded-full border-transparent bg-destructive/15 px-1 text-[10px] text-destructive">
+                    <Badge className="ml-0.5 h-4 min-w-4 justify-center rounded-full border-transparent bg-destructive/15 px-1 text-xs text-destructive">
                       {tab.count}
                     </Badge>
                   ) : null}

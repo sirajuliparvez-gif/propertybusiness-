@@ -4,14 +4,6 @@ import { dashboardYears } from "@/lib/dashboard-period";
 import { DashboardMonthPicker } from "@/components/dashboard/dashboard-month-picker";
 import { getLocale, getTranslations } from "next-intl/server";
 import {
-  Building2,
-  Users,
-  TrendingUp,
-  TrendingDown,
-  Wallet,
-  AlertCircle,
-  DoorOpen,
-  Percent,
   ArrowUpRight,
   ArrowDownRight,
   ArrowRightLeft,
@@ -19,7 +11,7 @@ import {
 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { formatDate, formatTaka, monthLabel } from "@/lib/format";
-import { StatTile } from "@/components/stat-tile";
+import { SummaryCard, netTone } from "@/components/summary-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import {
@@ -148,49 +140,33 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <h2 id="dashboard-today" className="text-lg font-semibold">{t("todaySection")}</h2>
           <p className="text-xs text-muted-foreground">{t("todaySectionHint", { date: formatDate(new Date(), locale) })}</p>
         </div>
-        <div className="hidden grid-cols-2 gap-3 sm:gap-4 md:grid md:grid-cols-5">
-          <StatTile
-            label={t("activeProperties")}
-            value={String(data.activeProperties)}
-            icon={Building2}
-            tone="default"
-          />
-          <StatTile
-            label={t("activeTenants")}
-            value={String(data.activeTenantLeases)}
-            icon={Users}
-            tone="violet"
-          />
-          <StatTile
-            label={t("occupancyRate")}
-            value={`${data.occupancyRate}%`}
-            icon={Percent}
-            tone="teal"
-          />
-          <StatTile
-            label={t("vacantUnits")}
-            value={`${data.vacantUnits} / ${data.totalUnits}`}
-            icon={DoorOpen}
-            tone={data.vacantUnits > 0 ? "warning" : "teal"}
-          />
-          <StatTile
+        <div className="grid gap-4 xl:grid-cols-2">
+          <SummaryCard
             label={t("totalOutstanding")}
             value={formatTaka(data.totalOutstanding.total)}
-            icon={AlertCircle}
             tone={data.totalOutstanding.total > 0 ? "destructive" : "default"}
-            hint={
-              data.totalOutstanding.total > 0
-                ? `${t("rentDue")} ${formatTaka(data.totalOutstanding.rent)}${
-                    data.totalOutstanding.rentDeparted > 0
-                      ? ` (${t("rentDueDeparted", { amount: formatTaka(data.totalOutstanding.rentDeparted) })})`
-                      : ""
-                  } · ${t(
-                    "utilityDueTab"
-                  )} ${formatTaka(data.totalOutstanding.utility)} · ${t("payrollDue")} ${formatTaka(
-                    data.totalOutstanding.payroll
-                  )}`
-                : undefined
-            }
+            items={[
+              {
+                label: t("rentDue"),
+                value: formatTaka(data.totalOutstanding.rent),
+                href: "/rent/arrears",
+                hint: data.totalOutstanding.rentDeparted > 0 ? t("rentDueDeparted", { amount: formatTaka(data.totalOutstanding.rentDeparted) }) : undefined,
+              },
+              { label: t("utilityDueTab"), value: formatTaka(data.totalOutstanding.utility), href: "/utility-bills" },
+              { label: t("payrollDue"), value: formatTaka(data.totalOutstanding.payroll), href: "/employees" },
+            ]}
+          />
+          {/* On a phone the empty shops are one line under "reminders", so the tasks stay near the top. */}
+          <SummaryCard
+            className="max-md:hidden"
+            label={t("occupancyRate")}
+            value={`${data.totalUnits - data.vacantUnits} / ${data.totalUnits}`}
+            progress={{ pct: data.occupancyRate, label: t("occupancyRate") }}
+            items={[
+              { label: t("vacantUnits"), value: String(data.vacantUnits), tone: data.vacantUnits > 0 ? "warning" : "default", href: "/vacant-units" },
+              { label: t("activeTenants"), value: String(data.activeTenantLeases), href: "/tenants" },
+              { label: t("activeProperties"), value: String(data.activeProperties), href: "/properties" },
+            ]}
           />
         </div>
         <ActionRequired data={data.actionRequired} month={data.selectedMonth} initialTab={dues} rentAsk={data.rentAsk} />
@@ -240,43 +216,22 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </div>
           <DashboardMonthPicker month={data.selectedMonth} currentMonth={data.currentMonth} years={data.availableYears} />
         </div>
+        <SummaryCard
+          label={t("netSelectedMonth")}
+          value={formatTaka(data.net)}
+          tone={netTone(data.net)}
+          items={[
+            { label: t("monthlyIncome"), value: formatTaka(data.income), tone: "success" },
+            {
+              label: t("monthlyExpense"),
+              value: formatTaka(data.expense),
+              tone: "destructive",
+              hint: data.utilityExpense > 0 ? `${t("utilityExpenseHint")}: ${formatTaka(data.utilityExpense)}` : undefined,
+            },
+          ]}
+        />
         <MobileDashboard data={data} />
         <div className="hidden min-w-0 flex-col gap-4 md:flex">
-          <div className="grid gap-3 sm:gap-4 md:grid-cols-3">
-            <StatTile
-              label={t("monthlyIncome")}
-              value={formatTaka(data.income)}
-              icon={TrendingUp}
-              tone="success"
-            />
-            <StatTile
-              label={t("monthlyExpense")}
-              value={formatTaka(data.expense)}
-              icon={TrendingDown}
-              tone="destructive"
-              hint={data.utilityExpense > 0 ? `${t("utilityExpenseHint")}: ${formatTaka(data.utilityExpense)}` : undefined}
-            />
-            <Card className="gap-1 border-none">
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                  <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground">
-                    <Wallet className="size-3.5" />
-                  </span>
-                  {t("netSelectedMonth")}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <span
-                  className={cn(
-                    "font-mono text-3xl font-bold tracking-tight tabular-nums",
-                    data.net >= 0 ? "text-success" : "text-destructive"
-                  )}
-                >
-                  {formatTaka(data.net)}
-                </span>
-              </CardContent>
-            </Card>
-          </div>
           <IncomeExpenseChart key={data.selectedMonth} monthly={data.monthlyFinancials} yearly={data.yearlyFinancials} />
 
           <PropertyPerformance data={data.propertyPerformance} />

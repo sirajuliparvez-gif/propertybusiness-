@@ -17,14 +17,30 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import {
+  reverseAdvanceDeduction,
+  reverseRentPayment,
   reverseSalaryPayment,
   reverseUtilityPayment,
   type PaymentReversalErrorCode,
 } from "@/lib/actions/payment-reversal";
 
-// Admin-only undo for a mistaken salary or utility payment. The payment entry is deleted and
-// the salary month / bill shows as owed again.
-export function ReversePaymentButton({ transactionId, kind, compact = false }: { transactionId: string; kind: "salary" | "utility"; compact?: boolean }) {
+const KINDS = {
+  salary: { action: reverseSalaryPayment, description: "reversePaymentSalaryDesc" },
+  utility: { action: reverseUtilityPayment, description: "reversePaymentUtilityDesc" },
+  rent: { action: reverseRentPayment, description: "reversePaymentRentDesc" },
+  // Rent taken out of the advance; its id is the deduction's.
+  advance: { action: reverseAdvanceDeduction, description: "reversePaymentAdvanceDesc" },
+} as const;
+
+// Admin-only undo for one mistaken payment. The payment entry is deleted and the salary month,
+// bill or rent month shows as owed again.
+export function ReversePaymentButton({ transactionId, kind, compact = false, detail }: {
+  transactionId: string;
+  kind: keyof typeof KINDS;
+  compact?: boolean;
+  // Which payment this is, said in the question, where several stand side by side.
+  detail?: string;
+}) {
   const t = useTranslations("Properties");
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -45,7 +61,7 @@ export function ReversePaymentButton({ transactionId, kind, compact = false }: {
             variant="ghost"
             size={compact ? "icon-sm" : "sm"}
             title={t("reversePayment")}
-            aria-label={t("reversePayment")}
+            aria-label={detail ? `${t("reversePayment")}: ${detail}` : t("reversePayment")}
             className="text-destructive hover:bg-destructive/10 hover:text-destructive"
           />
         }
@@ -56,13 +72,14 @@ export function ReversePaymentButton({ transactionId, kind, compact = false }: {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("reversePaymentTitle")}</DialogTitle>
-          <DialogDescription>{t(kind === "salary" ? "reversePaymentSalaryDesc" : "reversePaymentUtilityDesc")}</DialogDescription>
+          <DialogDescription>{t(KINDS[kind].description)}</DialogDescription>
         </DialogHeader>
+        {detail ? <p className="rounded-lg bg-muted px-3 py-2 font-semibold tabular-nums">{detail}</p> : null}
         <form
           action={(formData: FormData) =>
             startTransition(async () => {
               setError(null);
-              const result = await (kind === "salary" ? reverseSalaryPayment(formData) : reverseUtilityPayment(formData));
+              const result = await KINDS[kind].action(formData);
               if (!result.ok) {
                 setError(result.error);
                 return;

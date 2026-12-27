@@ -5,9 +5,6 @@ import {
   Phone,
   Building2,
   Wallet,
-  CheckCircle2,
-  TrendingUp,
-  Clock,
   FileText,
   Printer,
   History,
@@ -20,7 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
 import { StatusPill, isRentSettled, rentPillStatus } from "@/components/properties/status-pill";
-import { StatTile } from "@/components/stat-tile";
+import { SummaryCard } from "@/components/summary-card";
 import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
 import { MoveOutAllDialog } from "@/components/properties/move-out-all-dialog";
 import { prisma } from "@/lib/prisma";
@@ -36,19 +33,21 @@ import { RecordTenantRentPaymentDialog } from "@/components/properties/record-te
 import { TakeMoneyButton } from "@/components/properties/rent-bill-row-actions";
 import { MergeTenantDialog } from "@/components/properties/merge-tenant-dialog";
 import { EditRentPaymentDialog } from "@/components/properties/edit-rent-payment-dialog";
+import { ReversePaymentButton } from "@/components/properties/reverse-payment-button";
 import { DeleteRentPaymentButton } from "@/components/properties/delete-rent-payment-button";
 import { AddRentArrearsDialog } from "@/components/properties/add-rent-arrears-dialog";
 import { CorrectHistoricalRentDialog } from "@/components/properties/correct-historical-rent-dialog";
 import { TenantUtilityDefaultsDialog } from "@/components/properties/tenant-utility-defaults-dialog";
 import { UtilityBillsTable } from "@/components/properties/utility-bills-table";
 import { MobileUtilityBillsList } from "@/components/mobile/mobile-utility-bills-list";
-import { getTenantProfile } from "@/lib/tenants-data";
+import { getPersonLeases, getTenantProfile } from "@/lib/tenants-data";
 import { getRentPaidThrough, getRentTakenThisMonth } from "@/lib/rent-paid-through-data";
 import { formatTaka, formatDate, monthLabel } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payment-method";
 import { dhakaISO, dhakaTodayISO } from "@/lib/dhaka-time";
 import { earliestRentChangeMonth } from "@/lib/rent-terms";
 import { previousPaymentMonth } from "@/lib/payment-month";
+import { cn } from "@/lib/utils";
 import { RememberVisit } from "@/lib/recent-pages";
 
 export default async function TenantProfilePage({
@@ -59,6 +58,7 @@ export default async function TenantProfilePage({
   const { id } = await params;
   const t = await getTranslations("Properties");
   const history = await getTranslations("TenantHistory");
+  const arrears = await getTranslations("RentArrears");
   const locale = await getLocale();
   const [tenant, currentUser] = await Promise.all([getTenantProfile(id), getCurrentUser()]);
   if (!tenant) notFound();
@@ -77,21 +77,16 @@ export default async function TenantProfilePage({
   const [paidThroughByLease, takenByLease, personLeases] = await Promise.all([
     isFormer ? null : getRentPaidThrough([tenant.id]),
     isFormer ? null : getRentTakenThisMonth([tenant.id]),
-    prisma.tenantLease.findMany({
-      where: { tenantId: tenant.tenantId, unit: { unitType: { property: { deletedAt: null } } } },
-      orderBy: [{ status: "asc" }, { startDate: "desc" }],
-      select: {
-        id: true, status: true, startDate: true, movedOutAt: true, endDate: true, monthlyRentAmount: true,
-        unit: { select: { label: true, unitType: { select: { property: { select: { name: true } } } } } },
-        rentRates: {
-          where: { effectiveMonth: { lte: currentMonth } },
-          orderBy: { effectiveMonth: "desc" }, take: 1, select: { monthlyRentAmount: true },
-        },
-      },
-    }),
+    getPersonLeases(tenant.tenantId),
   ]);
   const paidThrough = paidThroughByLease?.[tenant.id] ?? null;
   const rentTakenThisMonth = takenByLease?.[tenant.id] ?? [];
+  // What someone who has left still owes. Without a move-out day only the written months count.
+  const formerDues = isFormer
+    ? tenant.overdueMonths.filter((entry) => tenant.movedOutAt || tenant.endDate || entry.rentPaymentId).map(({ month, gap }) => ({ month, gap }))
+    : [];
+  // Rent left behind on a shop this person has given up: easy to miss from the new shop's page.
+  const oldShopDues = personLeases.filter((lease) => lease.left && lease.due > 0 && lease.id !== tenant.id);
   // Rate rows are ordered by effective month in the tenant profile query.
   const rentHistory = tenant.rentRates.flatMap((rate, index, rates) => {
     const previousRent = rates[index - 1]?.monthlyRentAmount;
@@ -117,6 +112,28 @@ export default async function TenantProfilePage({
     PENDING: t("dueInPeriod"),
     ADJUSTED_FROM_DOWNPAYMENT: t("paid"),
   };
+  // What is still to come for one month; an unpaid month used to show just "৳0".
+  const monthLeft = (p: (typeof tenant.payments)[number]) =>
+    p.status === "PAID" || p.status === "ADJUSTED_FROM_DOWNPAYMENT" ? 0 : Math.max(0, p.dueAmount - p.paidAmount);
+  // A wrong deduction from the advance can go back into it until the tenant leaves.
+  const canPutBack = !isFormer && currentUser?.role === "ADMIN";
+  // Each payment of a month paid in several goes; an admin can take back just the wrong one.
+  const instalmentList = (month: string, parts: { id: string; amount: number; date: Date }[]) =>
+    parts.length ? (
+      <ul className="font-sans text-xs font-normal text-muted-foreground">
+        {parts.map((part) => {
+          const text = `${formatTaka(part.amount)} · ${formatDate(part.date, locale)}`;
+          return (
+            <li key={part.id} className="flex items-center gap-1 md:justify-end">
+              {text}
+              {currentUser?.role === "ADMIN" ? (
+                <ReversePaymentButton transactionId={part.id} kind="rent" compact detail={`${monthLabel(month, locale)}: ${text}`} />
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    ) : null;
   const progressPct = tenant.totalDue > 0 ? Math.min(100, Math.round((tenant.totalPaid / tenant.totalDue) * 100)) : 0;
 
   return (
@@ -138,14 +155,11 @@ export default async function TenantProfilePage({
         </span>
       </div>
 
-      <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-card p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border bg-card p-4 sm:p-5">
         <div className="flex items-center gap-4">
           <InitialAvatar name={tenant.tenantName} className="size-14 text-lg" />
           <div>
-            <p className="font-mono text-xs text-muted-foreground">
-              {tenant.displayId}
-              {tenant.occupation ? ` · ${tenant.occupation}` : ""}
-            </p>
+            {tenant.occupation ? <p className="text-xs text-muted-foreground">{tenant.occupation}</p> : null}
             <h1 className="text-xl font-bold tracking-tight">{tenant.tenantName}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {tenant.contactInfo ? (
@@ -172,7 +186,17 @@ export default async function TenantProfilePage({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!isFormer ? <TakeMoneyButton leaseId={tenant.id} month={currentMonth} primary paidThrough={paidThrough} rentTakenThisMonth={rentTakenThisMonth} /> : null}
+          {!isFormer ? <TakeMoneyButton leaseId={tenant.id} month={currentMonth} primary paidThrough={paidThrough} rentTakenThisMonth={rentTakenThisMonth} /> : formerDues.length ? (
+            // Someone who has left pays what is still owed, oldest month first, as on the arrears page.
+            <RecordTenantRentPaymentDialog
+              key={formerDues.map(({ month, gap }) => `${month}:${gap}`).join(",")}
+              primary
+              tenantLeaseId={tenant.id} tenantName={tenant.tenantName}
+              propertyId={tenant.propertyId} propertyName={tenant.propertyName} unitLabel={tenant.unitLabel}
+              overdueMonths={formerDues}
+              arrearsPeriod={{ from: formerDues[0].month, to: formerDues.at(-1)!.month }}
+              returnTo={`/tenants/${tenant.id}`} triggerLabel={arrears("collectOutstanding")} />
+          ) : null}
           <Button variant="outline" render={<Link href={`/tenants/${tenant.id}/invoice`} />} nativeButton={false}>
             <Printer className="size-3.5" />
             {t("invoicePrintBill")}
@@ -198,6 +222,202 @@ export default async function TenantProfilePage({
         </div>
       </div>
 
+      {oldShopDues.length ? (
+        <ul className="grid gap-2" aria-label={t("oldShopDueTitle")}>
+          {oldShopDues.map((lease) => (
+            <li key={lease.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/5 px-4 py-3">
+              <p className="text-sm">
+                <span className="font-semibold">{t("oldShopDueTitle")}: {formatTaka(lease.due)}</span>
+                <span className="block text-muted-foreground">
+                  {lease.propertyName} · {lease.unitLabel}{lease.endedAt ? ` · ${t("personShopsLeftOn", { date: formatDate(lease.endedAt, locale) })}` : ""}
+                </span>
+              </p>
+              <Button variant="outline" size="sm" render={<Link href={`/tenants/${lease.id}`} />} nativeButton={false}>{t("oldShopDueOpen")}</Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <SummaryCard
+        label={t("remaining")}
+        value={formatTaka(tenant.remaining)}
+        tone={tenant.remaining > 0 ? "destructive" : "success"}
+        progress={tenant.totalDue > 0 ? { pct: progressPct, label: t("paymentProgressLabel") } : undefined}
+        note={tenant.onTimeRate != null
+          ? `${t("onTimeRate")}: ${t("onTimeMonthsSummary", { onTime: onTimeMonths, total: tenant.trackedMonths })}`
+          : undefined}
+        items={[
+          { label: t("leaseMonthlyRent"), value: formatTaka(tenant.monthlyRentAmount + tenant.serviceChargeAmount) },
+          {
+            label: t("totalPaid"),
+            value: formatTaka(tenant.totalPaid),
+            tone: "success",
+            hint: tenant.advancePaid > 0 ? t("advancePaidHint", { amount: formatTaka(tenant.advancePaid) }) : undefined,
+          },
+          ...(hasDownpaymentHistory ? [{ label: t("advanceLeftShort"), value: formatTaka(tenant.currentDownpaymentBalance) }] : []),
+        ]}
+      />
+
+      <Card id="payment-history" className="scroll-mt-20">
+        <CardHeader>
+          <CardTitle className="text-base">
+            {t("paymentHistorySection")} · {tenant.payments.length} {t("months")}
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {tenant.advanceMonths.length ? (
+            <section className="mb-4 rounded-lg border border-success/40 bg-success/5 px-3 py-2.5 text-sm" aria-label={t("advancePaidTitle")}>
+              <p className="font-semibold">{t("advancePaidTitle")} · {formatTaka(tenant.advancePaid)}</p>
+              <ul className="mt-1.5 grid gap-1">
+                {tenant.advanceMonths.map((row) => (
+                  <li key={row.month} className="flex flex-wrap items-center justify-between gap-x-3">
+                    <span>{monthLabel(row.month, locale)}</span>
+                    <span className="flex items-center gap-1 tabular-nums">
+                      {row.paidAmount >= row.dueAmount
+                        ? t("advancePaidFull", { amount: formatTaka(row.paidAmount) })
+                        : t("advancePaidPart", { amount: formatTaka(row.paidAmount), left: formatTaka(row.dueAmount - row.paidAmount) })}
+                      {row.editable ? (
+                        <DeleteRentPaymentButton paymentId={row.id} month={row.month} tenantLeaseId={tenant.id} returnTo={`/tenants/${tenant.id}`} />
+                      ) : null}
+                    </span>
+                    {row.installments.length ? <div className="basis-full">{instalmentList(row.month, row.installments)}</div> : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {tenant.payments.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">{t("noRentPayments")}</p>
+          ) : (
+            <>
+            <Card className="overflow-hidden p-0 md:hidden">
+              <ul className="divide-y">
+                {tenant.payments.map((p) => (
+                  <li
+                    key={p.id}
+                    className={`flex flex-col gap-1.5 px-4 py-3 ${p.pastDue ? "bg-destructive/5" : ""}`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">{monthLabel(p.month, locale)}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {p.isVirtual
+                            ? t("noRecordYet")
+                            : p.status === "ADJUSTED_FROM_DOWNPAYMENT"
+                              ? t("adjustedFromDownpayment")
+                              : paymentMethodLabel(t, p.method)}
+                          {p.paidAt ? ` · ${formatDate(p.paidAt, locale)}` : ""}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right font-mono text-sm font-semibold tabular-nums">
+                        {monthLeft(p) > 0 ? <p className={p.pastDue ? "text-destructive" : "text-warning"}>{t("monthLeft", { amount: formatTaka(monthLeft(p)) })}</p> : null}
+                        {p.paidAmount > 0 || monthLeft(p) <= 0 ? <p>{formatTaka(p.paidAmount)}</p> : null}
+                      </div>
+                    </div>
+                    {instalmentList(p.month, p.installments)}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <StatusPill status={rentPillStatus(p.status, p.pastDue)} labels={rentStatusLabels} />
+                      <div className="flex items-center gap-2">
+                        {p.editable && p.transactionAmount != null && p.transactionDate ? (
+                          <>
+                            <EditRentPaymentDialog
+                              leaseStartMonth={leaseStartMonth}
+                              payment={{
+                                id: p.id,
+                                month: p.month,
+                                amount: p.transactionAmount,
+                                dueAmount: p.dueAmount,
+                                date: p.transactionDate,
+                                method: p.transactionMethod,
+                              }}
+                              tenantLeaseId={tenant.id}
+                              returnTo={`/tenants/${tenant.id}`}
+                            />
+                            <DeleteRentPaymentButton
+                              paymentId={p.id}
+                              month={p.month}
+                              tenantLeaseId={tenant.id}
+                              returnTo={`/tenants/${tenant.id}`}
+                            />
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+            <div className="hidden md:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("monthColumn")}</TableHead>
+                  <TableHead className="text-right">{t("amount")}</TableHead>
+                  <TableHead>{t("paymentMethod")}</TableHead>
+                  <TableHead>{t("paidDate")}</TableHead>
+                  <TableHead>{t("status")}</TableHead>
+                  <TableHead className="text-right">{t("actions")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {tenant.payments.map((p) => (
+                  <TableRow key={p.id} className={p.isVirtual ? "bg-destructive/5" : undefined}>
+                    <TableCell>{monthLabel(p.month, locale)}</TableCell>
+                    <TableCell className="text-right font-mono tabular-nums">
+                      {monthLeft(p) > 0 ? <span className={cn("block font-semibold", p.pastDue ? "text-destructive" : "text-warning")}>{t("monthLeft", { amount: formatTaka(monthLeft(p)) })}</span> : null}
+                      {p.paidAmount > 0 || monthLeft(p) <= 0 ? formatTaka(p.paidAmount) : null}
+                      {instalmentList(p.month, p.installments)}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {p.isVirtual ? (
+                        <span className="text-xs italic">{t("noRecordYet")}</span>
+                      ) : p.status === "ADJUSTED_FROM_DOWNPAYMENT" ? (
+                        <span className="text-xs font-medium text-primary">{t("adjustedFromDownpayment")}</span>
+                      ) : (
+                        paymentMethodLabel(t, p.method)
+                      )}
+                    </TableCell>
+                    <TableCell className="font-mono text-muted-foreground">
+                      {p.paidAt ? formatDate(p.paidAt, locale) : "—"}
+                    </TableCell>
+                    <TableCell>
+                      <StatusPill status={rentPillStatus(p.status, p.pastDue)} labels={rentStatusLabels} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {p.editable && p.transactionAmount != null && p.transactionDate ? (
+                        <div className="flex items-center justify-end gap-1">
+                          <EditRentPaymentDialog
+                            leaseStartMonth={leaseStartMonth}
+                            payment={{
+                              id: p.id,
+                              month: p.month,
+                              amount: p.transactionAmount,
+                              dueAmount: p.dueAmount,
+                              date: p.transactionDate,
+                              method: p.transactionMethod,
+                            }}
+                            tenantLeaseId={tenant.id}
+                            returnTo={`/tenants/${tenant.id}`}
+                          />
+                          <DeleteRentPaymentButton
+                            paymentId={p.id}
+                            month={p.month}
+                            tenantLeaseId={tenant.id}
+                            returnTo={`/tenants/${tenant.id}`}
+                          />
+                        </div>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
       {personLeases.length > 1 ? (
         <Card>
           <CardHeader>
@@ -207,9 +427,7 @@ export default async function TenantProfilePage({
             <ul className="divide-y">
               {personLeases.map((lease) => {
                 const here = lease.id === tenant.id;
-                const left = lease.status !== "ACTIVE";
-                const endedAt = lease.movedOutAt ?? lease.endDate;
-                const rent = Number(lease.rentRates[0]?.monthlyRentAmount ?? lease.monthlyRentAmount);
+                const { left, endedAt, rent } = lease;
                 return (
                   <li key={lease.id}>
                     <Link
@@ -219,10 +437,11 @@ export default async function TenantProfilePage({
                     >
                       <span className="flex items-center gap-2">
                         <Building2 className="size-4 text-muted-foreground" />
-                        {lease.unit.unitType.property.name} · <span className="font-mono">{lease.unit.label}</span>
+                        {lease.propertyName} · <span className="font-mono">{lease.unitLabel}</span>
                         {here ? <Badge variant="outline">{t("personShopsHere")}</Badge> : null}
                       </span>
                       <span className="flex items-center gap-2 tabular-nums text-muted-foreground">
+                        {lease.due > 0 ? <span className="font-semibold text-destructive">{t("tenantDueNow", { amount: formatTaka(lease.due) })}</span> : null}
                         {rent > 0 && !left ? <span>{t("personShopsRent", { amount: formatTaka(rent) })}</span> : null}
                         {left ? (
                           <Badge className="border-transparent bg-muted text-muted-foreground">
@@ -340,196 +559,20 @@ export default async function TenantProfilePage({
         </div>
       </details>
 
-      <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${hasDownpaymentHistory ? "xl:grid-cols-4" : "lg:grid-cols-3"}`}>
-        <StatTile
-          label={t("leaseMonthlyRent")}
-          value={formatTaka(tenant.monthlyRentAmount + tenant.serviceChargeAmount)}
-          icon={Wallet}
-          tone="default"
-          hint={t("perMonth")}
-        />
-        <StatTile
-          label={t("totalPaid")}
-          value={formatTaka(tenant.totalPaid)}
-          icon={CheckCircle2}
-          tone="success"
-          hint={tenant.advancePaid > 0
-            ? t("advancePaidHint", { amount: formatTaka(tenant.advancePaid) })
-            : `${tenant.payments.filter((p) => p.paidAmount > 0).length} ${t("months")}`}
-        />
-        {hasDownpaymentHistory ? (
-          <StatTile
-            label={t("downpaymentBalance")}
-            value={formatTaka(tenant.currentDownpaymentBalance)}
-            icon={TrendingUp}
-            tone="violet"
-          />
-        ) : null}
-        <StatTile
-          label={t("onTimeRate")}
-          value={tenant.onTimeRate != null ? `${tenant.onTimeRate}%` : "—"}
-          icon={Clock}
-          tone={tenant.onTimeRate == null || tenant.onTimeRate >= 80 ? "teal" : "warning"}
-          hint={
-            tenant.onTimeRate != null
-              ? t("onTimeMonthsSummary", { onTime: onTimeMonths, total: tenant.trackedMonths })
-              : t("monthsTrackedHint", { count: tenant.trackedMonths })
-          }
-        />
-      </div>
-
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base">{t("rentChangeHistory")}</CardTitle>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+          <CardTitle className="text-base">{t("utilityBillsSection")}</CardTitle>
+          {!isFormer ? (
+            <TenantUtilityDefaultsDialog leaseId={tenant.id} defaults={tenant.utilityBillDefaults} />
+          ) : null}
         </CardHeader>
         <CardContent>
-          {rentHistory.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t("rentChangeHistoryEmpty")}</p>
-          ) : (
-            <ul className="divide-y">
-              {[...rentHistory].reverse().map(({ effectiveMonth, monthlyRentAmount, previousRent }) => {
-                const delta = previousRent == null ? 0 : monthlyRentAmount - previousRent;
-                return (
-                  <li key={effectiveMonth} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3 first:pt-0 last:pb-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium">{monthLabel(effectiveMonth, locale)}</span>
-                      {effectiveMonth > currentMonth ? <Badge variant="outline">{t("rentChangeScheduled")}</Badge> : null}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 text-sm tabular-nums">
-                      {previousRent == null ? (
-                        <span className="text-muted-foreground">{t("rentChangeFirstRate")}</span>
-                      ) : (
-                        <span className="text-muted-foreground">{formatTaka(previousRent)} →</span>
-                      )}
-                      <strong>{formatTaka(monthlyRentAmount)}</strong>
-                      {delta !== 0 ? (
-                        <Badge variant="secondary">
-                          {t(delta > 0 ? "rentChangeIncrease" : "rentChangeDecrease", { amount: formatTaka(Math.abs(delta)) })}
-                        </Badge>
-                      ) : null}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          <MobileUtilityBillsList bills={tenant.utilityBills} returnTo={`/tenants/${tenant.id}`} allowPayment={false} />
+          <div className="hidden md:block">
+            <UtilityBillsTable bills={tenant.utilityBills} returnTo={`/tenants/${tenant.id}`} allowPayment={false} />
+          </div>
         </CardContent>
       </Card>
-
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">{t("tenantInfo")}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1.5 text-sm">
-            {tenant.occupation ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("tenantOccupation")}</span>
-                <span className="font-medium">{tenant.occupation}</span>
-              </div>
-            ) : null}
-            {tenant.contactInfo ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("tenantContact")}</span>
-                <span className="font-mono font-medium">{tenant.contactInfo}</span>
-              </div>
-            ) : null}
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">{t("propertyLabel")}</span>
-              <span className="font-medium">{tenant.propertyName}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">{t("unit")}</span>
-              <span className="font-mono font-medium">{tenant.unitLabel}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">{t("leaseStarted")}</span>
-              <span className="font-mono font-medium tabular-nums">{formatDate(tenant.startDate, locale)}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">{t("duration")}</span>
-              <span className="font-mono font-medium tabular-nums">
-                {tenant.durationMonths} {t("months")}
-              </span>
-            </div>
-            {isFormer && tenant.movedOutAt ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("vacatedOn")}</span>
-                <span className="font-mono font-medium tabular-nums">{formatDate(tenant.movedOutAt, locale)}</span>
-              </div>
-            ) : null}
-            {isFormer && tenant.leaseStatus === "VACATED" ? (
-              <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
-                {tenant.currentDownpaymentBalance > 0 ? (
-                  <SettleDepositDialog
-                    leaseId={tenant.id}
-                    propertyId={tenant.propertyId}
-                    tenantName={tenant.tenantName}
-                    currentDownpaymentBalance={tenant.currentDownpaymentBalance}
-                    dues={tenant.overdueMonths}
-                  />
-                ) : null}
-                {currentUser?.role === "ADMIN" ? (
-                  <EditMoveOutDateDialog
-                    leaseId={tenant.id}
-                    propertyId={tenant.propertyId}
-                    tenantName={tenant.tenantName}
-                    startDate={tenant.startDate}
-                    movedOutAt={tenant.movedOutAt}
-                  />
-                ) : null}
-                <ReactivateLeaseButton leaseId={tenant.id} propertyId={tenant.propertyId} tenantName={tenant.tenantName} />
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
-
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle className="text-base">{t("paymentSummary")}</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <div
-              className="h-2 w-full overflow-hidden rounded-full bg-muted"
-              role="progressbar"
-              aria-label={t("paymentProgressLabel")}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={progressPct}
-            >
-              <div className="h-full rounded-full bg-success" style={{ width: `${progressPct}%` }} />
-            </div>
-            <div className="grid grid-cols-3 gap-3 text-sm">
-              <div>
-                <p className="text-xs text-muted-foreground">{t("totalDueLabel")}</p>
-                <p className="font-mono font-semibold tabular-nums">{formatTaka(tenant.totalDue)}</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">{t("paid")}</p>
-                <p className="font-mono font-semibold tabular-nums text-success">{formatTaka(tenant.totalPaid)}</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">{t("remaining")}</p>
-                <p
-                  className={`font-mono font-semibold tabular-nums ${tenant.remaining > 0 ? "text-destructive" : ""}`}
-                >
-                  {formatTaka(tenant.remaining)}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center justify-between border-t pt-3 text-sm">
-              <span className="text-muted-foreground">{t("preferredPaymentMethod")}</span>
-              <span className="font-medium">{paymentMethodLabel(t, tenant.preferredMethod)}</span>
-            </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">{t("avgPaymentDay")}</span>
-              <span className="font-mono font-medium tabular-nums">
-                {tenant.avgPaymentDay != null ? tenant.avgPaymentDay : "—"}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
 
       {hasDownpaymentHistory ? <Card>
         <CardHeader className="flex-row items-center justify-between space-y-0">
@@ -543,7 +586,7 @@ export default async function TenantProfilePage({
                   monthlyRentAmount={tenant.monthlyRentAmount} currentDownpaymentBalance={tenant.currentDownpaymentBalance}
                   serviceChargeType={tenant.serviceChargeType} serviceChargeValue={tenant.serviceChargeValue}
                   rentRates={tenant.rentRates} paymentProgress={tenant.paymentProgress}
-                  returnTo={`/tenants/${tenant.id}`} triggerLabel={t("deductFromAdvanceTitle")} />
+                  returnTo={`/tenants/${tenant.id}`} triggerLabel={t("deductFromAdvanceTitle")} leaseStartMonth={leaseStartMonth} />
               ) : null}
               <AdjustDepositDialog leaseId={tenant.id} balance={tenant.currentDownpaymentBalance} />
             </div>
@@ -587,8 +630,11 @@ export default async function TenantProfilePage({
                         {a.reason ? ` · ${a.reason}` : ""}
                       </p>
                     </div>
-                    <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-warning">
+                    <span className="flex shrink-0 items-center gap-1 font-mono text-sm font-semibold tabular-nums text-warning">
                       {formatTaka(a.amountAdjusted)}
+                      {canPutBack ? (
+                        <ReversePaymentButton transactionId={a.id} kind="advance" compact detail={`${monthLabel(a.month, locale)}: ${formatTaka(a.amountAdjusted)}`} />
+                      ) : null}
                     </span>
                   </div>
                 ))}
@@ -601,6 +647,7 @@ export default async function TenantProfilePage({
                     <TableHead>{t("date")}</TableHead>
                     <TableHead className="text-right">{t("amount")}</TableHead>
                     <TableHead>{t("reason")}</TableHead>
+                    {canPutBack ? <TableHead className="text-right">{t("actions")}</TableHead> : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -614,6 +661,11 @@ export default async function TenantProfilePage({
                         {formatTaka(a.amountAdjusted)}
                       </TableCell>
                       <TableCell className="text-muted-foreground">{a.reason ?? "—"}</TableCell>
+                      {canPutBack ? (
+                        <TableCell className="text-right">
+                          <ReversePaymentButton transactionId={a.id} kind="advance" detail={`${monthLabel(a.month, locale)}: ${formatTaka(a.amountAdjusted)}`} />
+                        </TableCell>
+                      ) : null}
                     </TableRow>
                   ))}
                 </TableBody>
@@ -624,6 +676,99 @@ export default async function TenantProfilePage({
           </div>
         </CardContent>
       </Card> : null}
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">{t("tenantInfo")}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1.5 text-sm">
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">{t("leaseStarted")}</span>
+              <span className="font-mono font-medium tabular-nums">{formatDate(tenant.startDate, locale)}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">{t("duration")}</span>
+              <span className="font-mono font-medium tabular-nums">
+                {tenant.durationMonths} {t("months")}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground">{t("preferredPaymentMethod")}</span>
+              <span className="text-right font-medium">{paymentMethodLabel(t, tenant.preferredMethod)}</span>
+            </div>
+            {tenant.avgPaymentDay != null ? (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">{t("avgPaymentDay")}</span>
+                <span className="font-mono font-medium tabular-nums">{tenant.avgPaymentDay}</span>
+              </div>
+            ) : null}
+            {isFormer && tenant.movedOutAt ? (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">{t("vacatedOn")}</span>
+                <span className="font-mono font-medium tabular-nums">{formatDate(tenant.movedOutAt, locale)}</span>
+              </div>
+            ) : null}
+            {isFormer && tenant.leaseStatus === "VACATED" ? (
+              <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
+                {tenant.currentDownpaymentBalance > 0 ? (
+                  <SettleDepositDialog
+                    leaseId={tenant.id}
+                    propertyId={tenant.propertyId}
+                    tenantName={tenant.tenantName}
+                    currentDownpaymentBalance={tenant.currentDownpaymentBalance}
+                    dues={tenant.overdueMonths}
+                  />
+                ) : null}
+                {currentUser?.role === "ADMIN" ? (
+                  <EditMoveOutDateDialog
+                    leaseId={tenant.id}
+                    propertyId={tenant.propertyId}
+                    tenantName={tenant.tenantName}
+                    startDate={tenant.startDate}
+                    movedOutAt={tenant.movedOutAt}
+                  />
+                ) : null}
+                <ReactivateLeaseButton leaseId={tenant.id} propertyId={tenant.propertyId} tenantName={tenant.tenantName} />
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+
+      {rentHistory.length > 0 ? (
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">{t("rentChangeHistory")}</CardTitle>
+        </CardHeader>
+        <CardContent>
+            <ul className="divide-y">
+              {[...rentHistory].reverse().map(({ effectiveMonth, monthlyRentAmount, previousRent }) => {
+                const delta = previousRent == null ? 0 : monthlyRentAmount - previousRent;
+                return (
+                  <li key={effectiveMonth} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3 first:pt-0 last:pb-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium">{monthLabel(effectiveMonth, locale)}</span>
+                      {effectiveMonth > currentMonth ? <Badge variant="outline">{t("rentChangeScheduled")}</Badge> : null}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-sm tabular-nums">
+                      {previousRent == null ? (
+                        <span className="text-muted-foreground">{t("rentChangeFirstRate")}</span>
+                      ) : (
+                        <span className="text-muted-foreground">{formatTaka(previousRent)} →</span>
+                      )}
+                      <strong>{formatTaka(monthlyRentAmount)}</strong>
+                      {delta !== 0 ? (
+                        <Badge variant="secondary">
+                          {t(delta > 0 ? "rentChangeIncrease" : "rentChangeDecrease", { amount: formatTaka(Math.abs(delta)) })}
+                        </Badge>
+                      ) : null}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+        </CardContent>
+      </Card>
+      ) : null}
 
       {tenant.tenantDocuments.length > 0 || tenant.leaseDocuments.length > 0 ? (
         <Card>
@@ -664,178 +809,6 @@ export default async function TenantProfilePage({
           </CardContent>
         </Card>
       ) : null}
-
-      <Card>
-        <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
-          <CardTitle className="text-base">{t("utilityBillsSection")}</CardTitle>
-          {!isFormer ? (
-            <TenantUtilityDefaultsDialog leaseId={tenant.id} defaults={tenant.utilityBillDefaults} />
-          ) : null}
-        </CardHeader>
-        <CardContent>
-          <MobileUtilityBillsList bills={tenant.utilityBills} returnTo={`/tenants/${tenant.id}`} allowPayment={false} />
-          <div className="hidden md:block">
-            <UtilityBillsTable bills={tenant.utilityBills} returnTo={`/tenants/${tenant.id}`} allowPayment={false} />
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card id="payment-history" className="scroll-mt-20">
-        <CardHeader>
-          <CardTitle className="text-base">
-            {t("paymentHistorySection")} — {tenant.payments.length} {t("months")}
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {tenant.advanceMonths.length ? (
-            <section className="mb-4 rounded-lg border border-success/40 bg-success/5 px-3 py-2.5 text-sm" aria-label={t("advancePaidTitle")}>
-              <p className="font-semibold">{t("advancePaidTitle")} · {formatTaka(tenant.advancePaid)}</p>
-              <ul className="mt-1.5 grid gap-1">
-                {tenant.advanceMonths.map((row) => (
-                  <li key={row.month} className="flex flex-wrap items-center justify-between gap-x-3">
-                    <span>{monthLabel(row.month, locale)}</span>
-                    <span className="flex items-center gap-1 tabular-nums">
-                      {row.paidAmount >= row.dueAmount
-                        ? t("advancePaidFull", { amount: formatTaka(row.paidAmount) })
-                        : t("advancePaidPart", { amount: formatTaka(row.paidAmount), left: formatTaka(row.dueAmount - row.paidAmount) })}
-                      {row.editable ? (
-                        <DeleteRentPaymentButton paymentId={row.id} month={row.month} tenantLeaseId={tenant.id} returnTo={`/tenants/${tenant.id}`} />
-                      ) : null}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-          {tenant.payments.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">{t("noRentPayments")}</p>
-          ) : (
-            <>
-            <Card className="overflow-hidden p-0 md:hidden">
-              <ul className="divide-y">
-                {tenant.payments.map((p) => (
-                  <li
-                    key={p.id}
-                    className={`flex flex-col gap-1.5 px-4 py-3 ${p.pastDue ? "bg-destructive/5" : ""}`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium">{monthLabel(p.month, locale)}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {p.isVirtual
-                            ? t("noRecordYet")
-                            : p.status === "ADJUSTED_FROM_DOWNPAYMENT"
-                              ? t("adjustedFromDownpayment")
-                              : paymentMethodLabel(t, p.method)}
-                          {p.paidAt ? ` · ${formatDate(p.paidAt, locale)}` : ""}
-                        </p>
-                      </div>
-                      <p className="shrink-0 font-mono text-sm font-semibold tabular-nums">
-                        {formatTaka(p.paidAmount)}
-                      </p>
-                    </div>
-                    {p.installments.length ? <p className="text-xs text-muted-foreground">{p.installments.map((part) => `${formatTaka(part.amount)} · ${formatDate(part.date, locale)}`).join(" + ")}</p> : null}
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <StatusPill status={rentPillStatus(p.status, p.pastDue)} labels={rentStatusLabels} />
-                      <div className="flex items-center gap-2">
-                        {p.editable && p.transactionAmount != null && p.transactionDate ? (
-                          <>
-                            <EditRentPaymentDialog
-                              leaseStartMonth={leaseStartMonth}
-                              payment={{
-                                id: p.id,
-                                month: p.month,
-                                amount: p.transactionAmount,
-                                dueAmount: p.dueAmount,
-                                date: p.transactionDate,
-                                method: p.transactionMethod,
-                              }}
-                              tenantLeaseId={tenant.id}
-                              returnTo={`/tenants/${tenant.id}`}
-                            />
-                            <DeleteRentPaymentButton
-                              paymentId={p.id}
-                              month={p.month}
-                              tenantLeaseId={tenant.id}
-                              returnTo={`/tenants/${tenant.id}`}
-                            />
-                          </>
-                        ) : null}
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-            <div className="hidden md:block">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("monthColumn")}</TableHead>
-                  <TableHead className="text-right">{t("amount")}</TableHead>
-                  <TableHead>{t("paymentMethod")}</TableHead>
-                  <TableHead>{t("paidDate")}</TableHead>
-                  <TableHead>{t("status")}</TableHead>
-                  <TableHead className="text-right">{t("actions")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {tenant.payments.map((p) => (
-                  <TableRow key={p.id} className={p.isVirtual ? "bg-destructive/5" : undefined}>
-                    <TableCell>{monthLabel(p.month, locale)}</TableCell>
-                    <TableCell className="text-right font-mono tabular-nums">
-                      {formatTaka(p.paidAmount)}
-                      {p.installments.length ? <span className="block font-sans text-xs font-normal text-muted-foreground">{p.installments.map((part) => `${formatTaka(part.amount)} · ${formatDate(part.date, locale)}`).join(" + ")}</span> : null}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {p.isVirtual ? (
-                        <span className="text-xs italic">{t("noRecordYet")}</span>
-                      ) : p.status === "ADJUSTED_FROM_DOWNPAYMENT" ? (
-                        <span className="text-xs font-medium text-primary">{t("adjustedFromDownpayment")}</span>
-                      ) : (
-                        paymentMethodLabel(t, p.method)
-                      )}
-                    </TableCell>
-                    <TableCell className="font-mono text-muted-foreground">
-                      {p.paidAt ? formatDate(p.paidAt, locale) : "—"}
-                    </TableCell>
-                    <TableCell>
-                      <StatusPill status={rentPillStatus(p.status, p.pastDue)} labels={rentStatusLabels} />
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {p.editable && p.transactionAmount != null && p.transactionDate ? (
-                        <div className="flex items-center justify-end gap-1">
-                          <EditRentPaymentDialog
-                            leaseStartMonth={leaseStartMonth}
-                            payment={{
-                              id: p.id,
-                              month: p.month,
-                              amount: p.transactionAmount,
-                              dueAmount: p.dueAmount,
-                              date: p.transactionDate,
-                              method: p.transactionMethod,
-                            }}
-                            tenantLeaseId={tenant.id}
-                            returnTo={`/tenants/${tenant.id}`}
-                          />
-                          <DeleteRentPaymentButton
-                            paymentId={p.id}
-                            month={p.month}
-                            tenantLeaseId={tenant.id}
-                            returnTo={`/tenants/${tenant.id}`}
-                          />
-                        </div>
-                      ) : null}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            </div>
-            </>
-          )}
-        </CardContent>
-      </Card>
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
   Settings,
   FileSpreadsheet,
   HandCoins,
+  Landmark,
   ReceiptText,
   Crown,
   type LucideIcon,
@@ -35,6 +36,7 @@ export function navGroups({ owner }: { owner: boolean }): NavGroup[] {
       items: [
         { href: "/rent", label: "rent", icon: Wallet },
         { href: "/utility-bills", label: "utilityBills", icon: Zap },
+        { href: "/market-owner-rent", label: "marketOwnerRent", icon: Landmark },
         { href: "/transactions", label: "transactions", icon: ArrowLeftRight },
         { href: "/transactions/vouchers", label: "expenseVouchers", icon: ReceiptText },
       ],

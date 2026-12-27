@@ -205,7 +205,7 @@ export function TenantsTable({
               <TableHead className="text-right">{t("rentAmountColumn")}</TableHead>
               {!showPropertyColumn ? <TableHead>{t("paymentMethod")}</TableHead> : null}
               {!showPropertyColumn ? <TableHead>{t("utilityBillStatusColumn")}</TableHead> : null}
-              <TableHead>{t(showPropertyColumn ? "tenantLeaseStatus" : "thisMonth")}</TableHead>
+              <TableHead>{t(showPropertyColumn ? "overdueRent" : "thisMonth")}</TableHead>
               <TableHead className="text-right">{t("downpaymentBalance")}</TableHead>
               <TableHead className="text-right">{t("actions")}</TableHead>
             </TableRow>
@@ -280,7 +280,16 @@ export function TenantsTable({
                         ) : null}
                       </div>
                     ) : showPropertyColumn ? (
-                      <Badge variant="outline">{t("activeLeaseLabel")}</Badge>
+                      tn.pastDueAmount > 0 ? (
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-mono font-semibold text-destructive tabular-nums">{formatTaka(tn.pastDueAmount)}</span>
+                          {tn.pastDueMonthsCount > 1 ? (
+                            <span className="text-xs text-muted-foreground">{t("monthsOverdueCount", { count: tn.pastDueMonthsCount })}</span>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground">{t("leftNoDue")}</span>
+                      )
                     ) : (
                       <div className="flex flex-col gap-0.5">
                         <StatusPill status={rentPillStatus(tn.rentStatus, tn.rentPastDue)} labels={rentStatusLabels} />

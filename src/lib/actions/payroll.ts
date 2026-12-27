@@ -53,7 +53,7 @@ export async function recordPayrollPayment(formData: FormData) {
       : null;
 
   await prisma.$transaction(async (tx) => {
-    const employee = await tx.employee.findUnique({ where: { id: employeeId }, select: { salaryAmount: true, joinedAt: true, status: true, propertyId: true } });
+    const employee = await tx.employee.findUnique({ where: { id: employeeId }, select: { salaryAmount: true, joinedAt: true, status: true, terminatedAt: true, propertyId: true } });
     if (!employee) throw new Error("Employee not found");
     // A second payment toward the same month ADDS to what was already paid and a
     // fully settled month refuses more — overwriting amountPaid while still
@@ -67,9 +67,11 @@ export async function recordPayrollPayment(formData: FormData) {
     const dueAmount = existing?.dueAmount != null
       ? Number(existing.dueAmount)
       : billingMonth && existing ? alreadyPaid : Number(employee.salaryAmount);
+    // Someone let go can still be paid for the months up to the one they left in.
+    const lastMonth = employee.status === "TERMINATED" && employee.terminatedAt ? dhakaISO(employee.terminatedAt).slice(0, 7) : dhakaMonthKey(dhakaNow());
     if (billingMonth && (
-      employee.status !== "ACTIVE" ||
-      month > dhakaMonthKey(dhakaNow()) ||
+      employee.status === "INACTIVE" ||
+      month > lastMonth ||
       (!existing && (month < LEDGER_START_MONTH || month < dhakaISO(employee.joinedAt).slice(0, 7)))
     )) {
       throw new Error("Salary payment is not allowed for this employee or month");

@@ -1,10 +1,10 @@
 "use server";
 
-import { dhakaToday } from "@/lib/dhaka-time";
+import { dhakaISO, dhakaToday } from "@/lib/dhaka-time";
 import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
-import { assertAmounts } from "@/lib/money-input";
+import { assertAmounts, isPastOrTodayDate } from "@/lib/money-input";
 import { redirect } from "@/i18n/navigation";
 
 import { requireCurrentUser } from "@/lib/auth/session";
@@ -40,9 +40,17 @@ export async function terminateEmployee(formData: FormData) {
   const propertyId = str(formData, "propertyId");
   if (!employeeId) throw new Error("Missing employee id");
 
+  // Salary is owed up to the month of the last working day.
+  const lastDay = str(formData, "lastDay");
+  if (lastDay) {
+    if (!isPastOrTodayDate(lastDay)) throw new Error("Invalid last working day");
+    const employee = await prisma.employee.findUnique({ where: { id: employeeId }, select: { joinedAt: true } });
+    if (!employee || lastDay < dhakaISO(employee.joinedAt)) throw new Error("Invalid last working day");
+  }
+
   await prisma.employee.updateMany({
     where: { id: employeeId, status: { in: ["ACTIVE", "INACTIVE"] } },
-    data: { status: "TERMINATED", terminatedAt: dhakaToday() },
+    data: { status: "TERMINATED", terminatedAt: lastDay ? new Date(lastDay) : dhakaToday() },
   });
 
   const returnTo = str(formData, "returnTo") ?? (propertyId ? `/properties/${propertyId}` : "/employees");
