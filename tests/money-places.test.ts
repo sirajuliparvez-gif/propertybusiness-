@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { balanceOf, dayStart, parseCount, sinceCount, withBalance } from "@/lib/money-places";
+import { balanceOf, countGap, dayStart, parseCount, sinceCount, withBalance } from "@/lib/money-places";
 
 test("only what was written after a count, and not for an earlier day, is added to it", () => {
   const count = { startsAt: dayStart("2026-12-28"), createdAt: new Date("2026-12-28T10:00:00Z") };
@@ -11,6 +11,13 @@ test("only what was written after a count, and not for an earlier day, is added 
 
 test("paisa add up without drifting", () => {
   assert.equal(balanceOf(0.1, { incoming: 0.2, outgoing: 0 }), 0.3);
+});
+
+test("a count says how far it was from the app, and a first count says nothing", () => {
+  assert.equal(countGap(45000, 50000), -5000);
+  assert.equal(countGap(50000.3, 50000.1), 0.2);
+  assert.equal(countGap(0, 0), 0);
+  assert.equal(countGap(100, null), null);
 });
 
 test("zero is a count, blank is not, and anything else is refused", () => {

@@ -13,7 +13,7 @@ import { useSafeSubmit } from "@/hooks/use-safe-submit";
 import { deleteMoneyTransfer, recordMoneyTransfer, saveMoneyCount, setEntryPlace, type MoneyPlaceResult } from "@/lib/actions/money-places";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
 import { formatTaka } from "@/lib/format";
-import { MONEY_PLACES, parseCount, type MoneyPlace } from "@/lib/money-places";
+import { countGap, MONEY_PLACES, parseCount, type MoneyPlace } from "@/lib/money-places";
 import { cn } from "@/lib/utils";
 
 const selectClass = "h-10 w-full min-w-0 rounded-lg border bg-background px-2 text-sm font-medium";
@@ -59,7 +59,7 @@ export function MoneyCountDialog({ balances, first }: { balances: Record<MoneyPl
               const Icon = PLACE_ICONS[place];
               const amount = amounts[index];
               const expected = balances[place];
-              const gap = typeof amount === "number" && expected != null ? Math.round((amount - expected) * 100) / 100 : null;
+              const gap = typeof amount === "number" ? countGap(amount, expected) : null;
               return (
                 <li key={place} className="flex items-center gap-3 px-3 py-2.5">
                   <Icon className="size-4 shrink-0 text-muted-foreground" />
