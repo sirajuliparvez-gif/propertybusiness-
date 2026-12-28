@@ -38,7 +38,7 @@ export function RenewLeaseAgreementDialog({
   currentFixedMonthlyRentAmount?: number | null;
 }) {
   const t = useTranslations("Properties");
-  const { isPending, onSubmit } = useSafeSubmit();
+  const { isPending, onSubmit } = useSafeSubmit(t("leaseRenewedToast"));
   const [rentMode, setRentMode] = useState<"perUnit" | "fixed">(
     currentFixedMonthlyRentAmount != null ? "fixed" : "perUnit"
   );

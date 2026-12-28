@@ -35,7 +35,7 @@ export function PropertyEditForm({
 }) {
   const t = useTranslations("Properties");
   const locale = useLocale();
-  const { isPending, onSubmit } = useSafeSubmit();
+  const { isPending, onSubmit } = useSafeSubmit(t("updatedToast"));
   const [rentMode, setRentMode] = useState<"perUnit" | "fixed">(
     property.activeAgreement?.fixedMonthlyRentAmount != null ? "fixed" : "perUnit"
   );

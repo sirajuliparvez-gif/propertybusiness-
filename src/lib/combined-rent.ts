@@ -113,6 +113,32 @@ export function readCombinedSelection(input: string | null): CombinedSelection[]
   return selection;
 }
 
+// Entries of one charge that differ only in how the money came, read as one amount.
+export function mergeSplitEntries<T extends { rentPaymentId: string | null; utilityBillId: string | null; type: string; amount: number; date: Date }>(
+  entries: T[], sameDay: (date: Date) => string,
+): T[] {
+  const merged = new Map<string, T>();
+  entries.forEach((entry, index) => {
+    const charge = entry.rentPaymentId ?? entry.utilityBillId;
+    const key = charge ? `${charge}|${entry.type}|${sameDay(entry.date)}` : `entry|${index}`;
+    const before = merged.get(key);
+    merged.set(key, before ? { ...before, amount: Math.round((before.amount + entry.amount) * 100) / 100 } : entry);
+  });
+  return [...merged.values()];
+}
+
+// How much came each way, in the order it was entered; the same way with another number stays apart.
+export function receivedByMethod(entries: { method: string | null; reference?: string | null; amount: number }[]) {
+  const totals = new Map<string, { method: string; reference: string | null; amount: number }>();
+  for (const { method, reference = null, amount } of entries) {
+    if (!method) continue;
+    const key = `${method}|${reference ?? ""}`;
+    const before = totals.get(key)?.amount ?? 0;
+    totals.set(key, { method, reference, amount: Math.round((before + amount) * 100) / 100 });
+  }
+  return [...totals.values()];
+}
+
 type ReceiptLine = { label: string; month: string; unit: string; amount: number; earlier: number; chargeTotal: number; date: Date };
 
 // A several-shops receipt shows one line per charge and month, listing only the shop numbers.

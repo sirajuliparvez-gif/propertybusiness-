@@ -48,7 +48,7 @@ export function UnitDetailDialog({
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [showAddTenant, setShowAddTenant] = useState(false);
-  const { isPending, run } = useSafeSubmit();
+  const { isPending, run } = useSafeSubmit(t("unitStatusUpdatedToast"));
 
   function switchUnit(status: "ACTIVE" | "INACTIVE") {
     const formData = new FormData();

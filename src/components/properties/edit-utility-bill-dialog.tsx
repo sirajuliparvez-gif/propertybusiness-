@@ -1,13 +1,15 @@
 "use client";
 
+import { toast } from "sonner";
 import type { UtilityType } from "@/generated/prisma/client";
 import { utilityBillTypes } from "@/lib/utility-bill-defaults";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Loader2, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -65,7 +67,10 @@ export function EditUtilityBillDialog({
   returnTo,
   fixedUnitId,
   invoice,
+  labelled = false,
 }: {
+  // Shows the word beside the icon.
+  labelled?: boolean;
   bill: EditableUtilityBill;
   returnTo: string;
   // Same meaning as in AddUtilityBillDialog: the bill stays on this unit,
@@ -79,7 +84,7 @@ export function EditUtilityBillDialog({
   const [year, month] = invoice?.month.split("-").map(Number) ?? [];
   const monthEnd = invoice ? `${invoice.month}-${new Date(Date.UTC(year, month, 0)).getUTCDate()}` : undefined;
   const [open, setOpen] = useState(false);
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit(t("utilityBillUpdatedToast"));
   const [type, setType] = useState<UtilityType>(bill.type);
   const [unitId, setUnitId] = useState(fixedUnitId ?? bill.unitId ?? NONE_VALUE);
   const [paidByCompany, setPaidByCompany] = useState(bill.paidByCompany);
@@ -87,6 +92,7 @@ export function EditUtilityBillDialog({
     bill.meterReading != null ? String(bill.meterReading) : ""
   );
   const [meterLabel, setMeterLabel] = useState(bill.meterLabel ?? "");
+  const [amount, setAmount] = useState(String(bill.amount));
   const [manualPreviousReading, setManualPreviousReading] = useState<string | null>(
     bill.previousMeterReadingOverride == null ? null : String(bill.previousMeterReadingOverride)
   );
@@ -130,6 +136,11 @@ export function EditUtilityBillDialog({
     : manualPreviousReading === "" ? null : Number(manualPreviousReading);
   const consumption =
     meterReading && effectivePreviousReading != null ? Number(meterReading) - effectivePreviousReading : null;
+  // A corrected reading leaves the money as it was, so the amount this bill's own rate gives is offered beside it.
+  const billedUnits = bill.type === "ELECTRICITY" && bill.meterReading != null && bill.previousMeterReading != null
+    ? bill.meterReading - bill.previousMeterReading : 0;
+  const amountForReading = type === "ELECTRICITY" && consumption != null && consumption > 0 && billedUnits > 0 && bill.amount > 0
+    && consumption !== billedUnits ? Math.round((bill.amount / billedUnits) * consumption * 100) / 100 : null;
   const isWater = type === "WATER";
 
   const typeLabels: Record<UtilityType, string> = {
@@ -171,28 +182,26 @@ export function EditUtilityBillDialog({
     >
       <DialogTrigger
         render={
-          <Button type="button" variant="outline" size="icon-sm" title={t("editUtilityBill")} />
+          <Button type="button" variant={labelled ? "ghost" : "outline"} size={labelled ? "default" : "icon-sm"} title={labelled ? undefined : t("editUtilityBill")} />
         }
       >
         <Pencil className="size-3.5" />
-        <span className="sr-only">{t("editUtilityBill")}</span>
+        <span className={labelled ? undefined : "sr-only"}>{t("editUtilityBill")}</span>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("editUtilityBill")}</DialogTitle>
         </DialogHeader>
         <form
-          action={(formData: FormData) =>
-            startTransition(async () => {
-              const res = await updateUtilityBill(formData, invoice);
-              if (!res.ok) {
-                setError(res.error);
-              } else if (invoice) {
-                setOpen(false);
-                router.refresh();
-              }
-            })
-          }
+          onSubmit={onSubmit((formData) => updateUtilityBill(formData, invoice), (res) => {
+            if (!res.ok) {
+              setError(res.error);
+            } else if (invoice) {
+              toast.success(t("utilityBillUpdatedToast"));
+              setOpen(false);
+              router.refresh();
+            }
+          })}
           className="grid gap-3 sm:grid-cols-2"
         >
           <input type="hidden" name="billId" value={bill.id} />
@@ -244,7 +253,8 @@ export function EditUtilityBillDialog({
               type="number"
               step="any"
               min={0}
-              defaultValue={bill.amount}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
               required
             />
           </FormField>
@@ -279,6 +289,11 @@ export function EditUtilityBillDialog({
                   <p className="mt-1 text-xs text-muted-foreground">
                     {t("consumptionPreview", { units: consumption })}
                   </p>
+                ) : null}
+                {amountForReading != null && Number(amount) !== amountForReading ? (
+                  <Button type="button" size="sm" variant="outline" className="mt-1.5 h-auto whitespace-normal py-1" onClick={() => setAmount(String(amountForReading))}>
+                    {t("editBillAmountForReading", { amount: formatTaka(amountForReading, 2) })}
+                  </Button>
                 ) : null}
               </FormField>
             </div>

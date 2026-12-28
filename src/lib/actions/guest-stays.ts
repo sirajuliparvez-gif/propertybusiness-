@@ -1,12 +1,14 @@
 "use server";
 
-import { dhakaToday } from "@/lib/dhaka-time";
+import type { Prisma } from "@/generated/prisma/client";
+import { dhakaToday, dhakaTodayISO } from "@/lib/dhaka-time";
 import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "@/i18n/navigation";
 
 import { requireCurrentUser } from "@/lib/auth/session";
+import { findClash, stayDays, type RoomStay } from "@/lib/room-booking";
 import { assertAmounts, parseMoneyAmount, isPastOrTodayDate } from "@/lib/money-input";
 function str(formData: FormData, key: string) {
   const v = formData.get(key);
@@ -15,13 +17,24 @@ function str(formData: FormData, key: string) {
 
 function parseMethod(formData: FormData, key: string) {
   const raw = formData.get(key);
-  return raw === "CASH" || raw === "BKASH" || raw === "NAGAD" || raw === "BANK" || raw === "OTHER" ? raw : null;
+  return raw === "CASH" || raw === "BKASH" || raw === "NAGAD" || raw === "BANK" || raw === "BANK_CHECK" || raw === "OTHER" ? raw : null;
+}
+
+// The first booking that already has this room on any of these nights.
+async function roomClash(tx: Prisma.TransactionClient, unitId: string, from: string, to: string | null) {
+  const stays = await tx.guestStay.findMany({
+    where: { unitId, status: { in: ["RESERVED", "CHECKED_IN"] } },
+    orderBy: { checkInDate: "asc" },
+    select: { unitId: true, guestName: true, checkInDate: true, checkOutDate: true, status: true },
+  });
+  const days: RoomStay[] = stays.map(stayDays);
+  return findClash(days, unitId, from, to, dhakaTodayISO());
 }
 
 // New bookings always start RESERVED — check-in is its own explicit action
 // (front desk marks it when the guest actually walks in), never inferred
 // just because the check-in date has arrived.
-export async function createGuestStay(formData: FormData) {
+export async function createGuestStay(formData: FormData): Promise<{ clash: RoomStay }> {
   const user = await requireCurrentUser();
   const locale = await getLocale();
   const propertyId = formData.get("propertyId") as string;
@@ -54,7 +67,10 @@ export async function createGuestStay(formData: FormData) {
   if (!room) throw new Error("Unit does not belong to this property");
   if (room.status !== "ACTIVE" || room.tenantLeases.length) throw new Error("This room is not free for a guest");
 
-  await prisma.$transaction(async (tx) => {
+  const clash = await prisma.$transaction(async (tx) => {
+    // Two bookings saved at the same moment cannot both get the room.
+    const taken = await roomClash(tx, unitId, checkInDate, checkOutDate);
+    if (taken) return taken;
     const stay = await tx.guestStay.create({
       data: {
         unitId,
@@ -82,6 +98,7 @@ export async function createGuestStay(formData: FormData) {
           type: "GUEST_DEPOSIT_RECEIVED",
           direction: "INCOMING",
           amount: depositAmount!,
+          method: parseMethod(formData, "depositMethod"),
           guestStayId: stay.id,
           date: dhakaToday(),
         },
@@ -98,11 +115,13 @@ export async function createGuestStay(formData: FormData) {
         },
       });
     }
-  });
+    return null;
+  }, { isolationLevel: "Serializable" });
+  if (clash) return { clash };
 
   const returnTo = str(formData, "returnTo") ?? "/guest-stays";
   revalidatePath(returnTo);
-  redirect({ href: returnTo, locale });
+  return redirect({ href: returnTo, locale });
 }
 
 export async function updateGuestStay(formData: FormData) {
@@ -151,10 +170,10 @@ export async function updateGuestStay(formData: FormData) {
   redirect({ href: returnTo, locale });
 }
 
-// Plain status flips — check-in, cancel, no-show all just move the state
-// machine forward with no side effects on money.
-export async function updateGuestStayStatus(formData: FormData) {
-  await requireCurrentUser();
+// Check-in, cancel and no-show. The last two also give back what they choose of the deposit held, as
+// check-out does, so a cancelled booking does not keep the guest's money unnoticed.
+export async function updateGuestStayStatus(formData: FormData): Promise<{ guest: string }> {
+  const user = await requireCurrentUser();
   const locale = await getLocale();
   const guestStayId = formData.get("guestStayId") as string;
   const status = formData.get("status") as string;
@@ -163,15 +182,46 @@ export async function updateGuestStayStatus(formData: FormData) {
     throw new Error("Invalid status transition");
   }
 
+  if (status === "CHECKED_IN") {
+    const stay = await prisma.guestStay.findUnique({ where: { id: guestStayId }, select: { unitId: true } });
+    const inRoom = stay ? await prisma.guestStay.findFirst({
+      where: { unitId: stay.unitId, status: "CHECKED_IN", id: { not: guestStayId } }, select: { guestName: true },
+    }) : null;
+    if (inRoom) return { guest: inRoom.guestName };
+  }
+
   // Only a booking still waiting changes here; one already cancelled or checked in stays as it is.
-  await prisma.guestStay.updateMany({
-    where: { id: guestStayId, status: "RESERVED" },
-    data: { status: status as "CHECKED_IN" | "CANCELLED" | "NO_SHOW" },
+  const refund = status === "CHECKED_IN" ? 0 : Number(str(formData, "refundAmount") ?? 0);
+  if (!Number.isFinite(refund) || refund < 0) throw new Error("Invalid deposit refund");
+  await prisma.$transaction(async (tx) => {
+    const changed = await tx.guestStay.updateMany({
+      where: { id: guestStayId, status: "RESERVED" },
+      data: { status: status as "CHECKED_IN" | "CANCELLED" | "NO_SHOW" },
+    });
+    // Pressed twice, or on two screens: the deposit is given back once.
+    if (changed.count === 0 || refund === 0) return;
+    const stay = await tx.guestStay.findUniqueOrThrow({
+      where: { id: guestStayId },
+      select: { depositAmount: true, unit: { select: { unitType: { select: { propertyId: true } } } } },
+    });
+    if (refund > Number(stay.depositAmount ?? 0)) throw new Error("Refund is more than the deposit");
+    await tx.transaction.create({
+      data: {
+        recordedByUserId: user.id,
+        propertyId: stay.unit.unitType.propertyId,
+        type: "GUEST_DEPOSIT_REFUND",
+        direction: "OUTGOING",
+        amount: refund,
+        method: parseMethod(formData, "refundMethod"),
+        guestStayId,
+        date: dhakaToday(),
+      },
+    });
   });
 
   const returnTo = str(formData, "returnTo") ?? "/guest-stays";
   revalidatePath(returnTo);
-  redirect({ href: returnTo, locale });
+  return redirect({ href: returnTo, locale });
 }
 
 // Checking out also settles any incidental/damage deposit still held — same

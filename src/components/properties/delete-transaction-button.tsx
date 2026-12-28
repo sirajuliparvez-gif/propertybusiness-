@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "sonner";
 import { useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, Trash2 } from "lucide-react";
@@ -62,6 +63,7 @@ export function DeleteTransactionButton({ transactionId }: { transactionId: stri
             startTransition(async () => {
               const result = await deleteManualTransaction(formData);
               if (result.ok) {
+                toast.success(t("transactionDeletedToast"));
                 setOpen(false);
               } else {
                 setError(result.error);

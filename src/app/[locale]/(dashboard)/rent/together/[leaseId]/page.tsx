@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { CombinedRentForm } from "@/components/properties/combined-rent-form";
+import { TakeMoneyForm } from "@/components/properties/take-money-form";
 import { Button } from "@/components/ui/button";
 import { Link } from "@/i18n/navigation";
 import { requireCurrentUser } from "@/lib/auth/session";
@@ -12,11 +12,11 @@ import { isPaymentMonth } from "@/lib/payment-month";
 
 export default async function CombinedRentPage({ params, searchParams }: {
   params: Promise<{ leaseId: string }>;
-  searchParams: Promise<{ month?: string; embed?: string }>;
+  searchParams: Promise<{ month?: string; embed?: string; unprinted?: string }>;
 }) {
   await requireCurrentUser();
   const { leaseId } = await params;
-  const { month, embed } = await searchParams;
+  const { month, embed, unprinted } = await searchParams;
   // Opened in the rent list's popup, like the one-unit collection.
   const embedded = embed === "1";
   const due = await getCombinedRentDue(leaseId, month);
@@ -38,12 +38,10 @@ export default async function CombinedRentPage({ params, searchParams }: {
         <p className="text-sm">{t("cashMemoUnit")}: {due.units}</p>
         <p className="text-xs text-muted-foreground">{due.propertyName}</p>
       </div>
+      {/* Starts over when any balance changes, so nothing old stays typed. */}
+      <TakeMoneyForm key={due.lines.map((line) => `${line.billId ?? line.leaseId}-${line.month}-${line.remainingCents}`).join()}
+        leaseId={leaseId} month={selected} embedded={embedded} unprinted={unprinted === "1"} lines={due.lines} advance={due.advance} />
       <ServiceTaxControl key={taxUnits.map((unit) => `${unit.rate?.kind}-${unit.rate?.value}-${unit.amount}`).join()} units={taxUnits} month={current} currentMonth={current} />
-      {due.lines.length ? (
-        <CombinedRentForm key={due.lines.map((line) => `${line.billId ?? line.leaseId}-${line.month}-${line.remainingCents}`).join()} leaseId={leaseId} month={selected} embedded={embedded} lines={due.lines} />
-      ) : (
-        <p className="py-8 text-center text-sm text-muted-foreground">{t("togetherNoDue")}</p>
-      )}
     </div>
   );
 }

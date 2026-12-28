@@ -2,7 +2,7 @@
 
 import { useId, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Loader2, Plus, UserCheck, X } from "lucide-react";
+import { UserCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { FormField } from "@/components/properties/form-field";
+import { MoreFields, StepForm } from "@/components/properties/step-form";
 import { DocumentUploadField } from "@/components/properties/document-upload-field";
 import { PaymentMethodPicker } from "@/components/properties/payment-method-picker";
 import { AddTenantWarningPanel, useAddTenantSubmit } from "@/components/properties/add-tenant-warning";
@@ -162,12 +163,12 @@ export function AddTenantForm({
   }
 
   return (
-    <form onSubmit={onSubmit} onChange={clearWarning} className="grid gap-3 sm:grid-cols-2">
-      <input type="hidden" name="propertyId" value={propertyId} />
-      {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
-
-      {fixedUnit ? null : (
-        <>
+    <StepForm onSubmit={onSubmit} onChange={clearWarning} onCancel={onCancel} isPending={isPending} submitLabel={t("addTenant")}
+      steps={[
+        ...(fixedUnit ? [] : [{
+          title: t("stepShop"), missing: propertyId && chosenUnits.length ? null : t("stepNeedShop"),
+          content: (
+            <div className="grid grid-cols-1 gap-3">
           <FormField label={t("propertyLabel")} htmlFor={`${id}-property`} required className="sm:col-span-2">
             <Select
               value={propertyId}
@@ -187,7 +188,7 @@ export function AddTenantForm({
             </Select>
           </FormField>
 
-          <fieldset className="min-w-0 sm:col-span-2">
+          {propertyId ? <fieldset className="min-w-0 sm:col-span-2">
             <legend className="mb-1.5 text-sm font-medium">{t("addTenantUnits")} <span className="text-destructive">*</span></legend>
             <p className="mb-2 text-xs text-muted-foreground">{t("addTenantUnitsHint")}</p>
             <div className="flex max-h-40 flex-wrap gap-2 overflow-y-auto">
@@ -198,45 +199,18 @@ export function AddTenantForm({
                 </label>
               ))}
             </div>
-          </fieldset>
-        </>
-      )}
-
-      <p className="text-sm font-semibold sm:col-span-2">{t("addTenantWho")}</p>
-      <TenantPicker tenants={existingTenants} tenantId={tenantId} onPick={pickTenant} />
-
-      {chosenUnits.map((u) => {
-        const rent = terms[u.id]?.rent ?? (u.tenantDefaultRentAmount != null ? String(u.tenantDefaultRentAmount) : "");
-        const advance = terms[u.id]?.advance ?? (u.tenantDefaultDownpaymentAmount != null ? String(u.tenantDefaultDownpaymentAmount) : "");
-        return (
-          <fieldset key={u.id} className="grid min-w-0 gap-3 rounded-lg border p-3 sm:col-span-2 sm:grid-cols-2">
-            <legend className="px-1 text-sm font-semibold">{t("unit")} {u.label}</legend>
-            <input type="hidden" name="unitId" value={u.id} />
-            <FormField label={t("leaseMonthlyRent")} htmlFor={`${id}-rent-${u.id}`} required>
-              <Input id={`${id}-rent-${u.id}`} name="monthlyRentAmount" type="number" step="any" min={0} required
-                value={rent} onChange={(e) => setTerm(u.id, "rent", e.target.value)} />
-            </FormField>
-            <FormField label={t("leaseDownpayment")} htmlFor={`${id}-advance-${u.id}`}>
-              <Input id={`${id}-advance-${u.id}`} name="initialDownpaymentAmount" type="number" step="any" min={0}
-                value={advance} onChange={(e) => setTerm(u.id, "advance", e.target.value)} />
-            </FormField>
-          </fieldset>
-        );
-      })}
-
-      <FormField label={t("leaseStartDate")} htmlFor={`${id}-start`} required>
-        <Input id={`${id}-start`} name="startDate" type="date" required defaultValue={initialStartDate ?? dhakaTodayISO()} />
-      </FormField>
-      {hasAdvance ? (
-        <PaymentMethodPicker name="downpaymentMethod" value={downpaymentMethod} onChange={setDownpaymentMethod}
-          label={t("addTenantAdvanceMethod")} className="sm:col-span-2" />
-      ) : null}
-
-      <details className="rounded-lg border px-3 py-2 sm:col-span-2">
-        <summary className="cursor-pointer py-1 text-sm font-medium">{t("addTenantMore")}</summary>
-        <div className="mt-2 grid gap-3 sm:grid-cols-2">
-          {tenantId ? null : (
-            <>
+          </fieldset> : null}
+            </div>
+          ),
+        }]),
+        {
+          title: t("stepTenant"),
+          content: (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <TenantPicker tenants={existingTenants} tenantId={tenantId} onPick={pickTenant} />
+              {tenantId ? null : (
+                <div className="sm:col-span-2">
+                  <MoreFields>
               <FormField label={t("tenantOccupation")} htmlFor={`${id}-occupation`}>
                 <Input id={`${id}-occupation`} name="newTenantOccupation" />
               </FormField>
@@ -276,8 +250,47 @@ export function AddTenantForm({
               <FormField label={t("tenantPhoto")} htmlFor={`${id}-photo-upload`}>
                 <DocumentUploadField urlFieldName="tenantPhotoUrl" typeFieldName="tenantPhotoFileType" label={t("uploadTenantPhoto")} />
               </FormField>
-            </>
-          )}
+                  </MoreFields>
+                </div>
+              )}
+            </div>
+          ),
+        },
+        {
+          title: t("stepRent"),
+          content: (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <input type="hidden" name="propertyId" value={propertyId} />
+              {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
+      {chosenUnits.map((u) => {
+        const rent = terms[u.id]?.rent ?? (u.tenantDefaultRentAmount != null ? String(u.tenantDefaultRentAmount) : "");
+        const advance = terms[u.id]?.advance ?? (u.tenantDefaultDownpaymentAmount != null ? String(u.tenantDefaultDownpaymentAmount) : "");
+        return (
+          <fieldset key={u.id} className="grid min-w-0 gap-3 rounded-lg border p-3 sm:col-span-2 sm:grid-cols-2">
+            <legend className="px-1 text-sm font-semibold">{t("unit")} {u.label}</legend>
+            <input type="hidden" name="unitId" value={u.id} />
+            <FormField label={t("leaseMonthlyRent")} htmlFor={`${id}-rent-${u.id}`} required>
+              <Input id={`${id}-rent-${u.id}`} name="monthlyRentAmount" type="number" step="any" min={0} required
+                value={rent} onChange={(e) => setTerm(u.id, "rent", e.target.value)} />
+            </FormField>
+            <FormField label={t("leaseDownpayment")} htmlFor={`${id}-advance-${u.id}`}>
+              <Input id={`${id}-advance-${u.id}`} name="initialDownpaymentAmount" type="number" step="any" min={0}
+                value={advance} onChange={(e) => setTerm(u.id, "advance", e.target.value)} />
+            </FormField>
+          </fieldset>
+        );
+      })}
+
+      <FormField label={t("leaseStartDate")} htmlFor={`${id}-start`} required>
+        <Input id={`${id}-start`} name="startDate" type="date" required defaultValue={initialStartDate ?? dhakaTodayISO()} />
+      </FormField>
+      {hasAdvance ? (
+        <PaymentMethodPicker name="downpaymentMethod" value={downpaymentMethod} onChange={setDownpaymentMethod}
+          label={t("addTenantAdvanceMethod")} className="sm:col-span-2" />
+      ) : null}
+
+              <div className="sm:col-span-2">
+                <MoreFields>
           <FormField label={t("leaseEndDateOptional")} htmlFor={`${id}-end`}>
             <Input id={`${id}-end`} name="endDate" type="date" />
           </FormField>
@@ -287,22 +300,15 @@ export function AddTenantForm({
           <FormField label={t("uploadAgreementCopy")} htmlFor={`${id}-agreement`} className="sm:col-span-2">
             <DocumentUploadField urlFieldName="agreementDocumentUrl" typeFieldName="agreementDocumentFileType" />
           </FormField>
-        </div>
-      </details>
-
+                </MoreFields>
+              </div>
+            </div>
+          ),
+        },
+      ]}>
       {warning ? (
         <AddTenantWarningPanel warning={warning} isPending={isPending} resubmit={resubmit} onUseExisting={pickTenant} />
       ) : null}
-
-      <div className="flex justify-end gap-2 sm:col-span-2">
-        <Button type="button" variant="outline" onClick={onCancel}>
-          {t("cancel")}
-        </Button>
-        <Button type="submit" disabled={isPending || !propertyId || !chosenUnits.length}>
-          {isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-3.5" />}
-          {t("addTenant")}
-        </Button>
-      </div>
-    </form>
+    </StepForm>
   );
 }

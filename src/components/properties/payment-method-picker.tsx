@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 export const PAYMENT_METHODS = ["CASH", "BKASH", "NAGAD", "BANK", "BANK_CHECK", "OTHER"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
-const LABEL_KEYS: Record<PaymentMethod, string> = {
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   CASH: "paymentMethodCash",
   BKASH: "paymentMethodBkash",
   NAGAD: "paymentMethodNagad",
@@ -41,7 +41,7 @@ export function PaymentMethodPicker({ value, onChange, name, disabled = false, l
             className="flex min-h-10 cursor-pointer items-center justify-center rounded-lg border bg-background px-2 text-center text-sm font-medium leading-tight transition-colors hover:bg-muted has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-not-allowed has-disabled:opacity-60">
             <input id={`${id}-${method}`} type="radio" className="sr-only" name={name ?? `${id}-method`} value={method}
               checked={value === method} onChange={() => onChange(method)} />
-            {t(LABEL_KEYS[method])}
+            {t(PAYMENT_METHOD_LABELS[method])}
           </label>
         ))}
       </div>

@@ -857,6 +857,39 @@ model NotificationLog {
   @@unique([type, referenceId])
 }
 
+// How much was really in one place (cash box, bKash, Nagad, bank) when someone counted it. The
+// newest count of a place is where its balance starts from; older ones stay as history.
+// `place` is one of MONEY_PLACES (src/lib/money-places.ts).
+model MoneyCount {
+  id               String   @id @default(cuid())
+  place            String
+  // Bangladesh midnight of the day counted. Entries of an earlier day, or written before the count
+  // itself, are part of the counted money already and are not added on top.
+  startsAt         DateTime
+  countedAmount    Decimal
+  // What the app said was there just before, to show how far off it was. Null for a first count.
+  expectedAmount   Decimal?
+  recordedByUserId String?
+  createdAt        DateTime @default(now())
+
+  @@index([place, createdAt])
+}
+
+// The company's own money moved from one place to another: cash put in the bank, bKash cashed out.
+// Not a Transaction, because it is neither income nor expense.
+model MoneyTransfer {
+  id               String   @id @default(cuid())
+  fromPlace        String
+  toPlace          String
+  amount           Decimal
+  date             DateTime
+  notes            String?
+  recordedByUserId String?
+  createdAt        DateTime @default(now())
+
+  @@index([date])
+}
+
 // Who did what, for the actions that delete or change money, records or access: deletes,
 // edits, reversals, owner withdrawals, move-outs, property deletion and bulk import.
 // userId has no foreign key on purpose — the entry must survive even if the user is removed —

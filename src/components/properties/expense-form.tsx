@@ -42,7 +42,6 @@ export function ExpenseForm({ properties, fixedPropertyId, returnTo, defaultType
 }) {
   const t = useTranslations("Properties");
   const id = useId();
-  const { isPending, onSubmit } = useSafeSubmit();
   const [propertyId, setPropertyId] = useState(fixedPropertyId ?? COMPANY_EXPENSE_VALUE);
   const [type, setType] = useState(defaultType);
   const [unitId, setUnitId] = useState(NONE_VALUE);
@@ -52,6 +51,9 @@ export function ExpenseForm({ properties, fixedPropertyId, returnTo, defaultType
   const units = useMemo(() => properties.find((p) => p.id === propertyId)?.units ?? [], [properties, propertyId]);
   const parsed = parseVoucherItems(rows);
   const hasLines = parsed.ok && parsed.items.length > 0;
+  const { isPending, onSubmit } = useSafeSubmit((formData) => t("expenseSavedToast", {
+    amount: formatTaka(parsed.ok && hasLines ? parsed.items.reduce((sum, item) => sum + lineCents(item.quantity, item.unitPrice), 0) / 100 : Number(formData.get("amount"))),
+  }));
   const lineError = parsed.ok ? null : t(`expenseVoucherError_${parsed.error}`);
 
   function setRow(key: number, field: "description" | "quantity" | "unitPrice", value: string) {

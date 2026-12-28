@@ -1,3 +1,4 @@
+import { joinMethods } from "@/lib/payment-method";
 import { resolveListMonth } from "@/lib/list-month";
 import { meterNames } from "@/lib/meter-names";
 import { sortByUnitLabel } from "@/lib/unit-label-key";
@@ -26,6 +27,7 @@ import { splitRentCash } from "@/lib/rent-cash";
 import { getBillCash, getRentReceipts } from "@/lib/rent-cash-data";
 import { numericRentRates, rentTermsDueAmount, resolveRentTermsForMonth } from "@/lib/rent-terms";
 import { onTimeSummary } from "@/lib/payment-progress";
+import { leaseFallbackTerms, leaseStartedBy } from "@/lib/rent-balances";
 
 // The edges of this month by Bangladesh time, whatever clock the server keeps.
 function monthRange(now: Date) {
@@ -92,7 +94,6 @@ export const getAllTenantsData = cache(async function getAllTenantsData() {
                         paidAt: true,
                         transactions: {
                           orderBy: { date: "desc" },
-                          take: 1,
                           select: { method: true },
                         },
                       },
@@ -163,7 +164,7 @@ export const getAllTenantsData = cache(async function getAllTenantsData() {
               paidAmount: Number(rp.paidAmount),
               status: rp.status,
               paidAt: rp.paidAt,
-              method: rp.transactions[0]?.method ?? null,
+              method: joinMethods(rp.transactions.map((entry) => entry.method)),
             })),
             asOf,
             RENT_DUE_DAY
@@ -249,10 +250,9 @@ export const getAllTenantsData = cache(async function getAllTenantsData() {
     .filter((p) => p.units.length > 0);
 
   const activeTenants = tenants.filter((t) => t.leaseStatus === "ACTIVE");
-  const expectedIncome = activeTenants.reduce(
-    (sum, t) => sum + t.monthlyRentAmount + t.serviceChargeAmount,
-    0
-  );
+  const expectedIncome = activeTenants
+    .filter((t) => leaseStartedBy(t.startDate, dhakaMonthKey(now)))
+    .reduce((sum, t) => sum + t.monthlyRentAmount + t.serviceChargeAmount, 0);
   const totalOverdueRent = activeTenants.reduce((sum, t) => sum + t.overdueAmount, 0);
   const totalPastDueRent = activeTenants.reduce((sum, t) => sum + t.pastDueAmount, 0);
   const collectedThisMonth = Number(collected._sum.amount ?? 0);
@@ -298,7 +298,7 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
         paidAmount: true,
         paidAt: true,
         status: true,
-        transactions: { orderBy: { date: "desc" }, take: 1, select: { method: true } },
+        transactions: { orderBy: { date: "desc" }, select: { method: true } },
       },
     }),
     prisma.rentPayment.findMany({
@@ -364,7 +364,7 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
       pastDueAmount: pastDue ? gap : 0,
       pastDueMonthsCount: pastDue ? 1 : 0,
       rentPastDue: pastDue,
-      paymentMethod: row?.transactions[0]?.method ?? null,
+      paymentMethod: joinMethods((row?.transactions ?? []).map((entry) => entry.method)),
       currentDueDate: dueDate,
       currentPaidAt: row?.paidAt ?? null,
       selectedPaidAmount: paidAmount,
@@ -401,6 +401,45 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
 
 export type RentCollectionData = Awaited<ReturnType<typeof getRentCollectionData>>;
 
+// Every shop one person has rented, in any market, with the rent still owed on each: the same ledger
+// as that shop's own page. Without a move-out day only the written months count, as on the arrears page.
+export async function getPersonLeases(tenantId: string) {
+  const currentMonth = dhakaMonthKey(dhakaNow());
+  const leases = await prisma.tenantLease.findMany({
+    where: { tenantId, unit: { unitType: { property: { deletedAt: null } } } },
+    orderBy: [{ status: "asc" }, { startDate: "desc" }],
+    select: {
+      id: true, status: true, startDate: true, movedOutAt: true, endDate: true,
+      monthlyRentAmount: true, serviceChargeType: true, serviceChargeValue: true,
+      unit: { select: { label: true, unitType: { select: { property: { select: { name: true } } } } } },
+      rentRates: { orderBy: { effectiveMonth: "asc" } },
+      rentPayments: { select: { id: true, month: true, dueDate: true, dueAmount: true, paidAmount: true, status: true, paidAt: true } },
+    },
+  });
+  return leases.map((lease) => {
+    const terms = leaseFallbackTerms(lease);
+    const rates = numericRentRates(lease.rentRates);
+    const left = lease.status !== "ACTIVE";
+    const endedAt = lease.movedOutAt ?? lease.endDate;
+    const ledger = buildRentLedger(
+      lease.startDate,
+      (month) => rentTermsDueAmount(resolveRentTermsForMonth(terms, rates, month)),
+      lease.rentPayments.map((payment) => ({ ...payment, dueAmount: Number(payment.dueAmount), paidAmount: Number(payment.paidAmount) })),
+      left ? (endedAt ?? dhakaNow()) : dhakaNow(),
+      RENT_DUE_DAY
+    );
+    return {
+      id: lease.id,
+      propertyName: lease.unit.unitType.property.name,
+      unitLabel: lease.unit.label,
+      left,
+      endedAt,
+      rent: resolveRentTermsForMonth(terms, rates, currentMonth).monthlyRentAmount,
+      due: totalOverdue(left && !endedAt ? ledger.filter((entry) => entry.rentPaymentId) : ledger),
+    };
+  });
+}
+
 // Full profile for a single tenancy (one TenantLease, not "this person across
 // every property they've ever rented" — a tenant who moves to a different
 // unit later gets a fresh profile page for that new lease, same as how a
@@ -429,7 +468,6 @@ export async function getTenantProfile(leaseId: string) {
           include: {
             transactions: {
               orderBy: { date: "desc" },
-              take: 1,
               select: { id: true, amount: true, method: true, date: true },
             },
             _count: { select: { transactions: true, downpaymentAdjustments: true } },
@@ -518,7 +556,7 @@ export async function getTenantProfile(leaseId: string) {
       paidAmount: Number(rp.paidAmount),
       status: rp.status,
       paidAt: rp.paidAt,
-      method: rp.transactions[0]?.method ?? null,
+      method: joinMethods(rp.transactions.map((entry) => entry.method)),
     })),
     ledgerAsOf,
     RENT_DUE_DAY
@@ -527,14 +565,18 @@ export async function getTenantProfile(leaseId: string) {
   const rentReceipts = await prisma.transaction.findMany({
     where: { tenantLeaseId: lease.id, type: "RENT_RECEIVED_FROM_TENANT", rentPaymentId: { not: null } },
     orderBy: [{ date: "asc" }, { createdAt: "asc" }],
-    select: { rentPaymentId: true, amount: true, date: true },
+    select: { id: true, rentPaymentId: true, amount: true, date: true },
   });
-  const installmentsByPaymentId = new Map<string, { amount: number; date: Date }[]>();
+  const installmentsByPaymentId = new Map<string, { id: string; amount: number; date: Date }[]>();
   for (const receipt of rentReceipts) {
     const list = installmentsByPaymentId.get(receipt.rentPaymentId!) ?? [];
-    list.push({ amount: Number(receipt.amount), date: receipt.date });
+    list.push({ id: receipt.id, amount: Number(receipt.amount), date: receipt.date });
     installmentsByPaymentId.set(receipt.rentPaymentId!, list);
   }
+  // Listed one by one when the month cannot be edited or deleted as a whole: paid in several goes,
+  // or partly out of the advance.
+  const installmentsOf = (rentPaymentId: string) =>
+    paymentEditDetailsById.get(rentPaymentId)?.editable ? [] : installmentsByPaymentId.get(rentPaymentId) ?? [];
   const paymentCreatedAtById = new Map(lease.rentPayments.map((payment) => [payment.id, payment.createdAt]));
   const paymentEditDetailsById = new Map(
     lease.rentPayments.map((payment) => [
@@ -558,7 +600,7 @@ export async function getTenantProfile(leaseId: string) {
       status: e.status,
       paidAt: e.paidAt,
       createdAt: e.rentPaymentId ? (paymentCreatedAtById.get(e.rentPaymentId) ?? null) : null,
-      installments: e.rentPaymentId && (installmentsByPaymentId.get(e.rentPaymentId)?.length ?? 0) > 1 ? installmentsByPaymentId.get(e.rentPaymentId)! : [],
+      installments: e.rentPaymentId ? installmentsOf(e.rentPaymentId) : [],
       method: e.method ?? null,
       pastDue: e.pastDue,
       editable: editDetails?.editable ?? false,
@@ -582,6 +624,7 @@ export async function getTenantProfile(leaseId: string) {
       paidAmount: Number(payment.paidAmount),
       // Same rule as the history table: one entry and no deposit adjustment can be deleted.
       editable: paymentEditDetailsById.get(payment.id)?.editable ?? false,
+      installments: installmentsOf(payment.id),
     }))
     .sort((a, b) => a.month.localeCompare(b.month));
   const advancePaid = advanceMonths.reduce((sum, row) => sum + row.paidAmount, 0);
@@ -604,7 +647,7 @@ export async function getTenantProfile(leaseId: string) {
 
   const methodCounts = new Map<string, number>();
   settled.forEach((p) => {
-    if (p.method) methodCounts.set(p.method, (methodCounts.get(p.method) ?? 0) + 1);
+    for (const method of p.method?.split("+") ?? []) methodCounts.set(method, (methodCounts.get(method) ?? 0) + 1);
   });
   let preferredMethod: string | null = null;
   let preferredMethodCount = 0;

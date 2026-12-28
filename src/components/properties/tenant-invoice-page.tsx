@@ -99,7 +99,6 @@ export default async function TenantInvoicePage({
   const rentPaid = rentTracked ? (payment?.paidAmount ?? 0) : 0;
   const rentRemaining = Math.max(0, rentDue - rentPaid);
   const rentStatus = payment?.status ?? "UNPAID";
-  const billDate = dhakaNow();
   const [selectedYear, selectedMonthNumber] = selectedMonth.split("-").map(Number);
   const rentDeadline = new Date(selectedYear, selectedMonthNumber - 1, RENT_DUE_DAY);
   const adjustment = tenant.downpaymentAdjustments.find((a) => a.month === selectedMonth) ?? null;
@@ -223,7 +222,7 @@ export default async function TenantInvoicePage({
     property: tenant.propertyName,
     unit: tenant.unitLabel,
     name: tenant.tenantName,
-    date: formatDate(billDate, locale),
+    date: formatDate(new Date(), locale),
     billNumber,
     companyAddress: t("cashMemoCompanyAddress"),
     companyPhone: t("cashMemoCompanyPhone"),

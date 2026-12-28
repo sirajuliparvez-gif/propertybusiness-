@@ -20,7 +20,7 @@ export function PropertyTabs({ tabs, initialTab }: { tabs: PropertyTab[]; initia
 
   return (
     <Tabs value={tab} onValueChange={(next) => change(String(next))} className="gap-4">
-      <TabsList className="h-auto w-full justify-start gap-1 overflow-x-auto p-1 group-data-horizontal/tabs:h-auto">
+      <TabsList className="h-auto w-full flex-wrap justify-start gap-1 p-1 group-data-horizontal/tabs:h-auto">
         {tabs.map((item) => (
           <TabsTrigger key={item.value} value={item.value} className="h-9 flex-none px-3 text-sm">
             {item.label}

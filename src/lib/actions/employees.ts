@@ -1,10 +1,11 @@
 "use server";
 
-import { dhakaToday } from "@/lib/dhaka-time";
+import { dhakaISO, dhakaMonthKey, dhakaNow, dhakaToday } from "@/lib/dhaka-time";
 import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
-import { assertAmounts } from "@/lib/money-input";
+import { assertAmounts, isPastOrTodayDate } from "@/lib/money-input";
+import { isRentPaymentSettled } from "@/lib/payment-progress";
 import { redirect } from "@/i18n/navigation";
 
 import { requireCurrentUser } from "@/lib/auth/session";
@@ -40,9 +41,17 @@ export async function terminateEmployee(formData: FormData) {
   const propertyId = str(formData, "propertyId");
   if (!employeeId) throw new Error("Missing employee id");
 
+  // Salary is owed up to the month of the last working day.
+  const lastDay = str(formData, "lastDay");
+  if (lastDay) {
+    if (!isPastOrTodayDate(lastDay)) throw new Error("Invalid last working day");
+    const employee = await prisma.employee.findUnique({ where: { id: employeeId }, select: { joinedAt: true } });
+    if (!employee || lastDay < dhakaISO(employee.joinedAt)) throw new Error("Invalid last working day");
+  }
+
   await prisma.employee.updateMany({
     where: { id: employeeId, status: { in: ["ACTIVE", "INACTIVE"] } },
-    data: { status: "TERMINATED", terminatedAt: dhakaToday() },
+    data: { status: "TERMINATED", terminatedAt: lastDay ? new Date(lastDay) : dhakaToday() },
   });
 
   const returnTo = str(formData, "returnTo") ?? (propertyId ? `/properties/${propertyId}` : "/employees");
@@ -109,18 +118,36 @@ export async function updateEmployee(formData: FormData) {
   const nidNumber = str(formData, "nidNumber");
   const notes = str(formData, "notes");
 
-  await prisma.employee.update({
-    where: { id: employeeId },
-    data: {
-      propertyId,
-      name,
-      role,
-      contactInfo,
-      nidNumber,
-      notes,
-      salaryAmount,
-    },
-  });
+  await prisma.$transaction(async (tx) => {
+    const employee = await tx.employee.update({
+      where: { id: employeeId },
+      data: {
+        propertyId,
+        name,
+        role,
+        contactInfo,
+        nidNumber,
+        notes,
+        salaryAmount,
+      },
+      select: { salaryAmount: true },
+    });
+    // A month paid ahead has not begun, so it follows the new salary. Months already begun keep theirs.
+    const ahead = await tx.payrollRecord.findMany({
+      where: { employeeId, month: { gt: dhakaMonthKey(dhakaNow()) } },
+      select: { id: true, amountPaid: true },
+    });
+    for (const record of ahead) {
+      const paid = Number(record.amountPaid);
+      await tx.payrollRecord.update({
+        where: { id: record.id },
+        data: {
+          dueAmount: employee.salaryAmount,
+          status: isRentPaymentSettled(Number(employee.salaryAmount), paid) ? "PAID" : paid > 0 ? "PARTIAL" : "PENDING",
+        },
+      });
+    }
+  }, { isolationLevel: "Serializable" });
 
   const returnTo = str(formData, "returnTo") ?? `/employees/${employeeId}`;
   revalidatePath(returnTo);

@@ -25,6 +25,7 @@ type GuestStayRow = {
   totalAmount: number;
   depositAmount: number | null;
   status: "RESERVED" | "CHECKED_IN" | "CHECKED_OUT" | "CANCELLED" | "NO_SHOW";
+  paidAmount: number;
   remaining: number;
 };
 
@@ -127,7 +128,6 @@ export function MobileGuestStaysList({ bookings }: { bookings: GuestStayRow[] })
                       guestStayId={b.id}
                       defaultAmount={b.remaining}
                       returnTo="/guest-stays"
-                      iconOnly
                     />
                   ) : null}
                   {b.status === "CHECKED_IN" ? (
@@ -135,15 +135,15 @@ export function MobileGuestStaysList({ bookings }: { bookings: GuestStayRow[] })
                       guestStayId={b.id}
                       propertyId={b.propertyId}
                       depositAmount={b.depositAmount}
+                      remaining={b.remaining}
                       returnTo="/guest-stays"
-                      iconOnly
                     />
                   ) : (
                     <GuestStayActions
                       guestStayId={b.id}
                       guestName={b.guestName}
                       propertyId={b.propertyId}
-                      status={b.status}
+                      status={b.status}                      depositAmount={b.depositAmount}                      paidAmount={b.paidAmount}
                       returnTo="/guest-stays"
                     />
                   )}

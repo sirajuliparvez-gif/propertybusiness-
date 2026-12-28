@@ -4,22 +4,14 @@ import { useMemo, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Link } from "@/i18n/navigation";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
 import { GuestStayActions } from "@/components/properties/guest-stay-actions";
 import { CheckoutGuestStayDialog } from "@/components/properties/checkout-guest-stay-dialog";
 import { CollectGuestStayPaymentDialog } from "@/components/properties/collect-guest-stay-payment-dialog";
 import { formatTaka, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { MoreFilters } from "@/components/properties/more-filters";
 
 type Filter = "ALL" | "RESERVED" | "CHECKED_IN" | "CHECKED_OUT" | "CANCELLED" | "NO_SHOW";
 const ALL_PROPERTIES = "ALL";
@@ -40,6 +32,7 @@ type GuestStayRow = {
   totalAmount: number;
   depositAmount: number | null;
   status: "RESERVED" | "CHECKED_IN" | "CHECKED_OUT" | "CANCELLED" | "NO_SHOW";
+  paidAmount: number;
   remaining: number;
 };
 
@@ -137,58 +130,8 @@ export function GuestStaysTable({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Input
-            type="date"
-            value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
-            aria-label={t("dateRangeFrom")}
-            className="h-8 w-36 text-xs"
-          />
-          <span className="text-xs text-muted-foreground">–</span>
-          <Input
-            type="date"
-            value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
-            aria-label={t("dateRangeTo")}
-            className="h-8 w-36 text-xs"
-          />
-          {dateFrom || dateTo ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-8 px-2 text-xs"
-              onClick={() => {
-                setDateFrom("");
-                setDateTo("");
-              }}
-            >
-              {t("clearDateRange")}
-            </Button>
-          ) : null}
-
-          {showPropertyColumn && properties.length > 0 ? (
-            <Select
-              value={propertyFilter}
-              onValueChange={(v) => setPropertyFilter(v ?? ALL_PROPERTIES)}
-              items={[
-                { value: ALL_PROPERTIES, label: t("allProperties") },
-                ...properties.map((p) => ({ value: p.id, label: p.name })),
-              ]}
-            >
-              <SelectTrigger className="h-8 w-48 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL_PROPERTIES}>{t("allProperties")}</SelectItem>
-                {properties.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
+          <MoreFilters from={dateFrom} to={dateTo} onDates={(from, to) => { setDateFrom(from); setDateTo(to); }}
+            place={propertyFilter} onPlace={setPropertyFilter} allPlace={ALL_PROPERTIES} places={showPropertyColumn ? properties : []} />
         </div>
       </div>
 
@@ -199,13 +142,10 @@ export function GuestStaysTable({
           <TableHeader>
             <TableRow>
               <TableHead>{t("guestNameLabel")}</TableHead>
-              {showPropertyColumn ? <TableHead>{t("propertyLabel")}</TableHead> : null}
-              <TableHead>{t("unit")}</TableHead>
-              <TableHead>{t("checkInDateLabel")}</TableHead>
-              <TableHead>{t("checkOutDateLabel")}</TableHead>
+              <TableHead>{t("roomCalendarRoom")}</TableHead>
+              <TableHead>{t("stayDates")}</TableHead>
               <TableHead className="text-right">{t("totalAmountLabel")}</TableHead>
-              <TableHead>{t("status")}</TableHead>
-              <TableHead className="text-right">{t("actions")}</TableHead>
+              <TableHead className="sticky right-0 bg-background text-right">{t("actions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -216,28 +156,30 @@ export function GuestStaysTable({
                   <TableCell>
                     <div className="flex items-center gap-2">
                       <InitialAvatar name={b.guestName} />
-                      <div className="flex flex-col">
-                        {b.guestName}
+                      <div className="flex max-w-36 flex-col items-start gap-0.5">
+                        <span className="max-w-full truncate" title={b.guestName}>{b.guestName}</span>
+                        <BookingStatusBadge status={b.status} labels={statusLabels} />
                         {b.guestPhone ? (
                           <span className="font-mono text-xs text-muted-foreground">{b.guestPhone}</span>
                         ) : null}
                       </div>
                     </div>
                   </TableCell>
-                  {showPropertyColumn ? (
-                    <TableCell>
-                      <Link
-                        href={`/properties/${b.propertyId}`}
-                        className="text-muted-foreground hover:text-foreground hover:underline"
-                      >
-                        {b.propertyName}
-                      </Link>
-                    </TableCell>
-                  ) : null}
-                  <TableCell className="font-mono text-muted-foreground">{b.unitLabel}</TableCell>
-                  <TableCell className="font-mono text-muted-foreground">{formatDate(b.checkInDate, locale)}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-col">
+                      <span className="font-mono">{b.unitLabel}</span>
+                      {showPropertyColumn ? (
+                        <Link href={`/properties/${b.propertyId}`} className="max-w-40 truncate text-xs text-muted-foreground hover:text-foreground hover:underline">
+                          {b.propertyName}
+                        </Link>
+                      ) : null}
+                    </div>
+                  </TableCell>
                   <TableCell className="font-mono text-muted-foreground">
-                    {b.checkOutDate ? formatDate(b.checkOutDate, locale) : "—"}
+                    <div className="flex flex-col">
+                      <span>{formatDate(b.checkInDate, locale)}</span>
+                      <span>– {b.checkOutDate ? formatDate(b.checkOutDate, locale) : "…"}</span>
+                    </div>
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex flex-col items-end">
@@ -249,10 +191,7 @@ export function GuestStaysTable({
                       ) : null}
                     </div>
                   </TableCell>
-                  <TableCell>
-                    <BookingStatusBadge status={b.status} labels={statusLabels} />
-                  </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="sticky right-0 bg-background text-right shadow-[inset_0_-1px_0_var(--border)]">
                     <div className="flex items-center justify-end gap-1.5">
                       {b.remaining > 0 && b.status !== "CANCELLED" && b.status !== "NO_SHOW" ? (
                         <CollectGuestStayPaymentDialog
@@ -260,7 +199,6 @@ export function GuestStaysTable({
                           guestStayId={b.id}
                           defaultAmount={b.remaining}
                           returnTo={showPropertyColumn ? "/guest-stays" : undefined}
-                          iconOnly
                         />
                       ) : null}
                       {b.status === "CHECKED_IN" ? (
@@ -268,15 +206,15 @@ export function GuestStaysTable({
                           guestStayId={b.id}
                           propertyId={b.propertyId}
                           depositAmount={b.depositAmount}
+                          remaining={b.remaining}
                           returnTo={showPropertyColumn ? "/guest-stays" : undefined}
-                          iconOnly
                         />
                       ) : (
                         <GuestStayActions
                           guestStayId={b.id}
                           guestName={b.guestName}
                           propertyId={b.propertyId}
-                          status={b.status}
+                          status={b.status}                          depositAmount={b.depositAmount}                          paidAmount={b.paidAmount}
                           returnTo={showPropertyColumn ? "/guest-stays" : undefined}
                         />
                       )}

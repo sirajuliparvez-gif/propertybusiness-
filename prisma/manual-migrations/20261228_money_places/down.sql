@@ -1,0 +1,4 @@
+BEGIN;
+DROP TABLE IF EXISTS "MoneyTransfer";
+DROP TABLE IF EXISTS "MoneyCount";
+COMMIT;

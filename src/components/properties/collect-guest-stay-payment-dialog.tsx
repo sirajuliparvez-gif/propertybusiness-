@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
 import { recordGuestStayPayment } from "@/lib/actions/guest-stays";
+import { formatTaka } from "@/lib/format";
 import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 export function CollectGuestStayPaymentDialog({
@@ -40,7 +41,7 @@ export function CollectGuestStayPaymentDialog({
   iconOnly?: boolean;
 }) {
   const t = useTranslations("Properties");
-  const { isPending, onSubmit } = useSafeSubmit();
+  const { isPending, onSubmit } = useSafeSubmit((formData) => t("guestPaymentSavedToast", { amount: formatTaka(Number(formData.get("amount"))) }));
   const [method, setMethod] = useState("CASH");
   const [amount, setAmount] = useState(String(defaultAmount || ""));
   const todayValue = dhakaTodayISO();

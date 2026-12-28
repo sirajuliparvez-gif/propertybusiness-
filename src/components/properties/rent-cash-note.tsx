@@ -10,7 +10,7 @@ export function RentCashNote({ cash, bills, month, className }: { cash: RentCash
   const note = rentCashNote(t, cash, month, useLocale());
   const billNote = rentBillNote(t, cash.total, bills);
   return note || billNote ? (
-    <div className={cn("text-[11px] text-muted-foreground", className)}>
+    <div className={cn("text-xs text-muted-foreground", className)}>
       {note ? <p>{note}</p> : null}
       {billNote ? <p>{billNote}</p> : null}
     </div>
