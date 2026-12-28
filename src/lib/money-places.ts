@@ -19,6 +19,9 @@ export function balanceOf(counted: number, { incoming, outgoing }: Flow) {
   return (cents(counted) + cents(incoming) - cents(outgoing)) / 100;
 }
 
+// How far a count was from what the app said: below zero is money missing. Null for a first count.
+export const countGap = (counted: number, expected: number | null) => (expected == null ? null : (cents(counted) - cents(expected)) / 100);
+
 // The entries to add on top of a count: written after it, and not for an earlier day, since that
 // money had already come or gone when someone counted.
 export const sinceCount = (count: { startsAt: Date; createdAt: Date }) => ({ date: { gte: count.startsAt }, createdAt: { gt: count.createdAt } });

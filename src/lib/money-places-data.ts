@@ -1,5 +1,5 @@
 import { dhakaISO } from "@/lib/dhaka-time";
-import { balanceOf, isMoneyPlace, MONEY_PLACES, PLACE_METHODS, sinceCount, withBalance, type Flow, type MoneyPlace } from "@/lib/money-places";
+import { balanceOf, countGap, isMoneyPlace, MONEY_PLACES, PLACE_METHODS, sinceCount, withBalance, type Flow, type MoneyPlace } from "@/lib/money-places";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -44,6 +44,25 @@ export async function getMoneyPlaces() {
   return {
     places, since,
     unplaced: { count: unplaced.reduce((sum, row) => sum + row._count._all, 0), incoming: side("INCOMING"), outgoing: side("OUTGOING") },
+  };
+}
+
+// Every count, newest first: who counted, what they found and how far that was from the app.
+export async function getMoneyCounts(limit: number) {
+  const [rows, total] = await Promise.all([
+    prisma.moneyCount.findMany({ orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit }),
+    prisma.moneyCount.count(),
+  ]);
+  const ids = [...new Set(rows.flatMap((row) => row.recordedByUserId ?? []))];
+  const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
+  const names = new Map(users.map((user) => [user.id, user.name]));
+  return {
+    total,
+    counts: rows.flatMap((row) => {
+      if (!isMoneyPlace(row.place)) return [];
+      const [counted, expected] = [Number(row.countedAmount), row.expectedAmount == null ? null : Number(row.expectedAmount)];
+      return [{ id: row.id, place: row.place, createdAt: row.createdAt, counted, expected, gap: countGap(counted, expected), by: names.get(row.recordedByUserId ?? "") ?? null }];
+    }),
   };
 }
 

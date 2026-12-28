@@ -24,9 +24,10 @@ async function refresh() {
 }
 
 // What someone found when counting. From here on that place's balance starts at this amount.
-// Admins only: a new count covers up whatever was missing (the audit log keeps the difference).
+// Anyone signed in may count, a manager too: a count cannot be changed or deleted, and the page
+// lists who counted and how far off the app it was, so a new count never hides missing money.
 export async function saveMoneyCount(formData: FormData): Promise<MoneyPlaceResult> {
-  const user = await requireAdmin();
+  const user = await requireCurrentUser();
   const counted: { place: MoneyPlace; amount: number }[] = [];
   for (const place of MONEY_PLACES) {
     const amount = parseCount(text(formData, place));
