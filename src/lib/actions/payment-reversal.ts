@@ -84,8 +84,8 @@ export async function reverseSalaryPayment(formData: FormData): Promise<PaymentR
 
 // Takes one mistaken utility payment back (the tenant's share, the company's share or the
 // extra paid over the bill). The bill's "paid so far" goes down by the part that counted
-// toward the bill, so it shows as owed again. Payments that came in through a printed rent
-// bill receipt are left alone, because that receipt records them too.
+// toward the bill, so it shows as owed again. If it came in through a printed rent bill's
+// receipt, that receipt's own tally goes down too.
 export async function reverseUtilityPayment(formData: FormData): Promise<PaymentReversalResult> {
   const user = await requireAdmin();
   const transactionId = str(formData, "transactionId");
@@ -100,11 +100,6 @@ export async function reverseUtilityPayment(formData: FormData): Promise<Payment
     if (!(UTILITY_PAYMENT_TYPES as readonly string[]).includes(payment.type) || !payment.utilityBillId) {
       return "notReversible" as const;
     }
-    if (payment.paymentReceiptId) {
-      const receipt = await tx.rentBillReceiptCheck.findUnique({ where: { receiptId: payment.paymentReceiptId }, select: { receiptId: true } });
-      if (receipt) return "notReversible" as const;
-    }
-
     // Extra money paid over the bill never counted toward its paid amount.
     if (payment.type !== "UTILITY_PROFIT_FROM_TENANT") {
       const bill = await tx.utilityBill.findUnique({
@@ -119,6 +114,10 @@ export async function reverseUtilityPayment(formData: FormData): Promise<Payment
       });
     }
     await tx.transaction.delete({ where: { id: transactionId } });
+    // A payment on a printed bill's receipt is taken off that receipt's tally too.
+    await removeFromReceiptCheck(tx, payment.paymentReceiptId, [
+      { id: payment.utilityBillId, utility: true, cents: Math.round(Number(payment.amount) * 100) },
+    ]);
     return { payment };
   }, { isolationLevel: "Serializable" });
 
