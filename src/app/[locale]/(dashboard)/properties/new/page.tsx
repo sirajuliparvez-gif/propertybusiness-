@@ -10,7 +10,7 @@ export default async function NewPropertyPage() {
   const owners = await getPropertyOwners();
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-1 flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-1 flex-col gap-4">
       <div className="flex items-center gap-2">
         <Button variant="ghost" size="icon-sm" render={<Link href="/properties" />} nativeButton={false}>
           <ArrowLeft className="size-4" />

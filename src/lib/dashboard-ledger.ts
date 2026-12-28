@@ -1,6 +1,7 @@
 import { dhakaNow, dhakaMonthKey, dhakaISO } from "@/lib/dhaka-time";
-import { buildRentLedger, pastDueEntries, totalOverdue, totalPastDue, isMonthPastDue, RENT_DUE_DAY, SALARY_DUE_DAY, LEDGER_START_MONTH, type ExistingRentPaymentRow } from "@/lib/rent-ledger";
+import { buildRentLedger, overdueEntries, pastDueEntries, totalOverdue, totalPastDue, isMonthPastDue, RENT_DUE_DAY, SALARY_DUE_DAY, LEDGER_START_MONTH, type ExistingRentPaymentRow } from "@/lib/rent-ledger";
 import { collectionRatePercent } from "@/lib/collection-rate";
+import { paymentMonthRange, previousPaymentMonth } from "@/lib/payment-month";
 import { rentTermsDueAmount, resolveRentTermsForMonth, type RentTerms, type EffectiveRentTerms } from "@/lib/rent-terms";
 
 export type DashboardLease = RentTerms & {
@@ -18,7 +19,27 @@ export type DashboardEmployee = {
   joinedAt: Date;
   salaryAmount: number;
   payments: ExistingRentPaymentRow[];
+  // The day a staff member was let go: nothing is added after that month, but what they are still
+  // owed stays owed.
+  leftOn?: Date | null;
 };
+
+export type FormerStaff = DashboardEmployee & { id: string; name: string; propertyId: string | null; propertyName: string | null; leftOn: Date };
+
+const salaryLedger = (employee: DashboardEmployee, now: Date) =>
+  buildRentLedger(employee.joinedAt, employee.salaryAmount, employee.payments, employee.leftOn ?? now, SALARY_DUE_DAY, now);
+
+// Every month still unpaid and past its deadline for staff who have left, for the dashboard's list.
+export function formerStaffDueRows(staff: FormerStaff[], now = dhakaNow()) {
+  return staff.flatMap((employee) => overdueEntries(salaryLedger(employee, now))
+    .filter((entry) => isMonthPastDue(entry.month, SALARY_DUE_DAY, now))
+    .map((entry) => ({
+      id: `former-${employee.id}-${entry.month}`,
+      employeeId: employee.id, employeeName: employee.name,
+      propertyId: employee.propertyId, propertyName: employee.propertyName,
+      month: entry.month, amount: entry.gap, dueDate: entry.dueDate,
+    })));
+}
 
 // Use the same ledger as the directory pages, including historical rate changes,
 // recorded snapshots and the cutover for unrecorded months. No UI-only history
@@ -77,19 +98,38 @@ export function departedLeaseDue(leases: DepartedLease[], now = dhakaNow()) {
   return { overdue, pastDue };
 }
 
+// How many tenancies the arrears page lists: rent still owed for a month before this one, tenants who
+// have left included. Same rule as buildRentArrearsReport, from the rows the dashboard already reads.
+export function rentArrearsCount(leases: (Omit<DepartedLease, "endedAt"> & { endedAt?: Date | null })[], now = dhakaNow()) {
+  const lastMonth = previousPaymentMonth(dhakaMonthKey(now));
+  return leases.filter((lease) => {
+    if (lease.payments.some((payment) => payment.month <= lastMonth && payment.dueAmount > payment.paidAmount)) return true;
+    // Left on a day nobody wrote down: only the months written count.
+    if (lease.endedAt === null) return false;
+    const startMonth = dhakaISO(lease.startDate).slice(0, 7);
+    const endMonth = lease.endedAt ? dhakaISO(lease.endedAt).slice(0, 7) : lastMonth;
+    const from = startMonth > LEDGER_START_MONTH ? startMonth : LEDGER_START_MONTH;
+    const to = endMonth < lastMonth ? endMonth : lastMonth;
+    if (from > to) return false;
+    const written = new Set(lease.payments.map((payment) => payment.month));
+    return paymentMonthRange(from, to, 600).some((month) =>
+      !written.has(month) && rentTermsDueAmount(resolveRentTermsForMonth(lease, lease.rentRates, month)) > 0);
+  }).length;
+}
+
 export function dashboardLedgerTotals(leases: DashboardLease[], employees: DashboardEmployee[], now = dhakaNow(), departedLeases: DepartedLease[] = []) {
   const departed = departedLeaseDue(departedLeases, now);
   let totalPastDueRent = departed.pastDue;
   let totalOverdueRent = departed.overdue;
   for (const lease of leases) {
-    const ledger = buildRentLedger(lease.startDate, (month) => rentTermsDueAmount(resolveRentTermsForMonth(lease, lease.rentRates, month)), lease.payments, now, RENT_DUE_DAY);
+    const ledger = buildRentLedger(lease.startDate, (month) => rentTermsDueAmount(resolveRentTermsForMonth(lease, lease.rentRates, month)), lease.payments, now, RENT_DUE_DAY, now);
     totalPastDueRent += totalPastDue(ledger);
     totalOverdueRent += totalOverdue(ledger);
   }
   let totalPastDuePayroll = 0;
   let totalOverduePayroll = 0;
   for (const employee of employees) {
-    const ledger = buildRentLedger(employee.joinedAt, employee.salaryAmount, employee.payments, now, SALARY_DUE_DAY);
+    const ledger = salaryLedger(employee, now);
     totalPastDuePayroll += totalPastDue(ledger);
     totalOverduePayroll += totalOverdue(ledger);
   }
@@ -136,7 +176,7 @@ export function dashboardRentCollection(leases: DashboardLease[], month: string,
 // tab showed 4 when dozens owed). Oldest first; `tenantCount` is how many tenants owe.
 export function dashboardRentDueRows(leases: DashboardLease[], now = dhakaNow()) {
   const rows = leases.flatMap((lease) => {
-    const ledger = buildRentLedger(lease.startDate, (month) => rentTermsDueAmount(resolveRentTermsForMonth(lease, lease.rentRates, month)), lease.payments, now, RENT_DUE_DAY);
+    const ledger = buildRentLedger(lease.startDate, (month) => rentTermsDueAmount(resolveRentTermsForMonth(lease, lease.rentRates, month)), lease.payments, now, RENT_DUE_DAY, now);
     return pastDueEntries(ledger).map((entry) => ({
       id: entry.rentPaymentId ?? `due-${lease.id}-${entry.month}`,
       tenantLeaseId: lease.id,
@@ -153,4 +193,22 @@ export function dashboardRentDueRows(leases: DashboardLease[], now = dhakaNow())
     }));
   }).sort((a, b) => a.month.localeCompare(b.month) || b.amount - a.amount);
   return { rows, tenantCount: new Set(rows.map((row) => row.tenantLeaseId)).size };
+}
+
+// One line per tenant and shop instead of one per month: the total owed, how many months, and the
+// oldest of them (the one to collect first). Longest waiting first.
+export function groupRentDueRows(rows: ReturnType<typeof dashboardRentDueRows>["rows"]) {
+  const groups = new Map<string, (typeof rows)[number] & { lastMonth: string; monthCount: number }>();
+  for (const row of rows) {
+    const group = groups.get(row.tenantLeaseId);
+    if (!group) {
+      groups.set(row.tenantLeaseId, { ...row, lastMonth: row.month, monthCount: 1 });
+      continue;
+    }
+    group.amount += row.amount;
+    group.monthCount += 1;
+    if (row.month < group.month) Object.assign(group, { id: row.id, month: row.month, dueDate: row.dueDate, dueAmount: row.dueAmount, paidAmount: row.paidAmount });
+    if (row.month > group.lastMonth) group.lastMonth = row.month;
+  }
+  return [...groups.values()].sort((a, b) => a.month.localeCompare(b.month) || b.amount - a.amount);
 }

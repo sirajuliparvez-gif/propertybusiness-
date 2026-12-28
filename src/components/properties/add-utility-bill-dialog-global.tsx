@@ -6,11 +6,12 @@ import type { UtilityType } from "@/generated/prisma/client";
 import { utilityBillTypes } from "@/lib/utility-bill-defaults";
 
 import { dhakaTodayISO } from "@/lib/dhaka-time";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "@/i18n/navigation";
 import { Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -52,7 +53,7 @@ export function AddUtilityBillDialogGlobal({
 }) {
   const t = useTranslations("Properties");
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit(t("utilityBillAddedToast"));
   const [type, setType] = useState<UtilityType>("ELECTRICITY");
   // No property is pre-selected: defaulting to the first one let a bill go to the wrong market unnoticed.
   const [propertyId, setPropertyId] = useState("");
@@ -151,7 +152,7 @@ export function AddUtilityBillDialogGlobal({
         if (!next && dismissTo) router.replace(dismissTo, { scroll: false });
       }}
     >
-      <DialogTrigger render={<Button size="sm" />}>
+      <DialogTrigger render={<Button size="sm" variant="outline" />}>
         <Plus className="size-3.5" />
         {t("addUtilityBill")}
       </DialogTrigger>
@@ -160,8 +161,7 @@ export function AddUtilityBillDialogGlobal({
           <DialogTitle>{t("addUtilityBill")}</DialogTitle>
         </DialogHeader>
         <form
-          action={(formData: FormData) => startTransition(async () => {
-            const result = await addUtilityBill(formData);
+          onSubmit={onSubmit(addUtilityBill, (result) => {
             if (result && !result.ok) toast.error(t(result.error === "billChanged" ? "invoiceBillChanged" : result.error));
           })}
           className="grid gap-3 sm:grid-cols-2"

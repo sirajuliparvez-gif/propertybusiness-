@@ -1,8 +1,9 @@
 "use client";
 
 import { dhakaTodayISO } from "@/lib/dhaka-time";
-import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useId, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { toast } from "sonner";
 import { Loader2, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,41 +25,54 @@ import {
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
 import { recordOwnerRentPayment } from "@/lib/actions/owner-lease";
+import { formatTaka, monthLabel } from "@/lib/format";
 import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 const WHOLE_PROPERTY = "WHOLE_PROPERTY";
 
+// Pays a market's owner for one month. Opened from the market-owner rent page and the market's own page.
 export function RecordOwnerRentPaymentDialog({
   propertyId,
-  ownerLeaseAgreementId,
-  defaultAmount,
-  units,
+  marketName,
+  owedMonths,
+  defaultMonth,
+  units = [],
+  prominent = false,
+  linkLabel,
 }: {
   propertyId: string;
-  ownerLeaseAgreementId: string;
-  defaultAmount: number;
-  units: { id: string; label: string; unitTypeLabel: string; ownerRentAmount: number | null }[];
+  marketName: string;
+  // Months still owing, oldest first. Nothing owed: no button.
+  owedMonths: { month: string; left: number }[];
+  defaultMonth?: string;
+  units?: { id: string; label: string; unitTypeLabel: string; ownerRentAmount: number | null }[];
+  prominent?: boolean;
+  // Opens from this line of text instead of the pay button.
+  linkLabel?: string;
 }) {
   const t = useTranslations("Properties");
+  const locale = useLocale();
   const { isPending, onSubmit } = useSafeSubmit();
   const [method, setMethod] = useState("CASH");
   const [unitId, setUnitId] = useState(WHOLE_PROPERTY);
-  const [amount, setAmount] = useState(defaultAmount ? String(defaultAmount) : "");
+  const [pickedMonth, setPickedMonth] = useState("");
+  const [amount, setAmount] = useState("");
   const [open, setOpen] = useState(false);
   // One number per opening of the form, so the same payment cannot be saved twice.
   const [requestId, setRequestId] = useState("");
+  const monthLabelId = useId();
   const todayValue = dhakaTodayISO();
+  const startMonth = owedMonths.find((m) => m.month === defaultMonth) ?? owedMonths.at(-1);
+  // The list can change under an open form (a month gets paid); never keep a month that is gone.
+  const picked = owedMonths.find((m) => m.month === pickedMonth) ?? startMonth;
 
-  function handleUnitChange(v: string | null) {
-    const next = v ?? WHOLE_PROPERTY;
-    setUnitId(next);
-    if (next === WHOLE_PROPERTY) {
-      setAmount(defaultAmount ? String(defaultAmount) : "");
-    } else {
-      const unit = units.find((u) => u.id === next);
-      setAmount(unit?.ownerRentAmount != null ? String(unit.ownerRentAmount) : "");
-    }
+  function fillAmount(left: number, unit: string) {
+    const unitRent = units.find((u) => u.id === unit)?.ownerRentAmount;
+    if (unit === WHOLE_PROPERTY) setAmount(String(left));
+    else setAmount(unitRent ? String(Math.min(unitRent, left)) : "");
   }
+
+  if (!picked || !startMonth) return null;
 
   return (
     <Dialog
@@ -68,33 +82,72 @@ export function RecordOwnerRentPaymentDialog({
         if (next) {
           setRequestId(crypto.randomUUID());
           setUnitId(WHOLE_PROPERTY);
-          setAmount(defaultAmount ? String(defaultAmount) : "");
+          setPickedMonth(startMonth.month);
+          fillAmount(startMonth.left, WHOLE_PROPERTY);
         }
       }}
     >
-      <DialogTrigger render={<Button variant="outline" size="sm" />}>
-        <Wallet className="size-3.5" />
-        {t("recordRentPayment")}
-      </DialogTrigger>
+      {linkLabel ? (
+        <DialogTrigger
+          render={<Button variant="link" className="h-auto justify-start p-0 text-left text-xs font-normal whitespace-normal text-destructive underline decoration-destructive/40 max-md:py-1.5" />}
+        >
+          {linkLabel}
+        </DialogTrigger>
+      ) : (
+        <DialogTrigger render={<Button variant={prominent ? "default" : "outline"} size="sm" className={prominent ? "max-md:h-9 max-md:px-3" : undefined} />}>
+          <Wallet className="size-3.5" />
+          {t("ownerRentPayButton")}
+        </DialogTrigger>
+      )}
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t("recordRentPayment")}</DialogTitle>
+          <DialogTitle>{t("ownerRentPayTitle", { market: marketName })}</DialogTitle>
         </DialogHeader>
         <form
-          onSubmit={onSubmit(recordOwnerRentPayment, () => setOpen(false))}
+          onSubmit={onSubmit(recordOwnerRentPayment, () => {
+            setOpen(false);
+            toast.success(t("ownerPaymentRecordedToast"));
+          })}
           className="grid gap-3 sm:grid-cols-2"
         >
           <input type="hidden" name="propertyId" value={propertyId} />
           <input type="hidden" name="paymentRequestId" value={requestId} />
-          <input type="hidden" name="ownerLeaseAgreementId" value={ownerLeaseAgreementId} />
+          <input type="hidden" name="billingMonth" value={picked.month} />
           <input type="hidden" name="method" value={method} />
           <input type="hidden" name="unitId" value={unitId === WHOLE_PROPERTY ? "" : unitId} />
+
+          <div className="sm:col-span-2">
+            <p id={monthLabelId} className="mb-1.5 text-xs font-medium text-muted-foreground">{t("rentMonthFilter")}</p>
+            <div className="grid max-h-44 grid-cols-3 gap-1.5 overflow-y-auto" role="radiogroup" aria-labelledby={monthLabelId}>
+              {owedMonths.map((m) => (
+                <Button
+                  key={m.month}
+                  type="button"
+                  role="radio"
+                  aria-checked={picked.month === m.month}
+                  variant={picked.month === m.month ? "default" : "outline"}
+                  className="h-auto min-h-11 flex-col gap-0 px-1 py-1.5 text-xs whitespace-normal"
+                  onClick={() => {
+                    setPickedMonth(m.month);
+                    fillAmount(m.left, unitId);
+                  }}
+                >
+                  <span>{monthLabel(m.month, locale)}</span>
+                  <span className="font-mono tabular-nums">{formatTaka(m.left)}</span>
+                </Button>
+              ))}
+            </div>
+          </div>
 
           {units.length > 0 ? (
             <FormField label={t("unitOptional")} htmlFor="ownerPaymentUnit" className="sm:col-span-2">
               <Select
                 value={unitId}
-                onValueChange={handleUnitChange}
+                onValueChange={(v) => {
+                  const next = v ?? WHOLE_PROPERTY;
+                  setUnitId(next);
+                  fillAmount(picked.left, next);
+                }}
                 items={[
                   { value: WHOLE_PROPERTY, label: t("wholeProperty") },
                   ...units.map((u) => ({ value: u.id, label: `${u.label} · ${u.unitTypeLabel}` })),
@@ -115,13 +168,16 @@ export function RecordOwnerRentPaymentDialog({
             </FormField>
           ) : null}
 
-          <FormField label={t("amount")} htmlFor="ownerPaymentAmount" required>
+          <FormField label={t("amount")} htmlFor="ownerPaymentAmount" required className="sm:col-span-2">
             <Input
               id="ownerPaymentAmount"
               name="amount"
               type="number"
+              inputMode="decimal"
+              className="h-11 font-mono text-xl font-semibold tabular-nums md:text-xl"
               step="any"
               min={0}
+              max={picked.left}
               required
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
@@ -131,9 +187,7 @@ export function RecordOwnerRentPaymentDialog({
             <Input id="ownerPaymentDate" name="date" type="date" max={dhakaTodayISO()} defaultValue={todayValue} required />
           </FormField>
 
-          <p className="text-xs text-muted-foreground sm:col-span-2">{t("ownerPayNowHint")}</p>
-
-          <FormField label={t("paymentMethod")} htmlFor="ownerPaymentMethod" className="sm:col-span-2">
+          <FormField label={t("paymentMethod")} htmlFor="ownerPaymentMethod">
             <Select
               value={method}
               onValueChange={(v) => setMethod(v ?? "NONE")}
@@ -160,13 +214,15 @@ export function RecordOwnerRentPaymentDialog({
             </Select>
           </FormField>
 
+          <p className="text-xs text-muted-foreground sm:col-span-2">{t("ownerRentPayHint")}</p>
+
           <DialogFooter className="sm:col-span-2">
             <DialogClose render={<Button type="button" variant="outline" />}>
               {t("cancel")}
             </DialogClose>
             <Button type="submit" disabled={isPending}>
               {isPending ? <Loader2 className="size-4 animate-spin" /> : null}
-              {t("save")}
+              {Number(amount) > 0 ? t("ownerRentPaySave", { amount: formatTaka(Number(amount)) }) : t("save")}
             </Button>
           </DialogFooter>
         </form>

@@ -22,13 +22,6 @@ import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Dialog,
   DialogClose,
   DialogContent,
@@ -42,6 +35,8 @@ import { formatTaka, formatDate } from "@/lib/format";
 import { applyUtilityBillInstallment, remainingAmount } from "@/lib/payment-progress";
 import { paymentMethodLabel } from "@/lib/payment-method";
 import { cn } from "@/lib/utils";
+import { MoreFilters } from "@/components/properties/more-filters";
+import { RowMenu } from "@/components/properties/row-menu";
 import { payUtilityBill } from "@/lib/actions/utility-bills";
 import { EditUtilityBillDialog } from "@/components/properties/edit-utility-bill-dialog";
 import { DeleteUtilityBillButton } from "@/components/properties/delete-utility-bill-button";
@@ -63,7 +58,8 @@ export type UtilityBillRow = {
   paidAmount: number;
   status: "PAID" | "UNPAID" | "PARTIAL";
   paidByCompany: boolean;
-  paymentMethod: PaymentMethod | null;
+  // One way, or several joined ("BANK+CASH").
+  paymentMethod: string | null;
   // How this bill's paidAmount actually broke down once settled — 0/0 while
   // still UNPAID. Lets the table show "tenant paid X, company covered Y"
   // instead of a single ambiguous total.
@@ -134,7 +130,10 @@ export function PayUtilityBillButton({
   billLabel?: string;
 }) {
   const t = useTranslations("Properties");
-  const { isPending, onSubmit } = useSafeSubmit();
+  const { isPending, onSubmit } = useSafeSubmit((formData) =>
+    Number(formData.get("tenantAmount")) > 0
+      ? t("utilityBillSavedToast", { amount: formatTaka(Number(formData.get("tenantAmount"))) })
+      : t("utilityBillPaidToast"));
   const [method, setMethod] = useState<PaymentMethod>("CASH");
   const remaining = remainingAmount(amount, paidAmount);
   // Water is company policy: always the company's own cost, tenant never
@@ -376,7 +375,6 @@ export function UtilityBillsTable({
   const totalUnpaid = byPropertyAndDate
     .filter((b) => b.status !== "PAID")
     .reduce((sum, b) => sum + Math.max(0, b.amount - b.paidAmount), 0);
-  const leadingColSpan = showPropertyColumn ? 5 : 4;
 
   return (
     <div className="flex flex-col gap-3">
@@ -413,58 +411,8 @@ export function UtilityBillsTable({
               />
             </InputGroup>
           ) : null}
-          <Input
-            type="date"
-            value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
-            aria-label={t("dateRangeFrom")}
-            className="h-8 w-36 text-xs"
-          />
-          <span className="text-xs text-muted-foreground">–</span>
-          <Input
-            type="date"
-            value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
-            aria-label={t("dateRangeTo")}
-            className="h-8 w-36 text-xs"
-          />
-          {dateFrom || dateTo ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-8 px-2 text-xs"
-              onClick={() => {
-                setDateFrom("");
-                setDateTo("");
-              }}
-            >
-              {t("clearDateRange")}
-            </Button>
-          ) : null}
-
-          {showPropertyColumn && properties.length > 0 ? (
-          <Select
-            value={propertyFilter}
-            onValueChange={(v) => setPropertyFilter(v ?? ALL_PROPERTIES)}
-            items={[
-              { value: ALL_PROPERTIES, label: t("allProperties") },
-              ...properties.map((p) => ({ value: p.id, label: p.name })),
-            ]}
-          >
-            <SelectTrigger className="h-8 w-48 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_PROPERTIES}>{t("allProperties")}</SelectItem>
-              {properties.map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  {p.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          ) : null}
+          <MoreFilters from={dateFrom} to={dateTo} onDates={(from, to) => { setDateFrom(from); setDateTo(to); }}
+            place={propertyFilter} onPlace={setPropertyFilter} allPlace={ALL_PROPERTIES} places={properties} />
         </div>
       </div>
 
@@ -483,7 +431,7 @@ export function UtilityBillsTable({
               <TableHead>{t("status")}</TableHead>
               <TableHead className="hidden xl:table-cell">{t("utilityPrintedOn")}</TableHead>
               <TableHead className="hidden xl:table-cell">{t("utilityReceivedOn")}</TableHead>
-              <TableHead className="text-right">{t("actions")}</TableHead>
+              <TableHead className="sticky right-0 bg-background text-right">{t("actions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -553,20 +501,8 @@ export function UtilityBillsTable({
                 </TableCell>
                 <TableCell className="hidden font-mono text-muted-foreground xl:table-cell">{b.printedAt ? formatDate(b.printedAt, locale) : "—"}</TableCell>
                 <TableCell className="hidden font-mono text-muted-foreground xl:table-cell">{b.receivedAt ? formatDate(b.receivedAt, locale) : "—"}</TableCell>
-                <TableCell className="text-right">
+                <TableCell className="sticky right-0 bg-background text-right shadow-[inset_0_-1px_0_var(--border)]">
                   <div className="flex items-center justify-end gap-1.5">
-                    <Button
-                      variant="outline"
-                      size="icon-sm"
-                      title={t("invoicePrint")}
-                      render={<Link href={utilityInvoiceHref(b)} />}
-                      nativeButton={false}
-                      className="border-primary/40 text-primary hover:bg-primary/10"
-                    >
-                      <Printer className="size-3.5" />
-                      <span className="sr-only">{t("invoicePrint")}</span>
-                    </Button>
-                    {b.type === "SERVICE_TAX" ? null : <EditUtilityBillDialog bill={b} returnTo={rowReturnTo} />}
                     {allowPayment && b.status !== "PAID" ? (
                       <PayUtilityBillButton
                         billId={b.id}
@@ -576,9 +512,13 @@ export function UtilityBillsTable({
                         paidAmount={b.paidAmount}
                         paidByCompany={b.paidByCompany}
                         returnTo={rowReturnTo}
-                        iconOnly={showPropertyColumn}
                       />
                     ) : null}
+                    <RowMenu>
+                    <Button variant="ghost" render={<Link href={utilityInvoiceHref(b)} />} nativeButton={false}>
+                      <Printer className="size-3.5" />{t("invoicePrint")}
+                    </Button>
+                    {b.type === "SERVICE_TAX" ? null : <EditUtilityBillDialog bill={b} returnTo={rowReturnTo} labelled />}
                     {b.status !== "PAID" ? (
                       <DeleteUtilityBillButton
                         serviceTax={b.type === "SERVICE_TAX"}
@@ -586,8 +526,10 @@ export function UtilityBillsTable({
                         propertyId={b.propertyId}
                         paidAmount={b.paidAmount}
                         returnTo={rowReturnTo}
+                        labelled
                       />
                     ) : null}
+                    </RowMenu>
                   </div>
                 </TableCell>
               </TableRow>
@@ -596,15 +538,16 @@ export function UtilityBillsTable({
           </TableBody>
           <TableFooter>
             <TableRow>
-              <TableCell colSpan={leadingColSpan} className="text-right text-muted-foreground">
+              <TableCell className="hidden xl:table-cell" />
+              <TableCell colSpan={showPropertyColumn ? 4 : 3} className="text-right text-muted-foreground">
                 {t("totalUnpaid")}
               </TableCell>
               <TableCell className="text-right font-mono font-semibold tabular-nums">
                 {formatTaka(totalUnpaid, unpaidOnly ? 2 : 0)}
               </TableCell>
               <TableCell />
-              <TableCell />
-              <TableCell />
+              <TableCell className="hidden xl:table-cell" />
+              <TableCell className="hidden xl:table-cell" />
               <TableCell />
             </TableRow>
           </TableFooter>

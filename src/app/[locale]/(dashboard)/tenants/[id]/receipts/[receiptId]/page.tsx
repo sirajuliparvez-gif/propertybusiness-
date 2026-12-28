@@ -13,7 +13,7 @@ import { requireCurrentUser } from "@/lib/auth/session";
 import type { ReceiptCheckLine } from "@/lib/invoice-payment";
 import { dhakaISO, dhakaTodayISO } from "@/lib/dhaka-time";
 import { getCombinedRentDue } from "@/lib/combined-rent-data";
-import { groupReceiptLines, joinUnits } from "@/lib/combined-rent";
+import { groupReceiptLines, joinUnits, mergeSplitEntries, receivedByMethod } from "@/lib/combined-rent";
 import { sortByUnitLabel } from "@/lib/unit-label-key";
 
 export default async function MoneyReceiptPage({ params, searchParams }: {
@@ -36,7 +36,7 @@ export default async function MoneyReceiptPage({ params, searchParams }: {
     },
     orderBy: { id: "asc" },
     select: {
-      id: true, amount: true, date: true, method: true, type: true, createdAt: true,
+      id: true, amount: true, date: true, method: true, notes: true, type: true, createdAt: true,
       rentPaymentId: true, utilityBillId: true,
       rentPayment: { select: { month: true, dueAmount: true } },
       utilityBill: { select: { month: true, type: true, unitId: true, meterLabel: true, amount: true } },
@@ -79,7 +79,8 @@ export default async function MoneyReceiptPage({ params, searchParams }: {
   })).map((b) => b.unitId));
   const meterName = (b: { type: string; unitId: string | null; meterLabel: string | null }) =>
     b.meterLabel ?? (b.type === "ELECTRICITY" && multiMeterUnits.has(b.unitId) ? t("meterFirstName") : null);
-  const lines = entries.map((entry) => ({
+  // A month paid partly in cash and partly by bank is still one line on the receipt.
+  const lines = mergeSplitEntries(entries.map((entry) => ({ ...entry, amount: Number(entry.amount) })), dhakaISO).map((entry) => ({
     ...entry,
     label: entry.type === "DOWNPAYMENT_RECEIVED_FROM_TENANT" ? t("rentBillAdvanceLabel")
       : entry.utilityBill ? utilityLabels[entry.utilityBill.type] + (meterName(entry.utilityBill) ? ` · ${meterName(entry.utilityBill)}` : "")
@@ -92,12 +93,12 @@ export default async function MoneyReceiptPage({ params, searchParams }: {
   const units = sortByUnitLabel([...new Set(entries.map((entry) => entry.tenantLease?.unit.label ?? ""))], (label) => label);
   const several = units.length > 1;
   const receiptLines = several
-    ? groupReceiptLines(lines.map((line) => ({ ...line, amount: Number(line.amount), unit: line.tenantLease?.unit.label ?? "" })), dhakaISO)
-    : lines.map((line) => ({ ...line, amount: Number(line.amount), units: [] as string[] }));
-  // When one total covers several units, list everything those units still owe (rent and bills up to
+    ? groupReceiptLines(lines.map((line) => ({ ...line, unit: line.tenantLease?.unit.label ?? "" })), dhakaISO)
+    : lines.map((line) => ({ ...line, units: [] as string[] }));
+  // Right after taking money, or when one total covers several units, list everything still owed (rent and bills up to
   // this month), including months and charges that were not collected this time.
   const today = dhakaTodayISO();
-  const owing = several ? (await getCombinedRentDue(id))?.lines.filter((line) => line.month <= today.slice(0, 7)) ?? [] : [];
+  const owing = several || from === "together" ? (await getCombinedRentDue(id))?.lines.filter((line) => line.month <= today.slice(0, 7)) ?? [] : [];
   const stillDue = owing.map((line) => ({
     key: line.billId ?? `${line.leaseId}|${line.month}`,
     unit: line.unitLabel,
@@ -106,6 +107,7 @@ export default async function MoneyReceiptPage({ params, searchParams }: {
     remaining: line.remainingCents / 100,
   }));
   const stillDueTotal = stillDue.reduce((sum, line) => sum + Math.round(line.remaining * 100), 0) / 100;
+  const byMethod = receivedByMethod(entries.map((entry) => ({ method: entry.method, reference: entry.notes, amount: Number(entry.amount) })));
   const total = entries.slice(1).reduce((sum, entry) => sum.plus(entry.amount), first.amount);
   const selectedMonth = isPaymentMonth(month) ? `?month=${month}` : "";
   const rentScope = tenant === "1" ? `${selectedMonth ? "&" : "?"}tenant=${encodeURIComponent(id)}` : "";
@@ -189,8 +191,17 @@ export default async function MoneyReceiptPage({ params, searchParams }: {
         <div className="flex break-inside-avoid items-center justify-between gap-3 rounded-md border bg-muted/30 px-3 py-2">
           <div>
             <p className="font-semibold">{t("receiptTotalReceived")}</p>
-            {first.method && entries.every(({ method }) => method === first.method) ? (
-              <p className="text-xs text-muted-foreground">{paymentMethodLabel(t, first.method)}</p>
+            {byMethod.length === 1 && entries.every(({ method }) => method) ? (
+              <p className="text-xs text-muted-foreground">{[paymentMethodLabel(t, byMethod[0].method), byMethod[0].reference].filter(Boolean).join(" · ")}</p>
+            ) : byMethod.length > 1 ? (
+              <ul className="mt-0.5 text-xs text-muted-foreground" data-testid="receipt-methods">
+                {byMethod.map((way) => (
+                  <li key={`${way.method}|${way.reference}`}>
+                    {paymentMethodLabel(t, way.method)} <span className="font-medium tabular-nums text-foreground">{formatTaka(way.amount, 2)}</span>
+                    {way.reference ? ` · ${way.reference}` : ""}
+                  </li>
+                ))}
+              </ul>
             ) : null}
           </div>
           <strong className="text-xl tabular-nums" data-testid="receipt-total">{formatTaka(Number(total), 2)}</strong>

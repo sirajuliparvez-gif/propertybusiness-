@@ -74,6 +74,8 @@ export function RecordTenantRentPaymentDialog({
   arrearsPeriod,
   collectionBalance,
   deductFromAdvance = false,
+  leaseStartMonth,
+  primary = false,
 }: {
   fixedBillingMonth?: string;
   propertyId: string;
@@ -114,6 +116,10 @@ export function RecordTenantRentPaymentDialog({
   // Only "take this month's rent out of the advance": its own button on the tenant's page, kept
   // apart from taking money so the two are not mixed up.
   deductFromAdvance?: boolean;
+  // First month this tenant owes rent for: earlier months cannot be chosen.
+  leaseStartMonth?: string;
+  // A full-size filled button: the main action of a page.
+  primary?: boolean;
 }) {
   const t = useTranslations("Properties");
   const locale = useLocale();
@@ -129,7 +135,9 @@ export function RecordTenantRentPaymentDialog({
   const [mode, setMode] = useState<Mode>(deductFromAdvance ? "downpaymentAdjustment" : arrearsPeriod ? "overdue" : monthSettled && !initialBillingMonth ? "advance" : "cash");
   const [method, setMethod] = useState("CASH");
   const [paymentDate, setPaymentDate] = useState(todayValue);
-  const [billingMonth, setBillingMonth] = useState(initialBillingMonth ?? todayValue.slice(0, 7));
+  // A lease that starts later has no rent before its first month, so that is the month to begin with.
+  const latestMonth = leaseStartMonth && leaseStartMonth > todayValue.slice(0, 7) ? leaseStartMonth : todayValue.slice(0, 7);
+  const [billingMonth, setBillingMonth] = useState(initialBillingMonth ?? latestMonth);
   const fallbackTerms = { monthlyRentAmount, serviceChargeType, serviceChargeValue };
   const termsForMonth = (month: string) => resolveRentTermsForMonth(fallbackTerms, rentRates, month);
   const dueForMonth = (month: string) => rentTermsDueAmount(termsForMonth(month));
@@ -146,7 +154,9 @@ export function RecordTenantRentPaymentDialog({
     const recorded = paymentProgress.find((payment) => payment.month === month);
     return recorded ? Math.max(0, recorded.dueAmount - recorded.paidAmount) : dueForMonth(month);
   };
-  const [amount, setAmount] = useState(String((deductFromAdvance ? Math.min(dueAmount, currentDownpaymentBalance)
+  // What can come out of the advance for a month: never more than is owed, nor than is left.
+  const advanceForMonth = (month: string) => Math.min(remainingForMonth(month), currentDownpaymentBalance);
+  const [amount, setAmount] = useState(String((deductFromAdvance ? advanceForMonth(billingMonth)
     : collectionBalance ?? remainingForMonth(billingMonth)) || ""));
   const [startMonth, setStartMonth] = useState(todayValue.slice(0, 7));
   const [monthsCount, setMonthsCount] = useState("3");
@@ -284,7 +294,7 @@ export function RecordTenantRentPaymentDialog({
     setMode(next);
     setAmount(
       next === "downpaymentAdjustment"
-        ? String(Math.min(dueAmount, currentDownpaymentBalance))
+        ? String(advanceForMonth(billingMonth) || "")
         : String(remainingForMonth(billingMonth) || "")
     );
   }
@@ -390,8 +400,8 @@ export function RecordTenantRentPaymentDialog({
           ) : (
             <Button
               type="button"
-              variant="outline"
-              size={iconOnly ? "icon-sm" : "sm"}
+              variant={primary ? "default" : "outline"}
+              size={iconOnly ? "icon-sm" : primary ? "default" : "sm"}
               title={iconOnly ? (triggerLabel ?? t("collectRent")) : undefined}
             />
           )
@@ -489,9 +499,11 @@ export function RecordTenantRentPaymentDialog({
                     toast.error(t("overdueInvalidPayment"));
                   }
                 } else if (mode === "advance") {
-                  await recordAdvanceRentPayment(formData);
+                  const result = await recordAdvanceRentPayment(formData);
+                  if (result?.reason === "beforeLeaseStart") toast.error(t("rentBeforeLeaseStart"));
                 } else {
-                  await recordTenantRentPayment(formData);
+                  const result = await recordTenantRentPayment(formData);
+                  if (result?.reason === "beforeLeaseStart") toast.error(t("rentBeforeLeaseStart"));
                 }
                 } catch (error) {
                   if (error && typeof error === "object" && "digest" in error) throw error;
@@ -552,13 +564,14 @@ export function RecordTenantRentPaymentDialog({
                   id="rentBillingMonth"
                   name="billingMonth"
                   type="month"
-                  max={todayValue.slice(0, 7)}
+                  min={leaseStartMonth}
+                  max={latestMonth}
                   readOnly={hasUtilityDraft}
                   required
                   value={billingMonth}
                   onChange={(e) => {
                     setBillingMonth(e.target.value);
-                    setAmount(String(remainingForMonth(e.target.value) || ""));
+                    setAmount(String((mode === "downpaymentAdjustment" ? advanceForMonth(e.target.value) : remainingForMonth(e.target.value)) || ""));
                   }}
                 />
                 <p className="mt-1 text-xs text-muted-foreground">{t("billingMonthHint")}</p>

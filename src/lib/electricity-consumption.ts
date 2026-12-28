@@ -2,9 +2,10 @@
 // without changing how later readings are chained.
 export function electricityAmountAtRate(units: number | null, unitRate: string) {
   const rate = Number(unitRate);
-  const total = (units ?? 0) * rate;
-  if (units == null || units <= 0 || rate <= 0 || !Number.isFinite(total)) return "";
-  const rounded = total.toFixed(2);
+  // 91.5 × 18.13 is 1658.895, which a computer holds as 1658.89499…; tidy that up before rounding.
+  const paisa = Number(((units ?? 0) * rate * 100).toFixed(5));
+  if (units == null || units <= 0 || rate <= 0 || !Number.isFinite(paisa)) return "";
+  const rounded = (Math.round(paisa) / 100).toFixed(2);
   return Number(rounded) > 0 ? rounded : "";
 }
 

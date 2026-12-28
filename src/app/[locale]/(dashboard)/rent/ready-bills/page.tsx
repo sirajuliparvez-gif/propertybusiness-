@@ -1,7 +1,6 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { ReadyBillsPrint } from "@/components/properties/ready-bills-print";
 import { requireCurrentUser } from "@/lib/auth/session";
-import { dhakaNow } from "@/lib/dhaka-time";
 import { formatDate, monthLabel } from "@/lib/format";
 import { getReadyBills } from "@/lib/ready-bills-data";
 
@@ -37,7 +36,7 @@ export default async function ReadyBillsPage({ searchParams }: {
       header={{
         brand: nav("brand"),
         title: t("cashMemoRentTitle"),
-        date: formatDate(dhakaNow(), locale),
+        date: formatDate(new Date(), locale),
         companyAddress: t("cashMemoCompanyAddress"),
         companyPhone: t("cashMemoCompanyPhone"),
         labels: {

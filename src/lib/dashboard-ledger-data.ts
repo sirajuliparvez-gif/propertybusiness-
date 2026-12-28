@@ -4,14 +4,15 @@ import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { dhakaNow } from "@/lib/dhaka-time";
 import { numericRentRates } from "@/lib/rent-terms";
-import { dashboardLedgerTotals, dashboardRentCollection, type DashboardLease, type DashboardEmployee, type DepartedLease } from "@/lib/dashboard-ledger";
+import { dashboardLedgerTotals, dashboardRentCollection, type DashboardLease, type DashboardEmployee, type DepartedLease, type FormerStaff } from "@/lib/dashboard-ledger";
 import { LEDGER_START_MONTH } from "@/lib/rent-ledger";
 
 // The first day of the ledger's first month, Bangladesh time (UTC+6), for move-out filters.
 const LEDGER_START_DATE = new Date(`${LEDGER_START_MONTH}-01T00:00:00+06:00`);
 
 // One request-scoped read shared by outstanding balances, forecasts and the
-// mobile rent summary. Active accounts, plus rent still owed by tenants who moved out.
+// mobile rent summary. Active accounts, plus rent still owed by tenants who moved out and
+// salary still owed to staff who left.
 export const getDashboardLedgerData = cache(async function getDashboardLedgerData() {
   const [leaseRows, departedRows, employeeRows] = await Promise.all([
     prisma.tenantLease.findMany({
@@ -43,8 +44,10 @@ export const getDashboardLedgerData = cache(async function getDashboardLedgerDat
       },
     }),
     prisma.employee.findMany({
-      where: { status: "ACTIVE" },
+      // Staff who have left are still owed whatever was unpaid up to the month they left.
+      where: { status: { in: ["ACTIVE", "TERMINATED"] } },
       select: {
+        id: true, name: true, status: true, terminatedAt: true, propertyId: true, property: { select: { name: true } },
         joinedAt: true, salaryAmount: true,
         payrollRecords: { select: { id: true, month: true, dueDate: true, dueAmount: true, amountPaid: true, status: true, paidAt: true } },
       },
@@ -60,6 +63,7 @@ export const getDashboardLedgerData = cache(async function getDashboardLedgerDat
   }));
   const employees: DashboardEmployee[] = employeeRows.map((employee) => ({
     joinedAt: employee.joinedAt, salaryAmount: Number(employee.salaryAmount),
+    leftOn: employee.status === "ACTIVE" ? null : employee.terminatedAt,
     payments: employee.payrollRecords.map((payment) => ({
       id: payment.id, month: payment.month, dueDate: payment.dueDate, paidAt: payment.paidAt,
       dueAmount: Number(payment.dueAmount ?? payment.amountPaid), paidAmount: Number(payment.amountPaid),
@@ -73,7 +77,11 @@ export const getDashboardLedgerData = cache(async function getDashboardLedgerDat
     rentRates: numericRentRates(lease.rentRates),
     payments: lease.rentPayments.map((payment) => ({ ...payment, dueAmount: Number(payment.dueAmount), paidAmount: Number(payment.paidAmount) })),
   }));
-  return { leases, totals: dashboardLedgerTotals(leases, employees, dhakaNow(), departed) };
+  const formerStaff: FormerStaff[] = employeeRows.flatMap((employee, index) => {
+    const { leftOn } = employees[index];
+    return leftOn ? [{ ...employees[index], leftOn, id: employee.id, name: employee.name, propertyId: employee.propertyId, propertyName: employee.property?.name ?? null }] : [];
+  });
+  return { leases, departed, formerStaff, totals: dashboardLedgerTotals(leases, employees, dhakaNow(), departed) };
 });
 
 export async function getDashboardRentCollection(month: string) {

@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
 import { recordOwnerWithdrawal } from "@/lib/actions/owner-withdrawal";
+import { formatTaka } from "@/lib/format";
 import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 const NONE_VALUE = "NONE";
@@ -33,8 +34,8 @@ const NONE_VALUE = "NONE";
 export function AddOwnerWithdrawalDialogGlobal({ dismissTo }: { dismissTo?: string } = {}) {
   const t = useTranslations("Properties");
   const router = useRouter();
-  const { isPending, onSubmit } = useSafeSubmit();
-  const [method, setMethod] = useState(NONE_VALUE);
+  const { isPending, onSubmit } = useSafeSubmit((formData) => t("ownerWithdrawalSavedToast", { amount: formatTaka(Number(formData.get("amount"))) }));
+  const [method, setMethod] = useState("CASH");
   const todayValue = dhakaTodayISO();
 
   return (

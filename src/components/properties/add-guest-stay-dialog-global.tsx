@@ -1,8 +1,10 @@
 "use client";
 
+import { findClash, nextDay, type RoomStay } from "@/lib/room-booking";
+import { formatDate } from "@/lib/format";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
 import { useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,6 +26,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
+import { PaymentMethodPicker } from "@/components/properties/payment-method-picker";
+import { MoreFields } from "@/components/properties/step-form";
 import { DocumentUploadField } from "@/components/properties/document-upload-field";
 import { createGuestStay } from "@/lib/actions/guest-stays";
 import type { AllGuestStaysData } from "@/lib/guest-stays-data";
@@ -35,32 +39,55 @@ export function AddGuestStayDialogGlobal({
   initialUnitId,
   returnTo,
   triggerClassName,
+  stays = [],
+  initialDate,
+  onClose,
 }: {
   properties: AllGuestStaysData["propertiesWithUnits"];
   initialPropertyId?: string;
   initialUnitId?: string;
   returnTo?: string;
   triggerClassName?: string;
+  // Bookings still waiting or in the room, so a taken room is said before saving.
+  stays?: RoomStay[];
+  initialDate?: string;
+  // Opened from the calendar: no button of its own, and this is told when it closes.
+  onClose?: () => void;
 }) {
+  const locale = useLocale();
   const t = useTranslations("Properties");
-  const { isPending, onSubmit } = useSafeSubmit();
+  const { isPending, onSubmit } = useSafeSubmit(t("guestStayAddedToast"));
   const initialProperty = properties.find((p) => p.id === initialPropertyId) ?? properties[0];
   const initialUnit = initialProperty?.units.find((u) => u.id === initialUnitId) ?? initialProperty?.units[0];
   const [propertyId, setPropertyId] = useState(initialProperty?.id ?? "");
   const [unitId, setUnitId] = useState(initialUnit?.id ?? "");
   const [guestIdType, setGuestIdType] = useState("NID");
-  const [checkInDate, setCheckInDate] = useState(dhakaTodayISO());
-  const [checkOutDate, setCheckOutDate] = useState("");
+  const [checkInDate, setCheckInDate] = useState(initialDate ?? dhakaTodayISO());
+  // A square on the calendar is one night.
+  const [checkOutDate, setCheckOutDate] = useState(initialDate ? nextDay(initialDate) : "");
   const [ratePerNight, setRatePerNight] = useState(
     initialUnit?.tenantDefaultNightlyRateAmount != null ? String(initialUnit.tenantDefaultNightlyRateAmount) : ""
   );
-  const [totalAmount, setTotalAmount] = useState("");
+  const [totalAmount, setTotalAmount] = useState(
+    initialDate && initialUnit?.tenantDefaultNightlyRateAmount != null ? String(initialUnit.tenantDefaultNightlyRateAmount) : ""
+  );
   const [totalAmountTouched, setTotalAmountTouched] = useState(false);
+  const [deposit, setDeposit] = useState("");
+  const [depositMethod, setDepositMethod] = useState("CASH");
 
   const unitsForProperty = useMemo(
     () => properties.find((p) => p.id === propertyId)?.units ?? [],
     [properties, propertyId]
   );
+
+  const today = dhakaTodayISO();
+  // Also filled by the server when someone else took the room meanwhile.
+  const [refused, setRefused] = useState<{ stay: RoomStay; key: string } | null>(null);
+  const choice = `${unitId}|${checkInDate}|${checkOutDate}`;
+  const clash = (checkInDate ? findClash(stays, unitId, checkInDate, checkOutDate || null, today) : null)
+    ?? (refused?.key === choice ? refused.stay : null);
+  const unitLabel = (unit: { id: string; label: string; unitTypeLabel: string }) =>
+    `${unit.label} · ${unit.unitTypeLabel}${checkInDate && findClash(stays, unit.id, checkInDate, checkOutDate || null, today) ? ` (${t("roomBusyShort")})` : ""}`;
 
   const nights = useMemo(() => {
     if (!checkInDate || !checkOutDate) return null;
@@ -104,17 +131,17 @@ export function AddGuestStayDialogGlobal({
   }
 
   return (
-    <Dialog>
-      <DialogTrigger render={<Button size="sm" className={triggerClassName} />}>
+    <Dialog defaultOpen={!!onClose} onOpenChange={(open) => { if (!open) onClose?.(); }}>
+      {onClose ? null : <DialogTrigger render={<Button size="sm" className={triggerClassName} />}>
         <Plus className="size-3.5" />
         {t("addBooking")}
-      </DialogTrigger>
+      </DialogTrigger>}
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t("addBooking")}</DialogTitle>
         </DialogHeader>
         <form
-          onSubmit={onSubmit(createGuestStay)}
+          onSubmit={onSubmit(createGuestStay, (result) => setRefused({ stay: result.clash, key: choice }))}
           className="grid gap-3 sm:grid-cols-2"
         >
           <input type="hidden" name="propertyId" value={propertyId} />
@@ -141,11 +168,11 @@ export function AddGuestStayDialogGlobal({
             </Select>
           </FormField>
 
-          <FormField label={t("unit")} htmlFor="addGuestStayUnit" required>
+          <FormField label={t("roomCalendarRoom")} htmlFor="addGuestStayUnit" required>
             <Select
               value={unitId}
               onValueChange={handleUnitChange}
-              items={unitsForProperty.map((u) => ({ value: u.id, label: `${u.label} · ${u.unitTypeLabel}` }))}
+              items={unitsForProperty.map((u) => ({ value: u.id, label: unitLabel(u) }))}
             >
               <SelectTrigger id="addGuestStayUnit" className="w-full">
                 <SelectValue placeholder={t("selectUnit")} />
@@ -153,55 +180,19 @@ export function AddGuestStayDialogGlobal({
               <SelectContent>
                 {unitsForProperty.map((u) => (
                   <SelectItem key={u.id} value={u.id}>
-                    {u.label} · {u.unitTypeLabel}
+                    {unitLabel(u)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </FormField>
 
-          <FormField label={t("guestNameLabel")} htmlFor="addGuestStayName" required className="sm:col-span-2">
+          <FormField label={t("guestNameLabel")} htmlFor="addGuestStayName" required>
             <Input id="addGuestStayName" name="guestName" required />
           </FormField>
           <FormField label={t("phone")} htmlFor="addGuestStayPhone">
             <Input id="addGuestStayPhone" name="guestPhone" className="font-mono" />
           </FormField>
-          <FormField label={t("address")} htmlFor="addGuestStayAddress">
-            <Input id="addGuestStayAddress" name="guestAddress" />
-          </FormField>
-
-          <FormField label={t("guestIdTypeLabel")} htmlFor="addGuestStayIdType">
-            <Select
-              value={guestIdType}
-              onValueChange={(v) => setGuestIdType(v ?? "NID")}
-              items={[
-                { value: "NID", label: t("guestIdTypeNid") },
-                { value: "PASSPORT", label: t("guestIdTypePassport") },
-                { value: "OTHER", label: t("expenseTypeOther") },
-              ]}
-            >
-              <SelectTrigger id="addGuestStayIdType" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="NID">{t("guestIdTypeNid")}</SelectItem>
-                <SelectItem value="PASSPORT">{t("guestIdTypePassport")}</SelectItem>
-                <SelectItem value="OTHER">{t("expenseTypeOther")}</SelectItem>
-              </SelectContent>
-            </Select>
-          </FormField>
-          <FormField label={t("guestIdNumberLabel")} htmlFor="addGuestStayIdNumber">
-            <Input id="addGuestStayIdNumber" name="guestIdNumber" />
-          </FormField>
-
-          <FormField label={t("guestIdPhotoLabel")} htmlFor="addGuestStayIdUpload" className="sm:col-span-2">
-            <DocumentUploadField urlFieldName="idDocumentUrl" typeFieldName="idDocumentFileType" />
-          </FormField>
-
-          <FormField label={t("numberOfGuestsLabel")} htmlFor="addGuestStayCount">
-            <Input id="addGuestStayCount" name="numberOfGuests" type="number" min={1} step={1} defaultValue={1} />
-          </FormField>
-          <div />
 
           <FormField label={t("checkInDateLabel")} htmlFor="addGuestStayCheckIn" required>
             <Input
@@ -267,19 +258,70 @@ export function AddGuestStayDialogGlobal({
             />
           </FormField>
 
-          <FormField label={t("depositAmountLabel")} htmlFor="addGuestStayDeposit" className="sm:col-span-2">
-            <Input id="addGuestStayDeposit" name="depositAmount" type="number" step="any" min={0} />
-          </FormField>
+          <div className="sm:col-span-2">
+            <MoreFields>
+              <FormField label={t("address")} htmlFor="addGuestStayAddress">
+                <Input id="addGuestStayAddress" name="guestAddress" />
+              </FormField>
+              <FormField label={t("guestIdTypeLabel")} htmlFor="addGuestStayIdType">
+                <Select
+                  value={guestIdType}
+                  onValueChange={(v) => setGuestIdType(v ?? "NID")}
+                  items={[
+                    { value: "NID", label: t("guestIdTypeNid") },
+                    { value: "PASSPORT", label: t("guestIdTypePassport") },
+                    { value: "OTHER", label: t("expenseTypeOther") },
+                  ]}
+                >
+                  <SelectTrigger id="addGuestStayIdType" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NID">{t("guestIdTypeNid")}</SelectItem>
+                    <SelectItem value="PASSPORT">{t("guestIdTypePassport")}</SelectItem>
+                    <SelectItem value="OTHER">{t("expenseTypeOther")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </FormField>
+              <FormField label={t("guestIdNumberLabel")} htmlFor="addGuestStayIdNumber">
+                <Input id="addGuestStayIdNumber" name="guestIdNumber" />
+              </FormField>
+              <FormField label={t("guestIdPhotoLabel")} htmlFor="addGuestStayIdUpload" className="sm:col-span-2">
+                <DocumentUploadField urlFieldName="idDocumentUrl" typeFieldName="idDocumentFileType" label={t("uploadNidPhoto")} />
+              </FormField>
+              <FormField label={t("numberOfGuestsLabel")} htmlFor="addGuestStayCount">
+                <Input id="addGuestStayCount" name="numberOfGuests" type="number" min={1} step={1} defaultValue={1} />
+              </FormField>
+              <FormField label={t("depositAmountLabel")} htmlFor="addGuestStayDeposit" className="sm:col-span-2">
+                <Input id="addGuestStayDeposit" name="depositAmount" type="number" step="any" min={0} value={deposit} onChange={(e) => setDeposit(e.target.value)} />
+              </FormField>
+              {Number(deposit) > 0 ? (
+                <div className="sm:col-span-2">
+                  <PaymentMethodPicker value={depositMethod} onChange={setDepositMethod} name="depositMethod" />
+                </div>
+              ) : null}
+              <FormField label={t("notes")} htmlFor="addGuestStayNotes" className="sm:col-span-2">
+                <Textarea id="addGuestStayNotes" name="notes" rows={2} />
+              </FormField>
+            </MoreFields>
+          </div>
 
-          <FormField label={t("notes")} htmlFor="addGuestStayNotes" className="sm:col-span-2">
-            <Textarea id="addGuestStayNotes" name="notes" rows={2} />
-          </FormField>
-
+          {clash ? (
+            <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm sm:col-span-2">
+              <p className="font-semibold text-destructive">
+                {t(clash.to ? "roomTaken" : "roomTakenOpen", {
+                  room: unitsForProperty.find((u) => u.id === unitId)?.label ?? "", guest: clash.guestName,
+                  from: formatDate(new Date(clash.from), locale), to: clash.to ? formatDate(new Date(clash.to), locale) : "",
+                })}
+              </p>
+              <p>{t("roomTakenFix")}</p>
+            </div>
+          ) : null}
           <DialogFooter className="sm:col-span-2">
             <DialogClose render={<Button type="button" variant="outline" />}>
               {t("cancel")}
             </DialogClose>
-            <Button type="submit" disabled={isPending || !propertyId || !unitId}>
+            <Button type="submit" disabled={isPending || !propertyId || !unitId || !!clash}>
               {isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-3.5" />}
               {t("addBooking")}
             </Button>

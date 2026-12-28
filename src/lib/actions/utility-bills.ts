@@ -239,6 +239,53 @@ export async function addTenantUtilityBills(
   return { ok: true } as const;
 }
 
+export type MeterReadingInput = {
+  leaseId: string;
+  meterLabel: string | null;
+  reading: string;
+  previous: string;
+  amount: string;
+  // Worked out from the unit price; otherwise the amount was typed or is fixed for the tenant.
+  atRate: boolean;
+};
+
+// Many shops' electricity bills from one page of readings. Each shop goes through the same checks
+// as a bill added on its own, and one shop that is refused does not stop the rest.
+export async function addMeterReadings({ month, billDate, rate, rows }: {
+  month: string;
+  billDate: string;
+  rate: string;
+  rows: MeterReadingInput[];
+}) {
+  await requireCurrentUser();
+  if (!isPaymentMonth(month) || !isValidTransactionDate(billDate) || !rows.length || rows.length > 1000) throw new Error("Invalid meter readings");
+  const leaseIds = [...new Set(rows.map((row) => row.leaseId))];
+  const leases = await prisma.tenantLease.findMany({ where: { id: { in: leaseIds } }, select: { id: true, startDate: true } });
+  const startDay = new Map(leases.map((lease) => [lease.id, dhakaISO(lease.startDate)]));
+  const failed: { leaseId: string; error: string }[] = [];
+  let saved = 0;
+  for (const leaseId of leaseIds) {
+    // A tenant who came later in the month gets the bill from their first day.
+    const start = startDay.get(leaseId) ?? billDate;
+    const bills = rows.filter((row) => row.leaseId === leaseId).map((row) => {
+      const bill = new FormData();
+      bill.set("type", "ELECTRICITY");
+      bill.set("dueDate", billDate < start ? start : billDate);
+      // Typed by hand it can carry more than two decimals; money is kept in whole paisa.
+      bill.set("amount", String(Math.round(Number(row.amount) * 100) / 100));
+      bill.set("meterReading", row.reading);
+      bill.set("previousMeterReadingOverride", row.previous);
+      if (row.meterLabel) bill.set("meterLabel", row.meterLabel);
+      if (row.atRate) bill.set("electricityUnitRate", rate);
+      return bill;
+    });
+    const result = await addTenantUtilityBills(leaseId, month, bills);
+    if (result.ok) saved += bills.length;
+    else failed.push({ leaseId, error: result.error });
+  }
+  return { saved, failed };
+}
+
 // Settles a bill, possibly only partially, possibly split between the
 // tenant's own reimbursement and the company writing off the rest as its own
 // cost — e.g. a ৳1000 bill where the tenant pays ৳990 and the company

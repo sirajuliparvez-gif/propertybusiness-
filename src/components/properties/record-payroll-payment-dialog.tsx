@@ -1,10 +1,11 @@
 "use client";
 
 import { dhakaTodayISO } from "@/lib/dhaka-time";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Loader2, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -45,7 +46,9 @@ export function RecordPayrollPaymentDialog({
   employeeName,
   initialMode = "cash",
   overdueMonths: owed = [],
+  advanceMonths = [],
   settled = false,
+  canPickMonth = true,
   returnTo,
   iconOnly = false,
   rowContent,
@@ -57,19 +60,37 @@ export function RecordPayrollPaymentDialog({
   employeeName?: string;
   initialMode?: Mode;
   overdueMonths?: OverdueMonth[];
+  // Months not begun yet that can be paid ahead.
+  advanceMonths?: OverdueMonth[];
   // This month is fully paid and nothing older is owed — a further payment
   // would double-count, so the button is not offered.
   settled?: boolean;
+  // Paying one chosen month is not allowed while a staff member is switched off (see recordPayrollPayment).
+  canPickMonth?: boolean;
   returnTo?: string;
   iconOnly?: boolean;
   rowContent?: React.ReactNode;
 }) {
   const t = useTranslations("Properties");
   const locale = useLocale();
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit((formData) => t("salarySavedToast", {
+    name: employeeName ?? t("salary"), amount: formatTaka(Number(formData.get("amount"))),
+  }));
   const [mode, setMode] = useState<Mode>(initialMode);
   const [method, setMethod] = useState("CASH");
-  const [amount, setAmount] = useState(String(defaultAmount || ""));
+  // Any month still owed can be paid on its own, without paying the older ones first.
+  const owedMonths = billingMonth || !canPickMonth ? [] : owed;
+  const aheadMonths = billingMonth || !canPickMonth ? [] : advanceMonths;
+  const payableMonths = [...owedMonths, ...aheadMonths];
+  // The newest month owed; with nothing owed, the next month to come.
+  const firstChoice = owedMonths.at(-1) ?? aheadMonths[0];
+  const [pickedMonth, setPickedMonth] = useState(firstChoice?.month ?? "");
+  // The list can change under an open form (a month gets paid); never keep a month that is gone.
+  const picked = payableMonths.find((m) => m.month === pickedMonth) ?? firstChoice;
+  const isAhead = aheadMonths.some((m) => m.month === picked?.month);
+  const monthName = (month: string) => aheadMonths.some((m) => m.month === month)
+    ? `${monthLabel(month, locale)} (${t("salaryAdvance")})` : monthLabel(month, locale);
+  const [amount, setAmount] = useState(String((picked ? picked.gap : defaultAmount) || ""));
   // Only months already late: this month's salary is not old due before its date.
   const overdueMonths = owed.filter((m) => m.pastDue !== false);
   const totalOverdueAmount = overdueMonths.reduce((sum, m) => sum + m.gap, 0);
@@ -104,11 +125,7 @@ export function RecordPayrollPaymentDialog({
           <DialogTitle>{employeeName ? `${t("paySalary")} · ${employeeName}` : t("paySalary")}</DialogTitle>
         </DialogHeader>
         <form
-          action={(formData: FormData) =>
-            startTransition(() =>
-              mode === "overdue" ? recordOverduePayrollPayment(formData) : recordPayrollPayment(formData)
-            )
-          }
+          onSubmit={onSubmit(mode === "overdue" ? recordOverduePayrollPayment : recordPayrollPayment)}
           className="flex flex-col gap-3"
         >
           <input type="hidden" name="propertyId" value={propertyId ?? ""} />
@@ -129,13 +146,48 @@ export function RecordPayrollPaymentDialog({
               <Tabs value={mode} onValueChange={(v) => setMode(v as Mode)}>
                 <TabsList className="h-8 w-full">
                   <TabsTrigger value="cash" className="flex-1 text-xs">
-                    {t("cashPayment")}
+                    {t(payableMonths.length > 0 ? "payrollOneMonth" : "cashPayment")}
                   </TabsTrigger>
                   <TabsTrigger value="overdue" className="flex-1 text-xs">
                     {t("payrollSettleOverdue")}
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
+            </FormField>
+          ) : null}
+
+          {mode === "cash" && picked ? (
+            <FormField label={t("payrollMonthToPay")} htmlFor="payrollMonth" required>
+              <input type="hidden" name="billingMonth" value={picked.month} />
+              <Select
+                value={picked.month}
+                onValueChange={(v) => {
+                  const next = payableMonths.find((m) => m.month === v);
+                  if (!next) return;
+                  setPickedMonth(next.month);
+                  setAmount(String(next.gap));
+                }}
+                items={payableMonths.map((m) => ({ value: m.month, label: monthName(m.month) }))}
+              >
+                <SelectTrigger id="payrollMonth" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {payableMonths.map((m) => (
+                    <SelectItem key={m.month} value={m.month}>
+                      {monthName(m.month)} · {formatTaka(m.gap)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {isAhead ? t("salaryAdvanceHint", { month: monthLabel(picked.month, locale) }) : t("payrollOneMonthHint")}
+              </p>
+              {isAhead && owedMonths.length > 0 ? (
+                <p className="text-xs font-medium text-warning">
+                  {t("salaryAdvanceStillOwed", { amount: formatTaka(owedMonths.reduce((sum, m) => sum + m.gap, 0)) })}
+                </p>
+              ) : null}
             </FormField>
           ) : null}
 
@@ -180,7 +232,7 @@ export function RecordPayrollPaymentDialog({
                 type="number"
                 step="any"
                 min={0}
-                max={billingMonth ? defaultAmount : undefined}
+                max={picked ? picked.gap : billingMonth ? defaultAmount : undefined}
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}

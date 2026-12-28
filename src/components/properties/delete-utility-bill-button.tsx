@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 import {
   Dialog,
   DialogClose,
@@ -26,7 +27,10 @@ export function DeleteUtilityBillButton({
   paidAmount,
   returnTo,
   serviceTax = false,
+  labelled = false,
 }: {
+  // Shows the word beside the icon.
+  labelled?: boolean;
   billId: string;
   propertyId: string;
   paidAmount: number;
@@ -35,7 +39,7 @@ export function DeleteUtilityBillButton({
 }) {
   const t = useTranslations("Properties");
   const [open, setOpen] = useState(false);
-  const [isPending, startTransition] = useTransition();
+  const { isPending, onSubmit } = useSafeSubmit(t("utilityBillDeletedToast"));
   const [error, setError] = useState<UtilityBillErrorCode | null>(null);
 
   const errorMessages: Record<UtilityBillErrorCode, string> = {
@@ -62,14 +66,14 @@ export function DeleteUtilityBillButton({
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
-            title={t("delete")}
+            size={labelled ? "default" : "icon-sm"}
+            title={labelled ? undefined : t("delete")}
             className="text-destructive hover:bg-destructive/10 hover:text-destructive"
           />
         }
       >
         <Trash2 className="size-3.5" />
-        <span className="sr-only">{t("delete")}</span>
+        <span className={labelled ? undefined : "sr-only"}>{t("delete")}</span>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
@@ -77,12 +81,7 @@ export function DeleteUtilityBillButton({
           <DialogDescription>{t(serviceTax ? "confirmDeleteTaxBillDesc" : "confirmDeleteBillDesc")}</DialogDescription>
         </DialogHeader>
         <form
-          action={(formData: FormData) =>
-            startTransition(async () => {
-              const res = await deleteUtilityBill(formData);
-              if (!res.ok) setError(res.error);
-            })
-          }
+          onSubmit={onSubmit(deleteUtilityBill, (res) => { if (!res.ok) setError(res.error); })}
         >
           <input type="hidden" name="billId" value={billId} />
           <input type="hidden" name="propertyId" value={propertyId} />

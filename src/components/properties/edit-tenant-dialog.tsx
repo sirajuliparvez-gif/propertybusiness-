@@ -67,7 +67,7 @@ export function EditTenantDialog({
   returnTo?: string;
 }) {
   const t = useTranslations("Properties");
-  const { isPending, onSubmit } = useSafeSubmit();
+  const { isPending, onSubmit } = useSafeSubmit(t("tenantUpdatedToast"));
   const [tenantType, setTenantType] = useState<"INDIVIDUAL" | "BUSINESS">(initialTenantType);
   const [stopServiceCharge, setStopServiceCharge] = useState(false);
   const earliestRentEffectiveMonth = earliestRentChangeMonth(dhakaTodayISO(), rentEffectiveMonth);

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { MapPin, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -19,9 +19,10 @@ export function PropertiesGrid({ properties }: { properties: Property[] }) {
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<string | null>(null);
 
+  // Only the kinds this business has: a filter that finds nothing is a dead end.
   const typeFilters = [
     { key: null, label: t("filterAll") },
-    ...PROPERTY_TYPE_KEYS.map((key) => ({ key: t(`typeOption_${key}`), label: t(`typeOption_${key}`) })),
+    ...PROPERTY_TYPE_KEYS.filter((key) => properties.some((p) => p.type === t(`typeOption_${key}`))).map((key) => ({ key: t(`typeOption_${key}`), label: t(`typeOption_${key}`) })),
   ];
 
   const filtered = useMemo(() => {
@@ -40,11 +41,12 @@ export function PropertiesGrid({ properties }: { properties: Property[] }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
+        <div className={cn("flex flex-wrap gap-1.5", typeFilters.length <= 2 && "hidden")}>
           {typeFilters.map((f) => (
             <button
               key={f.key ?? "all"}
               type="button"
+              aria-pressed={typeFilter === f.key}
               onClick={() => setTypeFilter(f.key)}
               className={cn(
                 "rounded-full border px-3 py-1 text-xs font-medium transition-colors max-md:px-3.5 max-md:py-2",
@@ -76,89 +78,52 @@ export function PropertiesGrid({ properties }: { properties: Property[] }) {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3">
           {filtered.map((p) => {
             const vacant = p.totalUnits - p.occupiedUnits;
             const TypeIcon = getTypeIcon(t, p.type);
-            const profitable = p.netProfit >= 0;
             return (
-              <Link key={p.id} href={`/properties/${p.id}`}>
-                <Card
-                  className={cn(
-                    "h-full overflow-hidden border-l-4 py-0 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-(--shadow-md)",
-                    profitable ? "border-l-success" : "border-l-destructive"
-                  )}
-                >
-                  <div
-                    className="relative flex h-20 items-center justify-center bg-muted/50"
-                    style={{
-                      backgroundImage:
-                        "repeating-linear-gradient(135deg, var(--border) 0px, var(--border) 1px, transparent 1px, transparent 10px)",
-                    }}
-                  >
-                    <span className="flex size-10 items-center justify-center rounded-lg bg-card text-muted-foreground shadow-(--shadow-sm)">
-                      <TypeIcon className="size-5" />
+              <Link key={p.id} href={`/properties/${p.id}`} className="rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                <Card className="h-full gap-3 p-4 transition-colors hover:bg-muted/40">
+                  <div className="flex items-start gap-3">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                      <TypeIcon className="size-4" />
                     </span>
-                    <Badge
-                      className={cn(
-                        "absolute top-2 right-2 border-transparent",
-                        vacant === 0
-                          ? "bg-success/90 text-success-foreground"
-                          : "bg-warning/90 text-warning-foreground"
-                      )}
-                    >
-                      {p.occupiedUnits}/{p.totalUnits} {t("units")}
-                    </Badge>
-                  </div>
-
-                  <CardContent className="flex flex-col gap-2 px-4 pt-3 pb-4">
-                    <p className="text-xs font-medium text-muted-foreground">{p.displayId}</p>
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="truncate font-semibold">{p.name}</p>
-                      <Badge
-                        className={cn(
-                          "shrink-0 border-transparent",
-                          p.status === "ACTIVE"
-                            ? "bg-success/15 text-success"
-                            : "bg-muted text-muted-foreground"
-                        )}
-                      >
-                        {p.status === "ACTIVE" ? t("active") : t("inactive")}
-                      </Badge>
-                    </div>
-                    {p.address ? (
-                      <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-                        <MapPin className="size-3.5 shrink-0" />
-                        {p.address}
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold break-words">{p.name}</p>
+                      {/* Said in words: "0/5" left people working out which number was which. */}
+                      <p className={cn("text-sm", vacant > 0 ? "text-warning" : "text-muted-foreground")}>
+                        {p.totalUnits === 0
+                          ? t("unitsNone")
+                          : vacant > 0
+                            ? t("vacantOfTotal", { vacant, total: p.totalUnits })
+                            : t("unitsAllRented", { total: p.totalUnits })}
                       </p>
-                    ) : null}
-
-                    <div className="mt-1 grid grid-cols-3 gap-2 border-t pt-3 text-xs">
-                      <div>
-                        <p className="text-muted-foreground">{t("expectedIncome")}</p>
-                        <p className="font-mono font-semibold tabular-nums">
-                          {formatTaka(p.expectedIncome)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-muted-foreground">{t("leaseCost")}</p>
-                        <p className="font-mono tabular-nums text-muted-foreground">
-                          {formatTaka(p.monthlyOwnerRent)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-muted-foreground">{t("netProfit")}</p>
-                        <p
-                          className={cn(
-                            "font-mono font-semibold tabular-nums",
-                            profitable ? "text-success" : "text-destructive"
-                          )}
-                        >
-                          {formatTaka(p.netProfit)}
-                        </p>
-                      </div>
+                      {p.address ? <p className="truncate text-xs text-muted-foreground">{p.address}</p> : null}
                     </div>
-                  </CardContent>
+                    {p.status === "ACTIVE" ? null : (
+                      <Badge className="shrink-0 border-transparent bg-muted text-muted-foreground">{t("inactive")}</Badge>
+                    )}
+                  </div>
+                  <dl className="mt-auto space-y-1 border-t pt-3 text-sm">
+                    {p.totalUnits > 0 ? (
+                      <div className="flex items-baseline justify-between gap-3">
+                        <dt className="text-muted-foreground">{t("expectedIncome")}</dt>
+                        <dd className="font-mono tabular-nums">{formatTaka(p.expectedIncome)}</dd>
+                      </div>
+                    ) : null}
+                    <div className="flex items-baseline justify-between gap-3">
+                      <dt className="text-muted-foreground">{t("leaseCost")}</dt>
+                      <dd className="font-mono tabular-nums">{formatTaka(p.monthlyOwnerRent)}</dd>
+                    </div>
+                    {/* What came in minus what went out, not the two lines above, so it stands apart. */}
+                    {p.netProfit !== 0 || p.collectedIncome !== 0 ? (
+                      <div className="mt-2 flex items-baseline justify-between gap-3 border-t pt-2">
+                        <dt className="text-muted-foreground">{t("netThisMonth")}</dt>
+                        <dd className={cn("font-mono font-semibold tabular-nums", p.netProfit < 0 ? "text-destructive" : p.netProfit > 0 ? "text-success" : undefined)}>{formatTaka(p.netProfit)}</dd>
+                      </div>
+                    ) : null}
+                  </dl>
                 </Card>
               </Link>
             );

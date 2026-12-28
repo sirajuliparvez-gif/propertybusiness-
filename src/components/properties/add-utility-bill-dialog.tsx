@@ -1,5 +1,7 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
+import { isRedirect } from "@/hooks/use-safe-submit";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
 import { useEffect, useImperativeHandle, useRef, useState, useTransition, type Ref } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -291,8 +293,14 @@ export function AddUtilityBillForm(props: BillFormProps) {
       action={embedded ? undefined : (formData: FormData) => startTransition(async () => {
         if (loadingDefaults) return;
         if (!tenantBilling) {
-          const result = await addUtilityBill(formData);
-          if (result && !result.ok) toast.error(t(result.error === "billChanged" ? "invoiceBillChanged" : result.error));
+          try {
+            const result = await addUtilityBill(formData);
+            if (result && !result.ok) toast.error(t(result.error === "billChanged" ? "invoiceBillChanged" : result.error));
+          } catch (error) {
+            if (isRedirect(error)) toast.success(t("utilityBillAddedToast"));
+            unstable_rethrow(error);
+            toast.error(t("formSaveFailed"));
+          }
           return;
         }
         try {

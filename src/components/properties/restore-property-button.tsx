@@ -10,7 +10,7 @@ import { restoreProperty } from "@/lib/actions/properties";
 // Brings a market that was taken off the list back.
 export function RestorePropertyButton({ propertyId, name }: { propertyId: string; name: string }) {
   const t = useTranslations("Properties");
-  const { isPending, run } = useSafeSubmit();
+  const { isPending, run } = useSafeSubmit(t("restoredToast"));
 
   function restore() {
     const formData = new FormData();

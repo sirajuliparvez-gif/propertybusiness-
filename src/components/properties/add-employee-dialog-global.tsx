@@ -55,7 +55,7 @@ export function AddEmployeeDialogGlobal({
 }) {
   const t = useTranslations("Properties");
   const router = useRouter();
-  const { isPending, onSubmit } = useSafeSubmit();
+  const { isPending, onSubmit } = useSafeSubmit(t("employeeAddedToast"));
   const [propertyId, setPropertyId] = useState(properties[0]?.id ?? COMPANY_STAFF_VALUE);
   const [role, setRole] = useState("");
   const [salaryAmount, setSalaryAmount] = useState("");
@@ -73,7 +73,7 @@ export function AddEmployeeDialogGlobal({
         if (!open && dismissTo) router.replace(dismissTo, { scroll: false });
       }}
     >
-      <DialogTrigger render={<Button size="sm" />}>
+      <DialogTrigger render={<Button size="sm" variant="outline" />}>
         <Plus className="size-3.5" />
         {t("addEmployee")}
       </DialogTrigger>

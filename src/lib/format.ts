@@ -5,13 +5,15 @@ export function formatTaka(amount: number | string, maximumFractionDigits?: numb
   // and is always written with both digits.
   const paisa = Math.round(n * 100) % 100 !== 0;
   const digits = maximumFractionDigits ?? (paisa ? 2 : 0);
-  return "৳" + n.toLocaleString("en-IN", { maximumFractionDigits: digits, minimumFractionDigits: paisa && digits >= 2 ? 2 : 0 });
+  // A loss reads "−৳800", not "৳-800".
+  const text = Math.abs(n).toLocaleString("en-IN", { maximumFractionDigits: digits, minimumFractionDigits: paisa && digits >= 2 ? 2 : 0 });
+  return (n < 0 && /[1-9]/.test(text) ? "−" : "") + "৳" + text;
 }
 
 // Short amounts for chart axes: ৳4.5 লাখ / ৳1.2 কোটি (৳4.5 lakh / ৳1.2 crore in English).
 export function formatTakaShort(amount: number, locale = "en"): string {
   const bn = locale === "bn";
-  const sign = amount < 0 ? "-" : "";
+  const sign = amount < 0 ? "−" : "";
   const value = Math.abs(amount);
   const short = (n: number) => String(Math.round(n * 10) / 10);
   if (value >= 10_000_000) return `${sign}৳${short(value / 10_000_000)} ${bn ? "কোটি" : "crore"}`;

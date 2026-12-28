@@ -212,7 +212,7 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
               <TableHead className="text-right">{t("amount")}</TableHead>
               <TableHead>{t("paymentMethod")}</TableHead>
               <TableHead>{t("note")}</TableHead>
-              <TableHead className="text-right">{t("actions")}</TableHead>
+              <TableHead className="sticky right-0 bg-background text-right">{t("actions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -259,7 +259,7 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
                 <TableCell className="max-w-72 truncate text-muted-foreground" title={tx.notes ?? undefined}>
                   {tx.notes ?? "—"}
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="sticky right-0 bg-background text-right shadow-[inset_0_-1px_0_var(--border)]">
                   {tx.receiptHref ? (
                     <Button size="sm" variant="outline" render={<Link href={tx.receiptHref} />} nativeButton={false}>
                       {t("moneyReceipt")}

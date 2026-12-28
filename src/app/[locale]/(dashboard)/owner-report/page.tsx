@@ -15,8 +15,6 @@ import { cn } from "@/lib/utils";
 
 const TOP_OWING = 10;
 
-// A deficit reads "−৳800", not "৳-800".
-const signed = (amount: number) => (amount < 0 ? `−${formatTaka(-amount)}` : formatTaka(amount));
 const cents = (...amounts: number[]) => amounts.reduce((sum, amount) => sum + Math.round(amount * 100), 0) / 100;
 const CAME_IN = ["current", "earlier", "advance", "bills", "received"] as const;
 
@@ -183,7 +181,7 @@ export default async function OwnerReportPage({ searchParams }: { searchParams: 
                 <th scope="row" className="py-2 text-start text-base font-bold">
                   {t(won ? "net" : "deficit")} <span className="text-sm font-normal text-muted-foreground">({t("income")} − {t("expense")})</span>
                 </th>
-                <td className={cn(num, "py-2 text-base font-bold", won ? "text-success" : "text-destructive")}>{signed(report.profit)}</td>
+                <td className={cn(num, "py-2 text-base font-bold", won ? "text-success" : "text-destructive")}>{formatTaka(report.profit)}</td>
               </tr>
             </tbody>
           </table>
@@ -266,14 +264,14 @@ export default async function OwnerReportPage({ searchParams }: { searchParams: 
                     <th scope="row" className="py-1.5 text-start font-normal">{market.name ?? t("office")}</th>
                     <td className={num}>{formatTaka(market.income)}</td>
                     <td className={num}>{formatTaka(market.expense)}</td>
-                    <td className={cn(num, "font-semibold", market.profit < 0 && "text-destructive")}>{signed(market.profit)}</td>
+                    <td className={cn(num, "font-semibold", market.profit < 0 && "text-destructive")}>{formatTaka(market.profit)}</td>
                   </tr>
                 ))}
                 <tr className={totalRow}>
                   <th scope="row" className="py-1.5 text-start">{t("total")}</th>
                   <td className={num}>{formatTaka(report.incomeTotal)}</td>
                   <td className={num}>{formatTaka(report.expenseTotal)}</td>
-                  <td className={cn(num, "font-bold", !won && "text-destructive")}>{signed(report.profit)}</td>
+                  <td className={cn(num, "font-bold", !won && "text-destructive")}>{formatTaka(report.profit)}</td>
                 </tr>
               </tbody>
             </table>
@@ -386,7 +384,7 @@ export default async function OwnerReportPage({ searchParams }: { searchParams: 
                           ))}
                           <tr className={totalRow}>
                             <th scope="row" className="py-1 text-start">{t(market.profit < 0 ? "deficit" : "net")}</th>
-                            <td className={cn(num, "font-bold", market.profit < 0 && "text-destructive")}>{signed(market.profit)}</td>
+                            <td className={cn(num, "font-bold", market.profit < 0 && "text-destructive")}>{formatTaka(market.profit)}</td>
                           </tr>
                         </tbody>
                       </table>
@@ -412,7 +410,7 @@ export default async function OwnerReportPage({ searchParams }: { searchParams: 
                       <th scope="row" className="py-1.5 text-start font-normal">{monthLabel(point.month, locale)}</th>
                       <td className={num}>{formatTaka(point.income)}</td>
                       <td className={num}>{formatTaka(point.expense)}</td>
-                      <td className={cn(num, point.profit < 0 && "text-destructive")}>{signed(point.profit)}</td>
+                      <td className={cn(num, point.profit < 0 && "text-destructive")}>{formatTaka(point.profit)}</td>
                     </tr>
                   ))}
                 </tbody>

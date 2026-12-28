@@ -12,8 +12,10 @@ import {
   Settings,
   FileSpreadsheet,
   HandCoins,
+  Landmark,
   ReceiptText,
   Crown,
+  PiggyBank,
   type LucideIcon,
 } from "lucide-react";
 
@@ -21,7 +23,7 @@ import {
 // list, so a page added or moved here shows up in the same place on both.
 // `label` and group `label` are keys in the "Nav" messages.
 // Work waiting, shown as a number beside three items only, so the numbers stay worth noticing.
-// The same figures as the dashboard's "জরুরি কাজ".
+// `rentDue` is how many the arrears page lists; the other two are the dashboard's own counts.
 export type NavCountKey = "rentDue" | "utilityDue" | "vacantUnits";
 export type NavCounts = Record<NavCountKey, number>;
 export type NavItem = { href: string; label: string; icon: LucideIcon; prefetch?: boolean; count?: NavCountKey };
@@ -34,8 +36,11 @@ export function navGroups({ owner }: { owner: boolean }): NavGroup[] {
       label: "sidebarMonthly",
       items: [
         { href: "/rent", label: "rent", icon: Wallet },
-        { href: "/utility-bills", label: "utilityBills", icon: Zap },
+        // Counts unpaid bills of every month, as this page does; the arrears page leaves out the current month.
+        { href: "/utility-bills", label: "utilityBills", icon: Zap, count: "utilityDue" },
+        { href: "/market-owner-rent", label: "marketOwnerRent", icon: Landmark },
         { href: "/transactions", label: "transactions", icon: ArrowLeftRight },
+        { href: "/money", label: "money", icon: PiggyBank },
         { href: "/transactions/vouchers", label: "expenseVouchers", icon: ReceiptText },
       ],
     },
@@ -43,7 +48,7 @@ export function navGroups({ owner }: { owner: boolean }): NavGroup[] {
       label: "sidebarArrears",
       items: [
         { href: "/rent/arrears", label: "rentArrears", icon: HandCoins, prefetch: false, count: "rentDue" },
-        { href: "/utility-bills/arrears", label: "utilityArrears", icon: Zap, prefetch: false, count: "utilityDue" },
+        { href: "/utility-bills/arrears", label: "utilityArrears", icon: Zap, prefetch: false },
       ],
     },
     {

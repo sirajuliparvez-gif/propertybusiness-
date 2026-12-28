@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { getAllTenantsData } from "@/lib/tenants-data";
 
 const TREND_MONTHS = 6;
+const numberOrNull = (value: unknown) => (value == null ? null : Number(value));
 
 export async function getOwnerReport(requestedMonth?: string) {
   const scope = resolveListMonth(requestedMonth);
@@ -53,7 +54,7 @@ export async function getOwnerReport(requestedMonth?: string) {
       },
       select: {
         fixedMonthlyRentAmount: true,
-        ownerRentPayments: { where: { month }, select: { paidAmount: true } },
+        ownerRentPayments: { where: { month }, select: { unitId: true, dueAmount: true, paidAmount: true } },
         property: {
           select: {
             name: true,
@@ -130,7 +131,9 @@ export async function getOwnerReport(requestedMonth?: string) {
     unpaidCosts: unpaidMonthCosts(
       landlords.map((agreement) => ({
         propertyName: agreement.property.name,
-        fixedRent: agreement.fixedMonthlyRentAmount == null ? null : Number(agreement.fixedMonthlyRentAmount),
+        // A month already written down keeps the rent it was written with, as on the market-owner rent page.
+        fixedRent: numberOrNull(
+          agreement.ownerRentPayments.find((payment) => payment.unitId === null)?.dueAmount ?? agreement.fixedMonthlyRentAmount),
         shopRents: agreement.property.unitTypes.flatMap((type) =>
           type.units.map((unit) => Number(unit.ownerRentAmount ?? type.ownerRentAmount ?? 0))),
         paidForMonth: agreement.ownerRentPayments.reduce((sum, payment) => sum + Number(payment.paidAmount), 0),

@@ -379,7 +379,7 @@ export async function settleVacatedDeposit(formData: FormData): Promise<SettleDe
 export type VacantUnitChoice = {
   propertyId: string;
   propertyName: string;
-  units: { id: string; label: string; unitTypeLabel: string; rent: number | null; deposit: number | null }[];
+  units: { id: string; label: string; unitTypeLabel: string; rent: number | null; rentFromLast: boolean; deposit: number | null }[];
 };
 
 // Empty, in-service units of every property, for the "move to another shop" picker.
@@ -400,7 +400,10 @@ export async function listVacantUnits(): Promise<VacantUnitChoice[]> {
           units: {
             where: { status: "ACTIVE", tenantLeases: { none: { status: "ACTIVE" } } },
             orderBy: { label: "asc" },
-            select: { id: true, label: true, tenantDefaultRentAmount: true, tenantDefaultDownpaymentAmount: true },
+            select: {
+              id: true, label: true, tenantDefaultRentAmount: true, tenantDefaultDownpaymentAmount: true,
+              tenantLeases: { orderBy: { startDate: "desc" }, take: 1, select: { monthlyRentAmount: true } },
+            },
           },
         },
       },
@@ -416,7 +419,9 @@ export async function listVacantUnits(): Promise<VacantUnitChoice[]> {
           id: unit.id,
           label: unit.label,
           unitTypeLabel: type.label,
-          rent: money(unit.tenantDefaultRentAmount ?? type.tenantDefaultRentAmount),
+          // The rent set for the shop, else what the last tenant there paid.
+          rent: money(unit.tenantDefaultRentAmount ?? type.tenantDefaultRentAmount ?? unit.tenantLeases[0]?.monthlyRentAmount ?? null),
+          rentFromLast: (unit.tenantDefaultRentAmount ?? type.tenantDefaultRentAmount) == null && unit.tenantLeases.length > 0,
           deposit: money(unit.tenantDefaultDownpaymentAmount ?? type.tenantDefaultDownpaymentAmount),
         }))
       ), (unit) => unit.label),

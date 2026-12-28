@@ -32,7 +32,7 @@ import { limitToPrintedBill, type RentBillPrintRow } from "@/lib/rent-bill-print
 import { hasMonthlyTenantUtilityBillAmong, prepareTenantUtilityBillRows, validateTenantUtilityBills } from "@/lib/utility-bill-entry";
 import { numericRentRates, rentTermsDueAmount, resolveRentTermsForMonth } from "@/lib/rent-terms";
 import { spreadRentPayment } from "@/lib/rent-overpayment";
-import { addMonthsToMonthStr, leaseFallbackTerms, multiMonthBalances } from "@/lib/rent-balances";
+import { addMonthsToMonthStr, leaseFallbackTerms, leaseStartedBy, multiMonthBalances } from "@/lib/rent-balances";
 
 function str(formData: FormData, key: string) {
   const v = formData.get(key);
@@ -618,6 +618,7 @@ export async function recordTenantRentPayment(formData: FormData) {
     },
   });
   if (!lease || lease.unit.unitType.propertyId !== propertyId) throw new Error("Tenant lease not found");
+  if (!leaseStartedBy(lease.startDate, month)) return { ok: false as const, reason: "beforeLeaseStart" as const };
 
   if (mode === "downpaymentAdjustment" && amount > Number(lease.currentDownpaymentBalance)) {
     throw new Error("Adjustment amount exceeds available downpayment balance");
@@ -1314,6 +1315,7 @@ export async function recordAdvanceRentPayment(formData: FormData) {
     },
   });
   if (!lease || lease.unit.unitType.propertyId !== propertyId) throw new Error("Tenant lease not found");
+  if (!leaseStartedBy(lease.startDate, startMonth)) return { ok: false as const, reason: "beforeLeaseStart" as const };
 
   const advanceRates = numericRentRates(lease.rentRates);
   const months = Array.from({ length: monthsCount }, (_, i) => addMonthsToMonthStr(startMonth, i));

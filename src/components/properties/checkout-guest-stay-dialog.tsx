@@ -24,23 +24,27 @@ import {
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
 import { checkOutGuestStay } from "@/lib/actions/guest-stays";
+import { formatTaka } from "@/lib/format";
 import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 export function CheckoutGuestStayDialog({
   guestStayId,
   propertyId,
   depositAmount,
+  remaining = 0,
   returnTo,
   iconOnly = false,
 }: {
   guestStayId: string;
   propertyId: string;
   depositAmount: number | null;
+  // What the guest still owes, said before they leave.
+  remaining?: number;
   returnTo?: string;
   iconOnly?: boolean;
 }) {
   const t = useTranslations("Properties");
-  const { isPending, onSubmit } = useSafeSubmit();
+  const { isPending, onSubmit } = useSafeSubmit(t("guestCheckedOutToast"));
   const [refundMethod, setRefundMethod] = useState("CASH");
   const hasDeposit = !!depositAmount && depositAmount > 0;
 
@@ -64,6 +68,12 @@ export function CheckoutGuestStayDialog({
           <DialogTitle>{t("confirmCheckOutTitle")}</DialogTitle>
           <DialogDescription>{t("confirmCheckOutDesc")}</DialogDescription>
         </DialogHeader>
+        {remaining > 0 ? (
+          <div role="alert" className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+            <p className="font-semibold">{t("checkoutStillOwes", { amount: formatTaka(remaining) })}</p>
+            <p className="text-muted-foreground">{t("checkoutStillOwesHint")}</p>
+          </div>
+        ) : null}
         <form
           onSubmit={onSubmit(checkOutGuestStay)}
           className="flex flex-col gap-3"

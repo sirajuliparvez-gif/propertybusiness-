@@ -1,23 +1,23 @@
 "use client";
 
-import { isMonthPastDue, RENT_DUE_DAY } from "@/lib/rent-ledger";
 import { useMemo, useState } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Printer, Search } from "lucide-react";
 import { Link } from "@/i18n/navigation";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
 import { StatusPill, isRentSettled, rentPillStatus } from "@/components/properties/status-pill";
 import { RentBillDates, RentBillRowActions } from "@/components/properties/rent-bill-row-actions";
 import { groupRentRows } from "@/lib/combined-rent";
 import { Button } from "@/components/ui/button";
-import { formatTaka, monthLabel } from "@/lib/format";
+import { formatTaka } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { RentCollectionData } from "@/lib/tenants-data";
 import { RentMonthSelect } from "@/components/properties/rent-month-select";
 import { RentReceivedLines } from "@/components/properties/rent-received-lines";
-import { RentCashNote } from "@/components/properties/rent-cash-note";
+import { PageHeader } from "@/components/page-header";
+import { RentSummary } from "@/components/properties/rent-summary";
 import { DepartedReceipts } from "@/components/properties/departed-receipts";
 
 type Filter = "pending" | "all" | "paid" | "overdue" | "ready";
@@ -37,7 +37,6 @@ export function MobileRentList({
   readyBills = 0,
 }: RentCollectionData & { tenantLeaseId?: string; readyBills?: number }) {
   const t = useTranslations("Properties");
-  const locale = useLocale();
   const [filter, setFilter] = useState<Filter>(tenantLeaseId ? "all" : "pending");
   const [query, setQuery] = useState("");
 
@@ -95,47 +94,11 @@ export function MobileRentList({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4 md:hidden">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">{t("rentCollectionTitle")}</h1>
-          <p className="text-sm text-muted-foreground">{t("rentPageSubtitle")}</p>
-        </div>
-        <RentMonthSelect months={availableMonths} selectedMonth={selectedMonth} tenantLeaseId={tenantLeaseId} />
-      </div>
+      <PageHeader title={t("rentCollectionTitle")} subtitle={t("rentPageSubtitle")}
+        month={<RentMonthSelect months={availableMonths} selectedMonth={selectedMonth} tenantLeaseId={tenantLeaseId} />} />
 
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-medium">{t("collectionRate")}</p>
-            <span className="font-mono text-sm font-bold tabular-nums">{collectionRate}%</span>
-          </div>
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-            <div className="h-full rounded-full bg-success" style={{ width: `${collectionRate}%` }} />
-          </div>
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            {t("rentDuesCollected", { month: monthLabel(selectedMonth, locale), amount: formatTaka(totalCollected) })}
-          </p>
-          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-            <div>
-              <p className="font-mono text-sm font-bold tabular-nums">{formatTaka(totalDue)}</p>
-              <p className="text-[10px] leading-tight text-muted-foreground">{t("expectedIncome")}</p>
-            </div>
-            <div>
-              <p className="font-mono text-sm font-bold tabular-nums text-success">
-                {formatTaka(cash.total)}
-              </p>
-              <p className="text-[10px] leading-tight text-muted-foreground">{t("collectedForMonth")}</p>
-            </div>
-            <div>
-              <p className={cn("font-mono text-sm font-bold tabular-nums", totalRemaining <= 0 ? "text-muted-foreground" : isMonthPastDue(selectedMonth, RENT_DUE_DAY) ? "text-destructive" : "text-warning")}>
-                {formatTaka(totalRemaining)}
-              </p>
-              <p className="text-[10px] leading-tight text-muted-foreground">{t("collectionPendingAmount")}</p>
-            </div>
-          </div>
-          <RentCashNote cash={cash} bills={billCash} month={selectedMonth} className="mt-2 text-center" />
-        </CardContent>
-      </Card>
+      <RentSummary month={selectedMonth} totalDue={totalDue} totalCollected={totalCollected} totalRemaining={totalRemaining}
+        collectionRate={collectionRate} cash={cash} billCash={billCash} />
 
       <InputGroup>
         <InputGroupAddon>

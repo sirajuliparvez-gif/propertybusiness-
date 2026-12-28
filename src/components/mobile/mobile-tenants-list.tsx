@@ -121,7 +121,12 @@ export function MobileTenantsList({ tenants, directory = false }: { tenants: Pro
                             {tn.formerDueAmount > 0 ? t("leftDue", { amount: formatTaka(tn.formerDueAmount) }) : t("leftNoDue")}
                           </Badge>
                         ) : directory ? (
-                          <Badge variant="outline">{t("activeLeaseLabel")}</Badge>
+                          tn.pastDueAmount > 0 ? (
+                            <Badge className="border-transparent bg-destructive/10 text-destructive">
+                              {t("tenantDueNow", { amount: formatTaka(tn.pastDueAmount) })}
+                              {tn.pastDueMonthsCount > 1 ? ` · ${t("monthsOverdueCount", { count: tn.pastDueMonthsCount })}` : ""}
+                            </Badge>
+                          ) : null
                         ) : (
                           <StatusPill status={rentPillStatus(tn.rentStatus, tn.rentPastDue)} labels={rentStatusLabels} />
                         )}

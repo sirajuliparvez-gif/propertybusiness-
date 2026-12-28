@@ -1,15 +1,17 @@
 import { notFound } from "next/navigation";
 import { getTranslations, getLocale } from "next-intl/server";
-import { ArrowLeft, Phone, Building2, Wallet, CheckCircle2, Clock, Printer } from "lucide-react";
+import { ArrowLeft, Phone, Building2, Printer } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
+import { SalaryAdvanceBadge } from "@/components/properties/salary-advance-badge";
 import { StatusPill, payrollPillStatus } from "@/components/properties/status-pill";
-import { StatTile } from "@/components/stat-tile";
+import { SummaryCard } from "@/components/summary-card";
 import { RecordPayrollPaymentDialog } from "@/components/properties/record-payroll-payment-dialog";
+import { dhakaISO } from "@/lib/dhaka-time";
 import { EmployeeActions } from "@/components/properties/employee-actions";
 import { EditEmployeeDialog } from "@/components/properties/edit-employee-dialog";
 import { getEmployeeProfile, getActiveProperties } from "@/lib/employees-data";
@@ -35,7 +37,7 @@ export default async function EmployeeProfilePage({
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4">
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon-sm" render={<Link href="/employees" />} nativeButton={false}>
+        <Button variant="ghost" size="icon-sm" aria-label={t("staff")} render={<Link href="/employees" />} nativeButton={false}>
           <ArrowLeft className="size-4" />
         </Button>
         <span className="text-sm text-muted-foreground">
@@ -47,8 +49,8 @@ export default async function EmployeeProfilePage({
         <div className="flex items-center gap-4">
           <InitialAvatar name={employee.name} className="size-14 text-lg" />
           <div>
-            <p className="font-mono text-xs text-muted-foreground">
-              {employee.displayId} · {employee.role}
+            <p className="text-xs text-muted-foreground">
+              {employee.role}
             </p>
             <h1 className="text-xl font-bold tracking-tight">{employee.name}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -83,6 +85,7 @@ export default async function EmployeeProfilePage({
               ) : (
                 <StatusPill status={payrollPillStatus(employee.payrollStatus, employee.payrollPastDue)} labels={payrollStatusLabels} />
               )}
+              <SalaryAdvanceBadge amount={employee.advanceTaken} left={isTerminated} />
             </div>
           </div>
         </div>
@@ -103,20 +106,16 @@ export default async function EmployeeProfilePage({
             notes={employee.notes}
             returnTo={`/employees/${employee.id}`}
           />
-          {!isTerminated ? (
+          {!isTerminated || employee.remaining > 0 ? (
             <>
               <RecordPayrollPaymentDialog
                 propertyId={employee.propertyId}
                 employeeId={employee.id}
                 defaultAmount={employee.salaryAmount}
                 overdueMonths={employee.overdueMonths}
-                settled={employee.payrollStatus === "PAID" && employee.remaining <= 0}
-                returnTo={`/employees/${employee.id}`}
-              />
-              <EmployeeActions
-                employeeId={employee.id}
-                propertyId={employee.propertyId}
-                status={employee.status}
+                advanceMonths={employee.advanceMonths}
+                settled={employee.payrollStatus === "PAID" && employee.remaining <= 0 && employee.advanceMonths.length === 0}
+                canPickMonth={!isInactive}
                 returnTo={`/employees/${employee.id}`}
               />
             </>
@@ -124,129 +123,46 @@ export default async function EmployeeProfilePage({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4">
-        <StatTile
-          label={t("salary")}
-          value={formatTaka(employee.salaryAmount)}
-          icon={Wallet}
-          tone="default"
-          hint={t("perMonth")}
-        />
-        <StatTile
-          label={t("totalPaid")}
-          value={formatTaka(employee.totalPaid)}
-          icon={CheckCircle2}
-          tone="success"
-          hint={`${employee.payments.length} ${t("entries")}`}
-        />
-        <StatTile
-          label={t("onTimeRate")}
-          value={employee.onTimeRate != null ? `${employee.onTimeRate}%` : "—"}
-          icon={Clock}
-          tone={employee.onTimeRate == null || employee.onTimeRate >= 80 ? "teal" : "warning"}
-          hint={t("monthsTrackedHint", { count: employee.trackedMonths })}
-        />
-        <StatTile
-          label={t("duration")}
-          value={`${employee.durationMonths} ${t("months")}`}
-          icon={Clock}
-          tone="violet"
-        />
-      </div>
+      <SummaryCard
+        label={t(isTerminated && employee.remaining > 0 ? "salaryOwedToFormer" : "remaining")}
+        value={formatTaka(employee.remaining)}
+        tone={employee.remaining > 0 ? "destructive" : "success"}
+        progress={employee.totalDue > 0 ? { pct: progressPct, label: t("payrollSummary") } : undefined}
+        note={employee.onTimeRate != null ? `${t("onTimeRate")}: ${employee.onTimeRate}%` : undefined}
+        items={[
+          { label: t("salary"), value: formatTaka(employee.salaryAmount), hint: t("perMonth") },
+          { label: t("salaryPaidTotal"), value: formatTaka(employee.totalPaid), tone: "success" },
+          ...(employee.advanceTaken > 0 ? [{ label: t(isTerminated ? "salaryAdvanceToReturn" : "salaryAdvance"), value: formatTaka(employee.advanceTaken) }] : []),
+        ]}
+      />
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      {employee.advancePayments.length > 0 ? (
         <Card>
-          <CardHeader>
-            <CardTitle className="text-base">{t("employeeInfo")}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1.5 text-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">{t("role")}</span>
-              <span className="font-medium">{employee.role}</span>
-            </div>
-            {employee.contactInfo ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("phone")}</span>
-                <span className="font-mono font-medium">{employee.contactInfo}</span>
-              </div>
-            ) : null}
-            {employee.nidNumber ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("nidNumber")}</span>
-                <span className="font-mono font-medium">{employee.nidNumber}</span>
-              </div>
-            ) : null}
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">{t("propertyLabel")}</span>
-              <span className="font-medium">{employee.propertyName ?? t("companyStaffLabel")}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">{t("joined")}</span>
-              <span className="font-mono font-medium tabular-nums">{formatDate(employee.joinedAt, locale)}</span>
-            </div>
-            {isTerminated && employee.terminatedAt ? (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{t("terminatedOn")}</span>
-                <span className="font-mono font-medium tabular-nums">
-                  {formatDate(employee.terminatedAt, locale)}
-                </span>
-              </div>
-            ) : null}
-            {employee.notes ? (
-              <div className="border-t pt-1.5">
-                <span className="text-muted-foreground">{t("notes")}</span>
-                <p className="mt-0.5 font-medium">{employee.notes}</p>
-              </div>
-            ) : null}
+          <CardHeader><CardTitle className="text-base">{t(isTerminated ? "salaryAdvanceToReturn" : "salaryAdvance")}</CardTitle></CardHeader>
+          <CardContent>
+            <ul className="divide-y">
+              {employee.advancePayments.map((p) => (
+                <li key={p.id} className="flex items-center justify-between gap-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium">{monthLabel(p.month, locale)}</p>
+                    <p className="text-xs text-muted-foreground">{paymentMethodLabel(t, p.method)}{p.paidAt ? ` · ${formatDate(p.paidAt, locale)}` : ""}</p>
+                  </div>
+                  <div className="shrink-0 text-right font-mono tabular-nums">
+                    <p className="text-sm font-semibold">{formatTaka(p.amountPaid)}</p>
+                    {p.amountLeft > 0 ? <p className="text-xs text-muted-foreground">{t("salaryAdvanceRest", { amount: formatTaka(p.amountLeft) })}</p> : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {isTerminated ? <p className="border-t pt-2.5 text-sm text-muted-foreground">{t("terminateReturnHint")}</p> : null}
           </CardContent>
         </Card>
-
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle className="text-base">{t("payrollSummary")}</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-success" style={{ width: `${progressPct}%` }} />
-            </div>
-            <div className="grid grid-cols-3 gap-3 text-sm">
-              <div>
-                <p className="text-xs text-muted-foreground">{t("totalDueLabel")}</p>
-                <p className="font-mono font-semibold tabular-nums">{formatTaka(employee.totalDue)}</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">{t("paid")}</p>
-                <p className="font-mono font-semibold tabular-nums text-success">
-                  {formatTaka(employee.totalPaid)}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">{t("remaining")}</p>
-                <p
-                  className={`font-mono font-semibold tabular-nums ${employee.remaining > 0 ? "text-destructive" : ""}`}
-                >
-                  {formatTaka(employee.remaining)}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center justify-between border-t pt-3 text-sm">
-              <span className="text-muted-foreground">{t("preferredPaymentMethod")}</span>
-              <span className="font-medium">{paymentMethodLabel(t, employee.preferredMethod)}</span>
-            </div>
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">{t("avgPaymentDay")}</span>
-              <span className="font-mono font-medium tabular-nums">
-                {employee.avgPaymentDay != null ? employee.avgPaymentDay : "—"}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+      ) : null}
 
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
-            {t("payrollHistorySection")} — {employee.payments.length} {t("months")}
+            {t("payrollHistorySection")} · {employee.payments.length} {t("months")}
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -269,9 +185,14 @@ export default async function EmployeeProfilePage({
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
-                      <p className="font-mono text-sm font-semibold tabular-nums">
-                        {formatTaka(p.amountPaid)}
-                      </p>
+                      {p.amountLeft > 0 ? (
+                        <p className={`font-mono text-sm font-semibold tabular-nums ${p.pastDue ? "text-destructive" : "text-warning"}`}>
+                          {t("monthLeft", { amount: formatTaka(p.amountLeft) })}
+                        </p>
+                      ) : null}
+                      {p.amountPaid > 0 || p.amountLeft === 0 ? (
+                        <p className="font-mono text-sm font-semibold tabular-nums">{formatTaka(p.amountPaid)}</p>
+                      ) : null}
                       <StatusPill status={payrollPillStatus(p.status, p.pastDue)} labels={payrollStatusLabels} />
                     </div>
                   </li>
@@ -285,7 +206,7 @@ export default async function EmployeeProfilePage({
                   <TableHead>{t("monthColumn")}</TableHead>
                   <TableHead className="text-right">{t("amount")}</TableHead>
                   <TableHead>{t("paymentMethod")}</TableHead>
-                  <TableHead>{t("paidDate")}</TableHead>
+                  <TableHead>{t("salaryPaidDate")}</TableHead>
                   <TableHead>{t("status")}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -294,7 +215,12 @@ export default async function EmployeeProfilePage({
                   <TableRow key={p.id} className={p.pastDue ? "bg-destructive/5" : undefined}>
                     <TableCell>{monthLabel(p.month, locale)}</TableCell>
                     <TableCell className="text-right font-mono tabular-nums">
-                      {formatTaka(p.amountPaid)}
+                      {p.amountLeft > 0 ? (
+                        <span className={`block font-semibold ${p.pastDue ? "text-destructive" : "text-warning"}`}>
+                          {t("monthLeft", { amount: formatTaka(p.amountLeft) })}
+                        </span>
+                      ) : null}
+                      {p.amountPaid > 0 || p.amountLeft === 0 ? formatTaka(p.amountPaid) : null}
                     </TableCell>
                     <TableCell className="text-muted-foreground">
                       {p.isVirtual ? <span className="text-xs italic">{t("noRecordYet")}</span> : paymentMethodLabel(t, p.method)}
@@ -314,6 +240,56 @@ export default async function EmployeeProfilePage({
           )}
         </CardContent>
       </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">{t("employeeInfo")}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1.5 text-sm">
+            {employee.nidNumber ? (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">{t("nidNumber")}</span>
+                <span className="font-mono font-medium">{employee.nidNumber}</span>
+              </div>
+            ) : null}
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">{t("joined")}</span>
+              <span className="font-mono font-medium tabular-nums">{formatDate(employee.joinedAt, locale)}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-muted-foreground">{t("duration")}</span>
+              <span className="font-mono font-medium tabular-nums">{employee.durationMonths} {t("months")}</span>
+            </div>
+            {isTerminated && employee.terminatedAt ? (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">{t("terminatedOn")}</span>
+                <span className="font-mono font-medium tabular-nums">
+                  {formatDate(employee.terminatedAt, locale)}
+                </span>
+              </div>
+            ) : null}
+            {employee.notes ? (
+              <div className="border-t pt-1.5">
+                <span className="text-muted-foreground">{t("notes")}</span>
+                <p className="mt-0.5 font-medium">{employee.notes}</p>
+              </div>
+            ) : null}
+            {!isTerminated ? (
+              <div className="mt-3 border-t pt-3">
+                <EmployeeActions
+                  labelled
+                  employeeId={employee.id}
+                  propertyId={employee.propertyId}
+                  status={employee.status}
+                  owed={employee.overdueMonths}
+                  paid={employee.paidMonths}
+                  joinedAt={dhakaISO(employee.joinedAt)}
+                  returnTo={`/employees/${employee.id}`}
+                />
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
     </div>
   );
 }

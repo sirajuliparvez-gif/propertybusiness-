@@ -30,7 +30,7 @@ export async function TransactionMonths({ months }: { months: ReturnType<typeof 
                   ] as const).map(([label, amount, tone]) => (
                     <p key={label} className="text-xs text-muted-foreground md:text-end">
                       {t(label)}
-                      <span className={cn("block text-sm font-semibold tabular-nums text-foreground", tone)}>{amount < 0 ? "−" : ""}{formatTaka(Math.abs(amount))}</span>
+                      <span className={cn("block text-sm font-semibold tabular-nums text-foreground", tone)}>{formatTaka(amount)}</span>
                     </p>
                   ))}
                 </div>

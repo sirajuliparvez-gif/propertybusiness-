@@ -26,6 +26,12 @@ export function addMonthsToMonthStr(monthStr: string, offset: number) {
 
 type Amount = number | { toString(): string };
 
+// Whether the lease has begun by this month. Rent of an earlier month is not owed: the ledger never
+// shows it, so money put there would disappear from the tenant's page.
+export function leaseStartedBy(startDate: Date, month: string) {
+  return dhakaISO(startDate).slice(0, 7) <= month;
+}
+
 export type BalanceLease<P extends { month: string; dueAmount: Amount; paidAmount: Amount }> = {
   startDate: Date;
   endDate: Date | null;
@@ -66,4 +72,13 @@ export function multiMonthBalances<P extends { month: string; dueAmount: Amount;
     const remainingCents = dueCents - paidCents;
     return remainingCents > 0 ? [{ month, payment, dueCents, remainingCents }] : [];
   });
+}
+
+// What can be collected from a lease, active or ended. An ended lease with no leaving day owes only
+// the months that were written down: how long the tenant stayed is not known.
+export function collectableBalances<P extends { month: string; dueAmount: Amount; paidAmount: Amount }>(
+  lease: BalanceLease<P>, currentMonth: string,
+) {
+  const balances = multiMonthBalances(lease, currentMonth);
+  return lease.status === "ACTIVE" || lease.movedOutAt || lease.endDate ? balances : balances.filter(({ payment }) => payment);
 }

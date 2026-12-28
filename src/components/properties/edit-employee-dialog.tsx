@@ -52,7 +52,7 @@ export function EditEmployeeDialog({
   returnTo?: string;
 }) {
   const t = useTranslations("Properties");
-  const { isPending, onSubmit } = useSafeSubmit();
+  const { isPending, onSubmit } = useSafeSubmit(t("employeeUpdatedToast"));
   const [propertyId, setPropertyId] = useState(initialPropertyId ?? COMPANY_STAFF_VALUE);
 
   return (
