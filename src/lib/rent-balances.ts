@@ -73,3 +73,12 @@ export function multiMonthBalances<P extends { month: string; dueAmount: Amount;
     return remainingCents > 0 ? [{ month, payment, dueCents, remainingCents }] : [];
   });
 }
+
+// What can be collected from a lease, active or ended. An ended lease with no leaving day owes only
+// the months that were written down: how long the tenant stayed is not known.
+export function collectableBalances<P extends { month: string; dueAmount: Amount; paidAmount: Amount }>(
+  lease: BalanceLease<P>, currentMonth: string,
+) {
+  const balances = multiMonthBalances(lease, currentMonth);
+  return lease.status === "ACTIVE" || lease.movedOutAt || lease.endDate ? balances : balances.filter(({ payment }) => payment);
+}

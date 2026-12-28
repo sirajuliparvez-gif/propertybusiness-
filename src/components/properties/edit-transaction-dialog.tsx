@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "sonner";
 import { useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { FilePenLine, Loader2 } from "lucide-react";
@@ -99,6 +100,7 @@ export function EditTransactionDialog({
             startTransition(async () => {
               const result = await updateManualTransaction(formData);
               if (result.ok) {
+                toast.success(t("transactionUpdatedToast"));
                 setOpen(false);
               } else {
                 setError(result.error);

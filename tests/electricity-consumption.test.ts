@@ -17,6 +17,8 @@ test("a manual previous reading applies only to its own electricity bill", () =>
 test("a positive unit price calculates the bill and requires usable readings", () => {
   assert.equal(electricityAmountAtRate(10, "8.50"), "85.00");
   assert.equal(electricityAmountAtRate(37, "8.50"), "314.50");
+  assert.equal(electricityAmountAtRate(91.5, "18.13"), "1658.90");
+  assert.equal(electricityAmountAtRate(100.3 - 100.1, "10.25"), "2.05");
   assert.equal(electricityAmountAtRate(null, "8.50"), "");
   assert.equal(electricityAmountAtRate(-10, "8.50"), "");
   assert.equal(electricityAmountAtRate(10, "0"), "");

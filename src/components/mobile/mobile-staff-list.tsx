@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
+import { SalaryAdvanceBadge } from "@/components/properties/salary-advance-badge";
 import { StatusPill, isRentSettled, payrollPillStatus } from "@/components/properties/status-pill";
 import { RecordPayrollPaymentDialog } from "@/components/properties/record-payroll-payment-dialog";
 import { formatTaka, formatDate } from "@/lib/format";
@@ -86,7 +87,7 @@ export function MobileStaffList({
             const rowPropertyId = propertyId ?? (s as { propertyId?: string | null }).propertyId ?? null;
             const rowPropertyName = (s as { propertyName?: string | null }).propertyName;
             return (
-              <li key={s.id} className={cn(isInactive || (isTerminated && s.overdueAmount <= 0) ? "opacity-60" : undefined)}>
+              <li key={s.id} className={cn(isInactive || (isTerminated && s.overdueAmount <= 0 && s.advanceTaken <= 0) ? "opacity-60" : undefined)}>
                 <Link
                   href={`/employees/${s.id}`}
                   className="flex items-center gap-3 px-4 pt-3 pb-2 transition-colors active:bg-muted/60"
@@ -102,6 +103,7 @@ export function MobileStaffList({
                           ? ` · ${rowPropertyName}`
                           : ` · ${t("companyStaffLabel")}`}
                     </p>
+                    <SalaryAdvanceBadge amount={s.advanceTaken} left={isTerminated} />
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="font-mono text-sm font-semibold tabular-nums">
@@ -154,7 +156,8 @@ export function MobileStaffList({
                         employeeName={s.name}
                         initialMode={!selectedMonth && s.overdueMonths.length > 0 && (filter === "overdue" || s.payrollStatus === "PAID") ? "overdue" : "cash"}
                         overdueMonths={s.overdueMonths}
-                        settled={s.overdueAmount <= 0 && (Boolean(selectedMonth) || isTerminated || s.payrollStatus === "PAID")}
+                        advanceMonths={s.advanceMonths}
+                        settled={s.overdueAmount <= 0 && (selectedMonth || isTerminated ? true : s.payrollStatus === "PAID" && s.advanceMonths.length === 0)}
                         returnTo={!propertyId ? (selectedMonth ? `/employees?month=${selectedMonth}` : "/employees") : undefined}
                       />
                     ) : null}

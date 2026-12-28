@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   reverseAdvanceDeduction,
+  reverseOwnerRentPayment,
   reverseRentPayment,
   reverseSalaryPayment,
   reverseUtilityPayment,
@@ -28,6 +29,7 @@ const KINDS = {
   salary: { action: reverseSalaryPayment, description: "reversePaymentSalaryDesc" },
   utility: { action: reverseUtilityPayment, description: "reversePaymentUtilityDesc" },
   rent: { action: reverseRentPayment, description: "reversePaymentRentDesc" },
+  ownerRent: { action: reverseOwnerRentPayment, description: "reversePaymentOwnerRentDesc" },
   // Rent taken out of the advance; its id is the deduction's.
   advance: { action: reverseAdvanceDeduction, description: "reversePaymentAdvanceDesc" },
 } as const;

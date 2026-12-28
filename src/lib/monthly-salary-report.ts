@@ -15,8 +15,12 @@ export function buildMonthlySalaryReport(employees: SalaryReportEmployee[], mont
     if (!employee.payment && (!employed || month < LEDGER_START_MONTH)) return [];
     // Match the salary ledger's legacy fallback; a later raise must never
     // overwrite the amount due on an existing payroll record.
-    const due = employee.payment ? (employee.payment.dueAmount ?? employee.payment.amountPaid) : employee.salaryAmount;
+    const recorded = employee.payment ? (employee.payment.dueAmount ?? employee.payment.amountPaid) : employee.salaryAmount;
     const paid = employee.payment?.amountPaid ?? 0;
+    // Paid ahead for a month after they left: nothing more is owed for a month never worked.
+    const afterLeaving = employee.status === "TERMINATED" && employee.terminatedAt != null && dhakaISO(employee.terminatedAt).slice(0, 7) < month;
+    if (afterLeaving && paid <= 0) return [];
+    const due = afterLeaving ? Math.min(recorded, paid) : recorded;
     const remaining = Math.max(0, due - paid);
     return [{
       id: employee.id, name: employee.name, role: employee.role,

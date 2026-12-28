@@ -8,7 +8,10 @@ import { PageHeader } from "@/components/page-header";
 import { SummaryCard } from "@/components/summary-card";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatTaka, monthLabel } from "@/lib/format";
+import { ReversePaymentButton } from "@/components/properties/reverse-payment-button";
+import { getCurrentUser } from "@/lib/auth/session";
+import { formatDate, formatTaka, monthLabel } from "@/lib/format";
+import { paymentMethodLabel } from "@/lib/payment-method";
 import { ownerRentGroup, type OwnerRentGroup } from "@/lib/market-owner-rent";
 import { getMarketOwnerRent, type MarketOwnerRentRow } from "@/lib/market-owner-rent-data";
 import { cn } from "@/lib/utils";
@@ -20,7 +23,7 @@ const GROUPS: OwnerRentGroup[] = ["due", "older", "done", "notSet"];
 export default async function MarketOwnerRentPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const { month: requestedMonth } = await searchParams;
   const t = await getTranslations("Properties");
-  const [locale, { month, monthOptions, rows, totals }] = await Promise.all([getLocale(), getMarketOwnerRent(requestedMonth)]);
+  const [locale, user, { month, monthOptions, rows, totals }] = await Promise.all([getLocale(), getCurrentUser(), getMarketOwnerRent(requestedMonth)]);
 
   const groupTitle: Record<OwnerRentGroup, string> = {
     due: t("marketOwnerRentGroupDue"),
@@ -48,6 +51,27 @@ export default async function MarketOwnerRentPage({ searchParams }: { searchPara
             />
           </div>
         ) : row.oldestMonth ? <p className="text-xs text-destructive">{older}</p> : null}
+        {row.payments.length > 0 ? (
+          <details className="text-xs">
+            <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">{t("marketOwnerRentPayments", { count: row.payments.length })}</summary>
+            <ul className="flex flex-col">
+              {row.payments.map((payment) => {
+                const amount = formatTaka(payment.amount);
+                return (
+                  <li key={payment.id} className="flex items-center gap-2">
+                    <span className="tabular-nums">
+                      {[formatDate(payment.date, locale), amount, payment.method ? paymentMethodLabel(t, payment.method) : null, payment.unitLabel].filter(Boolean).join(" · ")}
+                    </span>
+                    {user?.role === "ADMIN" ? (
+                      <ReversePaymentButton transactionId={payment.id} kind="ownerRent" compact
+                        detail={`${row.marketName} · ${monthLabel(month, locale)}: ${amount}`} />
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        ) : null}
       </div>
     );
   };

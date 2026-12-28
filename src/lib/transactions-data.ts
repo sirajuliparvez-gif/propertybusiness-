@@ -158,13 +158,14 @@ export type PropertyUnitOptions = Awaited<ReturnType<typeof getPropertyUnitOptio
 
 const UTILITY_PAYMENT_TYPES = ["UTILITY_REIMBURSEMENT_FROM_TENANT", "UTILITY_PROFIT_FROM_TENANT", "UTILITY_EXPENSE"];
 
-// Which payments an admin may take back from the Transactions page: salary payments, and utility
-// payments that were recorded directly on the bill.
+// Which payments an admin may take back from the Transactions page: salary payments, rent paid to a
+// market's owner, and utility payments that were recorded directly on the bill.
 function reversalKind(
-  t: { type: string; payrollRecordId: string | null; utilityBillId: string | null; paymentReceiptId: string | null },
+  t: { type: string; payrollRecordId: string | null; utilityBillId: string | null; ownerRentPaymentId: string | null; paymentReceiptId: string | null },
   checkedReceipts: Set<string>
-): "salary" | "utility" | null {
+): "salary" | "utility" | "ownerRent" | null {
   if (t.type === "PAYROLL_EXPENSE" && t.payrollRecordId) return "salary";
+  if (t.type === "RENT_PAID_TO_OWNER" && t.ownerRentPaymentId) return "ownerRent";
   if (UTILITY_PAYMENT_TYPES.includes(t.type) && t.utilityBillId && !(t.paymentReceiptId && checkedReceipts.has(t.paymentReceiptId))) return "utility";
   return null;
 }

@@ -31,7 +31,7 @@ export function AddUnitTypeDialog({
   existingUnitCount?: number;
 }) {
   const t = useTranslations("Properties");
-  const { isPending, onSubmit } = useSafeSubmit();
+  const { isPending, onSubmit } = useSafeSubmit(t("unitTypeAddedToast"));
   const [unitCount, setUnitCount] = useState("1");
   const [sizeValue, setSizeValue] = useState("");
   const [sizeUnit, setSizeUnit] = useState("sqft");

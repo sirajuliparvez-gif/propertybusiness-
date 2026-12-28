@@ -1,9 +1,9 @@
 import { banglaSpellings } from "@/lib/bangla-spelling";
 import { resolveListMonth } from "@/lib/list-month";
-import { dashboardRentDueRows, formerStaffDueRows, groupRentDueRows } from "@/lib/dashboard-ledger";
+import { dashboardRentDueRows, formerStaffDueRows, groupRentDueRows, rentArrearsCount } from "@/lib/dashboard-ledger";
 import { toLatinDigits } from "@/lib/latin-digits";
 import { dashboardMonthKeys, dashboardFinancialBuckets, dashboardYearlyBuckets } from "@/lib/dashboard-period";
-import { dhakaNow } from "@/lib/dhaka-time";
+import { dhakaMonthKey, dhakaNow } from "@/lib/dhaka-time";
 import { lettableUnitWhere, occupiedUnitWhere, vacantUnitWhere } from "@/lib/unit-scope";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
@@ -711,12 +711,23 @@ export function toNotificationList(data: ActionRequiredData): NotificationItem[]
   return items.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "destructive" ? -1 : 1));
 }
 
-// The three numbers shown beside the menu items (see nav-menu.ts). Shares the request-scoped
-// query above, so the menu costs no extra database calls; null if it fails, so the menu still shows.
+// The three numbers shown beside the menu items (see nav-menu.ts). Shares the request-scoped queries above and adds one small count; null if it fails, so the
+// menu still shows.
 export async function getNavCounts(): Promise<NavCounts | null> {
   try {
-    const { counts } = await getActionRequiredData();
-    return { rentDue: counts.rentDue, utilityDue: counts.utilityDue, vacantUnits: counts.vacantUnits };
+    const now = dhakaNow();
+    const [{ counts }, { leases, departed }, deletedMarketDue] = await Promise.all([
+      getActionRequiredData(),
+      getDashboardLedgerData(),
+      // Rent written down in a market since deleted stays on the arrears page; the ledger leaves it out.
+      prisma.tenantLease.count({
+        where: {
+          unit: { unitType: { property: { deletedAt: { not: null } } } },
+          rentPayments: { some: { month: { lt: dhakaMonthKey(now) }, status: { in: ["UNPAID", "PARTIAL"] } } },
+        },
+      }),
+    ]);
+    return { rentDue: rentArrearsCount([...leases, ...departed], now) + deletedMarketDue, utilityDue: counts.utilityDue, vacantUnits: counts.vacantUnits };
   } catch {
     return null;
   }

@@ -6,6 +6,7 @@ import { Power, UserX, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatTaka, monthLabel } from "@/lib/format";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
+import { paidAfter } from "@/lib/salary-advance";
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/properties/form-field";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,7 @@ export function EmployeeActions({
   returnTo,
   labelled = false,
   owed = [],
+  paid = [],
   joinedAt,
 }: {
   employeeId: string;
@@ -40,6 +42,8 @@ export function EmployeeActions({
   labelled?: boolean;
   // Months of salary not fully paid yet, said before the staff member is let go.
   owed?: { month: string; gap: number }[];
+  // Every month with salary paid, to say what comes back when they leave.
+  paid?: { month: string; amount: number }[];
   // The first day they can have left on.
   joinedAt?: string;
 }) {
@@ -49,7 +53,9 @@ export function EmployeeActions({
   const [lastDay, setLastDay] = useState(today);
   // Salary runs up to the month of the last working day, so later months fall away.
   const owedThen = owed.filter((m) => m.month <= lastDay.slice(0, 7));
-  const { isPending, onSubmit, run } = useSafeSubmit();
+  // Paid for months after the last one worked: that money is to come back.
+  const toReturn = paidAfter(paid, lastDay.slice(0, 7));
+  const { isPending, onSubmit, run } = useSafeSubmit(t("employeeStatusUpdatedToast"));
 
   function switchTo(next: "ACTIVE" | "INACTIVE") {
     const formData = new FormData();
@@ -121,7 +127,21 @@ export function EmployeeActions({
               <p className="mt-1.5 text-muted-foreground">{t("terminateOwedHint")}</p>
             </div>
           ) : null}
-          <form onSubmit={onSubmit(terminateEmployee)} className="flex flex-col gap-3">
+          {toReturn.total > 0 ? (
+            <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-sm">
+              <p className="font-semibold">{t("terminateReturnTitle", { amount: formatTaka(toReturn.total) })}</p>
+              <ul className="mt-1.5 max-h-32 overflow-y-auto">
+                {toReturn.months.map((m) => (
+                  <li key={m.month} className="flex justify-between gap-3">
+                    <span>{monthLabel(m.month, locale)}</span>
+                    <span className="tabular-nums">{formatTaka(m.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1.5 text-muted-foreground">{t("terminateReturnHint")}</p>
+            </div>
+          ) : null}
+          <form onSubmit={onSubmit(terminateEmployee, undefined, t("employeeTerminatedToast"))} className="flex flex-col gap-3">
             <FormField label={t("terminateLastDay")} htmlFor={`lastDay-${employeeId}`} required>
               <Input id={`lastDay-${employeeId}`} name="lastDay" type="date" required min={joinedAt} max={today}
                 value={lastDay} onChange={(event) => setLastDay(event.target.value)} />

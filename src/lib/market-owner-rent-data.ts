@@ -55,7 +55,15 @@ export async function getMarketOwnerRent(requestedMonth?: string) {
   const month = isPaymentMonth(requestedMonth) && requestedMonth >= LEDGER_START_MONTH && requestedMonth <= currentMonth
     ? requestedMonth
     : currentMonth;
-  const markets = await prisma.property.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" }, select: marketSelect });
+  const [markets, paidEntries] = await Promise.all([
+    prisma.property.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" }, select: marketSelect }),
+    // The payments behind the month's "paid", whatever day they were made on.
+    prisma.transaction.findMany({
+      where: { type: "RENT_PAID_TO_OWNER", ownerRentPayment: { month } },
+      orderBy: [{ date: "asc" }, { createdAt: "asc" }],
+      select: { id: true, amount: true, date: true, method: true, propertyId: true, unit: { select: { label: true } } },
+    }),
+  ]);
 
   const rows = markets.map((market) => {
     const months = monthsOf(market, currentMonth);
@@ -72,6 +80,9 @@ export async function getMarketOwnerRent(requestedMonth?: string) {
       olderLeft: older.reduce((sum, m) => sum + m.left, 0),
       olderCount: older.length,
       oldestMonth: older[0]?.month ?? null,
+      payments: paidEntries.filter((entry) => entry.propertyId === market.id).map((entry) => ({
+        id: entry.id, amount: Number(entry.amount), date: entry.date, method: entry.method, unitLabel: entry.unit?.label ?? null,
+      })),
       owedMonths: months.filter((m) => m.left > 0).map(({ month: key, left }) => ({ month: key, left })),
     };
   });

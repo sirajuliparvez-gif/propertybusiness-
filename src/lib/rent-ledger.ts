@@ -85,7 +85,9 @@ export function buildRentLedger<M = string | null>(
   monthlyRentAmount: number | ((month: string) => number),
   existingPayments: ExistingRentPaymentRow<M>[],
   asOf: Date = dhakaNow(),
-  dueDay = 1
+  dueDay = 1,
+  // The day "past due" is judged against; `asOf` only says where the months stop.
+  today: Date = dhakaNow()
 ): RentLedgerEntry<M>[] {
   // Never *invent* an owed month before LEDGER_START_MONTH, no matter how far
   // in the past leaseStartDate/joinedAt actually is. A lease keeps its real
@@ -98,7 +100,6 @@ export function buildRentLedger<M = string | null>(
   // with zero payment rows never surfaces years of retroactive "overdue" —
   // but rent left unpaid from that month on keeps accumulating as বকেয়া
   // instead of vanishing when the calendar rolls over.
-  const today = dhakaNow();
   const cutoverKey = LEDGER_START_MONTH;
   const startKey = monthKeyOf(leaseStartDate);
   const endKey = monthKeyOf(asOf);

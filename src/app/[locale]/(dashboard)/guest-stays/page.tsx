@@ -6,13 +6,14 @@ import { getAllGuestStaysData } from "@/lib/guest-stays-data";
 import { GuestStaysTable } from "@/components/properties/guest-stays-table";
 import { MobileGuestStaysList } from "@/components/mobile/mobile-guest-stays-list";
 import { AddGuestStayDialogGlobal } from "@/components/properties/add-guest-stay-dialog-global";
+import { RoomCalendar } from "@/components/properties/room-calendar";
 import { PageHeader } from "@/components/page-header";
 import { SummaryCard } from "@/components/summary-card";
 import { formatTaka } from "@/lib/format";
 
 export default async function GuestStaysPage() {
   const t = await getTranslations("Properties");
-  const { bookings, propertiesWithUnits, currentlyCheckedIn, todayCheckIns, todayCheckOuts, monthlyRevenue } =
+  const { bookings, propertiesWithUnits, currentlyCheckedIn, todayCheckIns, todayCheckOuts, monthlyRevenue, stays } =
     await getAllGuestStaysData();
 
   return (
@@ -20,7 +21,7 @@ export default async function GuestStaysPage() {
       <PageHeader
         title={t("guestStaysPageTitle")}
         subtitle={t("guestStaysPageSubtitle")}
-        actions={propertiesWithUnits.length > 0 ? <AddGuestStayDialogGlobal properties={propertiesWithUnits} /> : null}
+        actions={propertiesWithUnits.length > 0 ? <AddGuestStayDialogGlobal properties={propertiesWithUnits} stays={stays} /> : null}
       />
 
       {propertiesWithUnits.length === 0 ? (
@@ -42,6 +43,8 @@ export default async function GuestStaysPage() {
           { label: t("collectedThisMonth"), value: formatTaka(monthlyRevenue), tone: "success" },
         ]}
       />
+
+      {propertiesWithUnits.length > 0 ? <RoomCalendar properties={propertiesWithUnits} stays={stays} /> : null}
 
       <MobileGuestStaysList bookings={bookings} />
       <div className="hidden md:block">

@@ -140,6 +140,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <h2 id="dashboard-today" className="text-lg font-semibold">{t("todaySection")}</h2>
           <p className="text-xs text-muted-foreground">{t("todaySectionHint", { date: formatDate(new Date(), locale) })}</p>
         </div>
+        {/* What needs doing comes first; the totals behind it follow. */}
+        <ActionRequired data={data.actionRequired} month={data.selectedMonth} initialTab={dues} rentAsk={data.rentAsk} />
         <div className="grid gap-4 xl:grid-cols-2">
           <SummaryCard
             label={t("totalOutstanding")}
@@ -169,7 +171,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             ]}
           />
         </div>
-        <ActionRequired data={data.actionRequired} month={data.selectedMonth} initialTab={dues} rentAsk={data.rentAsk} />
         <div className="grid gap-4 md:grid-cols-2">
           <div className="hidden md:block">
             <Card className="h-full border-none">

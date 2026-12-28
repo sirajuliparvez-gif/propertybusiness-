@@ -12,7 +12,9 @@ export function tenantUtilityArrearsWhere(
     type: { not: "WATER" },
     paidByCompany: false,
     status: { not: "PAID" },
-    OR: [{ tenantLeaseId: lease.id }, { tenantLeaseId: null }],
+    // A bill with no tenant on it goes by its date. Someone who left on a day nobody wrote down gets
+    // none of those: they may belong to whoever took the shop next.
+    OR: [{ tenantLeaseId: lease.id }, ...(lease.status === "ACTIVE" || leaseEnd ? [{ tenantLeaseId: null }] : [])],
     dueDate: {
       gte: new Date(dhakaISO(lease.startDate)),
       ...(leaseEnd ? { lte: new Date(dhakaISO(leaseEnd)) } : {}),

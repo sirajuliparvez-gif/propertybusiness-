@@ -2,7 +2,8 @@ import { resolveListMonth, listMonthOptions } from "@/lib/list-month";
 import { buildMonthlySalaryReport } from "@/lib/monthly-salary-report";
 import { paymentMonthRange } from "@/lib/payment-month";
 import { cache } from "react";
-import { dhakaNow, dhakaISO } from "@/lib/dhaka-time";
+import { dhakaNow, dhakaISO, dhakaMonthKey } from "@/lib/dhaka-time";
+import { salaryAdvance } from "@/lib/salary-advance";
 import { prisma } from "@/lib/prisma";
 import { onTimeSummary } from "@/lib/payment-progress";
 import {
@@ -29,6 +30,23 @@ export function fromLedgerStatus(
   if (status === "UNPAID") return "PENDING";
   if (status === "ADJUSTED_FROM_DOWNPAYMENT") return "PAID";
   return status;
+}
+
+// What the staff screens say about salary paid ahead, from one person's saved months.
+export function staffAdvance(e: {
+  status: string; salaryAmount: unknown; joinedAt: Date; terminatedAt: Date | null;
+  payrollRecords: { month: string; dueAmount: unknown; amountPaid: unknown }[];
+}) {
+  return salaryAdvance({
+    status: e.status,
+    salaryAmount: Number(e.salaryAmount),
+    joinedMonth: dhakaISO(e.joinedAt).slice(0, 7),
+    leftMonth: e.terminatedAt ? dhakaISO(e.terminatedAt).slice(0, 7) : null,
+    currentMonth: dhakaMonthKey(dhakaNow()),
+    records: e.payrollRecords.map((record) => ({
+      month: record.month, dueAmount: record.dueAmount == null ? null : Number(record.dueAmount), amountPaid: Number(record.amountPaid),
+    })),
+  });
 }
 
 function monthRange(now: Date) {
@@ -139,6 +157,7 @@ export const getAllStaffData = cache(async function getAllStaffData(requestedMon
       overdueMonths: scope.selectedMonth ? overdue.filter((entry) => entry.month === scope.selectedMonth) : isOwed ? overdue : [],
       // All unpaid months whatever month is on screen, for the question before letting someone go.
       owedMonths: overdue,
+      ...staffAdvance(e),
       pastDueAmount: scope.selectedMonth ? (isMonthPastDue(scope.selectedMonth, SALARY_DUE_DAY, now) ? monthly?.remaining ?? 0 : 0) : pastDueAmount,
       pastDueMonthsCount: scope.selectedMonth ? (monthly && monthly.remaining > 0 && isMonthPastDue(scope.selectedMonth, SALARY_DUE_DAY, now) ? 1 : 0) : isOwed ? pastDueEntries(ledger).length : 0,
       payrollPastDue: scope.selectedMonth ? Boolean(monthly && monthly.remaining > 0 && isMonthPastDue(scope.selectedMonth, SALARY_DUE_DAY, now)) : e.status === "ACTIVE" && (currentEntry?.pastDue ?? false),
@@ -238,6 +257,19 @@ export async function getEmployeeProfile(employeeId: string) {
     pastDue: entry.pastDue,
   }));
   const overdueMonths = overdueEntries(ledger);
+  // Months after the ledger ends that already have money paid toward them, newest first.
+  const advance = staffAdvance(employee);
+  const advancePayments = employee.payrollRecords
+    .filter((pr) => advance.advanceTakenMonths.some((entry) => entry.month === pr.month))
+    .sort((a, b) => b.month.localeCompare(a.month))
+    .map((pr) => {
+      const dueAmount = pr.dueAmount != null ? Number(pr.dueAmount) : Number(pr.amountPaid);
+      return {
+        id: pr.id, month: pr.month, dueAmount, amountPaid: Number(pr.amountPaid),
+        amountLeft: employee.status === "TERMINATED" ? 0 : Math.max(0, dueAmount - Number(pr.amountPaid)),
+        status: pr.status, paidAt: pr.paidAt, method: pr.transactions[0]?.method ?? null,
+      };
+    });
 
   const totalDue = ledger.reduce((sum, e) => sum + e.dueAmount, 0);
   const totalPaid = ledger.reduce((sum, e) => sum + e.paidAmount, 0);
@@ -291,6 +323,8 @@ export async function getEmployeeProfile(employeeId: string) {
     durationMonths,
     payments,
     overdueMonths,
+    ...advance,
+    advancePayments,
     trackedMonths: judgedMonths,
     totalDue,
     totalPaid,

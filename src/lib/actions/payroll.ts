@@ -3,17 +3,99 @@
 import { dhakaISO, dhakaNow, dhakaMonthKey } from "@/lib/dhaka-time";
 import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
+import type { PaymentMethod, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "@/i18n/navigation";
 import { buildRentLedger, overdueEntries, totalOverdue, LEDGER_START_MONTH, SALARY_DUE_DAY } from "@/lib/rent-ledger";
-import { resolvePaymentMonth } from "@/lib/payment-month";
+import { isPaymentMonth, resolvePaymentMonth } from "@/lib/payment-month";
+import { salaryAdvanceMonths } from "@/lib/salary-advance";
 
 import { requireCurrentUser } from "@/lib/auth/session";
 import { parseMoneyAmount, isPastOrTodayDate } from "@/lib/money-input";
+import { INCOMING_METHODS } from "@/lib/take-money";
 import { isRentPaymentSettled, remainingAmount } from "@/lib/payment-progress";
 function str(formData: FormData, key: string) {
   const v = formData.get(key);
   return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
+}
+
+// One month's salary to one person, in the caller's transaction. Every way of paying a chosen
+// month goes through here, so the same limits hold for one person and for everyone at once.
+async function payMonthSalary(tx: Prisma.TransactionClient, { employeeId, month, monthPicked, amount, method, paidDate, userId }: {
+  employeeId: string;
+  month: string;
+  // The month was chosen on screen, not read from the payment date.
+  monthPicked: boolean;
+  amount: number;
+  method: PaymentMethod | null;
+  paidDate: Date;
+  userId: string;
+}) {
+  const employee = await tx.employee.findUnique({ where: { id: employeeId }, select: { salaryAmount: true, joinedAt: true, status: true, terminatedAt: true, propertyId: true } });
+  if (!employee) throw new Error("Employee not found");
+  // A second payment toward the same month ADDS to what was already paid and a
+  // fully settled month refuses more — overwriting amountPaid while still
+  // writing a fresh Transaction double-counted the expense (same flaw as rent).
+  const existing = await tx.payrollRecord.findUnique({
+    where: { employeeId_month: { employeeId, month } },
+    select: { amountPaid: true, dueAmount: true },
+  });
+  const alreadyPaid = existing ? Number(existing.amountPaid) : 0;
+  // Keep the salary snapshotted the first time the month was touched.
+  const dueAmount = existing?.dueAmount != null
+    ? Number(existing.dueAmount)
+    : monthPicked && existing ? alreadyPaid : Number(employee.salaryAmount);
+  // Someone let go can still be paid for the months up to the one they left in; staff still
+  // working can also be paid a few months ahead.
+  const currentMonth = dhakaMonthKey(dhakaNow());
+  const lastMonth = employee.status === "TERMINATED" && employee.terminatedAt
+    ? dhakaISO(employee.terminatedAt).slice(0, 7)
+    : employee.status === "ACTIVE" ? salaryAdvanceMonths(currentMonth).at(-1)! : currentMonth;
+  if (monthPicked && (
+    employee.status === "INACTIVE" ||
+    month > lastMonth ||
+    (!existing && (month < LEDGER_START_MONTH || month < dhakaISO(employee.joinedAt).slice(0, 7)))
+  )) {
+    throw new Error("Salary payment is not allowed for this employee or month");
+  }
+  // The cap applies with or without a billing month: a payment can never exceed what is still owed
+  // for the month, otherwise the expense is booked higher than the salary.
+  if (amount > remainingAmount(dueAmount, alreadyPaid)) {
+    throw new Error("Salary payment exceeds the outstanding amount for this month");
+  }
+  if (existing && isRentPaymentSettled(dueAmount, alreadyPaid)) {
+    throw new Error("Salary for this month is already fully paid");
+  }
+  const totalPaid = Math.round((alreadyPaid + amount) * 100) / 100;
+  const status = isRentPaymentSettled(dueAmount, totalPaid) ? "PAID" : "PARTIAL";
+
+  const payrollRecord = await tx.payrollRecord.upsert({
+    where: { employeeId_month: { employeeId, month } },
+    update: { dueAmount, amountPaid: totalPaid, status, paidAt: paidDate },
+    create: {
+      employeeId,
+      month,
+      // The month's real deadline (the 15th), not the day the money was handed over.
+      dueDate: new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, SALARY_DUE_DAY),
+      dueAmount,
+      amountPaid: totalPaid,
+      status,
+      paidAt: paidDate,
+    },
+  });
+
+  await tx.transaction.create({
+    data: {
+      recordedByUserId: userId,
+      propertyId: employee.propertyId,
+      type: "PAYROLL_EXPENSE",
+      direction: "OUTGOING",
+      amount,
+      method,
+      payrollRecordId: payrollRecord.id,
+      date: paidDate,
+    },
+  });
 }
 
 // Records this month's salary as paid to an employee. dueAmount snapshots
@@ -52,69 +134,9 @@ export async function recordPayrollPayment(formData: FormData) {
       ? methodRaw
       : null;
 
-  await prisma.$transaction(async (tx) => {
-    const employee = await tx.employee.findUnique({ where: { id: employeeId }, select: { salaryAmount: true, joinedAt: true, status: true, terminatedAt: true, propertyId: true } });
-    if (!employee) throw new Error("Employee not found");
-    // A second payment toward the same month ADDS to what was already paid and a
-    // fully settled month refuses more — overwriting amountPaid while still
-    // writing a fresh Transaction double-counted the expense (same flaw as rent).
-    const existing = await tx.payrollRecord.findUnique({
-      where: { employeeId_month: { employeeId, month } },
-      select: { amountPaid: true, dueAmount: true },
-    });
-    const alreadyPaid = existing ? Number(existing.amountPaid) : 0;
-    // Keep the salary snapshotted the first time the month was touched.
-    const dueAmount = existing?.dueAmount != null
-      ? Number(existing.dueAmount)
-      : billingMonth && existing ? alreadyPaid : Number(employee.salaryAmount);
-    // Someone let go can still be paid for the months up to the one they left in.
-    const lastMonth = employee.status === "TERMINATED" && employee.terminatedAt ? dhakaISO(employee.terminatedAt).slice(0, 7) : dhakaMonthKey(dhakaNow());
-    if (billingMonth && (
-      employee.status === "INACTIVE" ||
-      month > lastMonth ||
-      (!existing && (month < LEDGER_START_MONTH || month < dhakaISO(employee.joinedAt).slice(0, 7)))
-    )) {
-      throw new Error("Salary payment is not allowed for this employee or month");
-    }
-    // The cap applies with or without a billing month: a payment can never exceed what is still owed
-    // for the month, otherwise the expense is booked higher than the salary.
-    if (amount > remainingAmount(dueAmount, alreadyPaid)) {
-      throw new Error("Salary payment exceeds the outstanding amount for this month");
-    }
-    if (existing && isRentPaymentSettled(dueAmount, alreadyPaid)) {
-      throw new Error("Salary for this month is already fully paid");
-    }
-    const totalPaid = Math.round((alreadyPaid + amount) * 100) / 100;
-    const status = isRentPaymentSettled(dueAmount, totalPaid) ? "PAID" : "PARTIAL";
-
-    const payrollRecord = await tx.payrollRecord.upsert({
-      where: { employeeId_month: { employeeId, month } },
-      update: { dueAmount, amountPaid: totalPaid, status, paidAt: paidDate },
-      create: {
-        employeeId,
-        month,
-        // The month's real deadline (the 15th), not the day the money was handed over.
-        dueDate: new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, SALARY_DUE_DAY),
-        dueAmount,
-        amountPaid: totalPaid,
-        status,
-        paidAt: paidDate,
-      },
-    });
-
-    await tx.transaction.create({
-      data: {
-        recordedByUserId: user.id,
-        propertyId: employee.propertyId,
-        type: "PAYROLL_EXPENSE",
-        direction: "OUTGOING",
-        amount,
-        method,
-        payrollRecordId: payrollRecord.id,
-        date: paidDate,
-      },
-    });
-  }, { isolationLevel: "Serializable" });
+  await prisma.$transaction((tx) => payMonthSalary(tx, {
+    employeeId, month, monthPicked: !!billingMonth, amount, method, paidDate, userId: user.id,
+  }), { isolationLevel: "Serializable" });
 
   const returnTo = str(formData, "returnTo") ?? (propertyId ? `/properties/${propertyId}` : "/employees");
   revalidatePath(returnTo.split("?")[0]);
@@ -225,4 +247,41 @@ export async function recordOverduePayrollPayment(formData: FormData) {
   const returnTo = str(formData, "returnTo") ?? (propertyId ? `/properties/${propertyId}` : "/employees");
   revalidatePath(returnTo);
   redirect({ href: returnTo, locale });
+}
+
+// The same month's salary to several people. Each is saved on their own, so one person whose
+// salary changed or was paid meanwhile does not stop the others; they come back in `failed`.
+export async function payManySalaries({ month, date, method: methodRaw, people }: {
+  month: string;
+  date: string;
+  method: string;
+  // `owed` is what the screen showed, and so what the person pressing the button agreed to.
+  people: { id: string; owed: number }[];
+}) {
+  const user = await requireCurrentUser();
+  const method = INCOMING_METHODS.find((value) => value === methodRaw);
+  if (!isPaymentMonth(month) || !isPastOrTodayDate(date) || !method || !people.length || people.length > 500) throw new Error("Invalid salary payment");
+  // An advance is given to one person at a time, never to everyone.
+  if (month > dhakaMonthKey(dhakaNow())) throw new Error("Invalid salary payment");
+  const paidDate = new Date(date);
+  const failed: string[] = [];
+  let paid = 0;
+  let total = 0;
+  for (const person of new Map(people.map((item) => [item.id, item])).values()) {
+    const amount = Number(parseMoneyAmount(String(person.owed)) ?? 0);
+    try {
+      if (!amount) throw new Error("Invalid salary payment");
+      await prisma.$transaction((tx) => payMonthSalary(tx, {
+        employeeId: person.id, month, monthPicked: true, amount, method, paidDate, userId: user.id,
+      }), { isolationLevel: "Serializable" });
+      paid += 1;
+      total = Math.round((total + amount) * 100) / 100;
+    } catch (error) {
+      console.error("Salary not paid", person.id, error);
+      failed.push(person.id);
+    }
+  }
+  const locale = await getLocale();
+  for (const path of ["/employees", "/employees/report", "/transactions", "/money"]) revalidatePath(`/${locale}${path}`);
+  return { paid, total, failed };
 }

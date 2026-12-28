@@ -17,9 +17,10 @@ import {
   RENT_DUE_DAY,
   SALARY_DUE_DAY,
 } from "@/lib/rent-ledger";
+import { joinMethods } from "@/lib/payment-method";
 import { splitUtilityBillTransactions } from "@/lib/utility-bill-split";
 import { latestReceivedAt, loadBillPrintDates } from "@/lib/utility-bill-dates";
-import { fromLedgerStatus } from "@/lib/employees-data";
+import { fromLedgerStatus, staffAdvance } from "@/lib/employees-data";
 import {
   numericRentRates,
   rentTermsDueAmount,
@@ -308,7 +309,6 @@ export async function getPropertyDetail(id: string) {
                       paidAt: true,
                       transactions: {
                         orderBy: { date: "desc" },
-                        take: 1,
                         select: { method: true },
                       },
                     },
@@ -488,7 +488,7 @@ export async function getPropertyDetail(id: string) {
                 paidAmount: Number(rp.paidAmount),
                 status: rp.status,
                 paidAt: rp.paidAt,
-                method: rp.transactions[0]?.method ?? null,
+                method: joinMethods(rp.transactions.map((entry) => entry.method)),
               })),
               dhakaNow(),
               RENT_DUE_DAY
@@ -667,7 +667,7 @@ export async function getPropertyDetail(id: string) {
             paidAmount: Number(rp.paidAmount),
             status: rp.status,
             paidAt: rp.paidAt,
-            method: rp.transactions[0]?.method ?? null,
+            method: joinMethods(rp.transactions.map((entry) => entry.method)),
           })),
           asOf,
           RENT_DUE_DAY
@@ -799,6 +799,7 @@ export async function getPropertyDetail(id: string) {
       overdueAmount,
       overdueMonths: isOwed ? overdue : [],
       owedMonths: overdue,
+      ...staffAdvance(e),
       pastDueAmount,
       pastDueMonthsCount: isOwed ? pastDueEntries(ledger).length : 0,
       payrollPastDue: e.status === "ACTIVE" && (currentEntry?.pastDue ?? false),

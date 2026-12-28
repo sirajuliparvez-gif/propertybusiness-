@@ -34,14 +34,15 @@ export default async function EmployeeSalarySlipPage({
   if (!employee) notFound();
 
   const nowMonth = currentMonthKey();
-  const availableMonths = Array.from(new Set([...employee.payments.map((p) => p.month), nowMonth])).sort((a, b) =>
+  const availableMonths = Array.from(new Set([...employee.advancePayments.map((p) => p.month), ...employee.payments.map((p) => p.month), nowMonth])).sort((a, b) =>
     a < b ? 1 : -1
   );
   const selectedMonth =
-    requestedMonth && availableMonths.includes(requestedMonth) ? requestedMonth : availableMonths[0];
+    requestedMonth && availableMonths.includes(requestedMonth) ? requestedMonth : nowMonth;
 
   // A month with no recorded payment still owes the employee's standing salary.
-  const payment = employee.payments.find((p) => p.month === selectedMonth && !p.isVirtual) ?? null;
+  const advance = employee.advancePayments.find((p) => p.month === selectedMonth) ?? null;
+  const payment = advance ?? employee.payments.find((p) => p.month === selectedMonth && !p.isVirtual) ?? null;
   const salaryDue = payment?.dueAmount ?? employee.salaryAmount;
   const salaryPaid = payment?.amountPaid ?? 0;
   const status = payment?.status ?? "PENDING";
@@ -81,7 +82,7 @@ export default async function EmployeeSalarySlipPage({
         data-testid="invoice"
         className="print-invoice-a4 flex flex-col gap-6 rounded-xl border bg-card p-6 text-sm print:rounded-none print:border-0 print:p-0 sm:p-8"
       >
-        <InvoiceHeader brand={tNav("brand")} title={t("salarySlipTitle")} subtitle={monthLabel(selectedMonth)}>
+        <InvoiceHeader brand={tNav("brand")} title={t("salarySlipTitle")} subtitle={`${monthLabel(selectedMonth, locale)}${advance ? ` (${t("salaryAdvance")})` : ""}`}>
           {employee.propertyName ? (
             <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
               <Building2 className="size-3" />
@@ -103,7 +104,7 @@ export default async function EmployeeSalarySlipPage({
           </div>
           <div className="sm:text-right">
             <p className="text-xs font-semibold text-muted-foreground">{t("invoiceGeneratedOn")}</p>
-            <p className="font-mono font-medium tabular-nums">{formatDate(dhakaNow(), locale)}</p>
+            <p className="font-mono font-medium tabular-nums">{formatDate(new Date(), locale)}</p>
           </div>
         </div>
 

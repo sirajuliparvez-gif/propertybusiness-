@@ -21,7 +21,7 @@ export function OwnerPicker({
   defaultOwnerId?: string;
 }) {
   const t = useTranslations("Properties");
-  const [mode, setMode] = useState<"existing" | "new">("existing");
+  const [mode, setMode] = useState<"existing" | "new">(owners.length ? "existing" : "new");
 
   return (
     <div className="flex flex-col gap-3">
@@ -39,7 +39,7 @@ export function OwnerPicker({
 
       {mode === "existing" ? (
         <FormField label={t("owner")} htmlFor="ownerId" required>
-          <Select name="ownerId" defaultValue={defaultOwnerId} items={owners.map((o) => ({ value: o.id, label: o.name }))}>
+          <Select name="ownerId" required defaultValue={defaultOwnerId} items={owners.map((o) => ({ value: o.id, label: o.name }))}>
             <SelectTrigger id="ownerId" className="w-full">
               <SelectValue placeholder={t("selectOwner")} />
             </SelectTrigger>

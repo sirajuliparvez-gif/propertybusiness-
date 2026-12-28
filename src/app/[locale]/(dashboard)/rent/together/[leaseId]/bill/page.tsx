@@ -11,7 +11,7 @@ import { Link } from "@/i18n/navigation";
 import { requireCurrentUser } from "@/lib/auth/session";
 import { combineBillRows } from "@/lib/combined-bill";
 import { joinUnits } from "@/lib/combined-rent";
-import { dhakaISO, dhakaNow, dhakaTodayISO } from "@/lib/dhaka-time";
+import { dhakaISO, dhakaTodayISO } from "@/lib/dhaka-time";
 import { formatDate, formatTaka, monthLabel } from "@/lib/format";
 import { isPaymentMonth, paymentMonthRange, previousPaymentMonth } from "@/lib/payment-month";
 import { prisma } from "@/lib/prisma";
@@ -149,7 +149,7 @@ export default async function CombinedBillPage({ params, searchParams }: {
               unit: unitText,
               name: first.tenant.name,
               contact: first.tenant.contact,
-              date: formatDate(dhakaNow(), locale),
+              date: formatDate(new Date(), locale),
               billNumber: first.billNumber,
               companyAddress: t("cashMemoCompanyAddress"),
               companyPhone: t("cashMemoCompanyPhone"),

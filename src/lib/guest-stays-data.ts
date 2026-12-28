@@ -1,6 +1,7 @@
 import { isHotelType } from "@/lib/property-types";
 import { dhakaNow } from "@/lib/dhaka-time";
 import { sortByUnitLabel } from "@/lib/unit-label-key";
+import { stayDays } from "@/lib/room-booking";
 import { prisma } from "@/lib/prisma";
 
 function monthRange(now: Date) {
@@ -154,6 +155,8 @@ export async function getAllGuestStaysData() {
   return {
     bookings,
     propertiesWithUnits,
+    // Only what still holds a room: waiting for the guest, or the guest is in it.
+    stays: stays.filter((s) => s.status === "RESERVED" || s.status === "CHECKED_IN").map(stayDays),
     currentlyCheckedIn,
     todayCheckIns,
     todayCheckOuts,

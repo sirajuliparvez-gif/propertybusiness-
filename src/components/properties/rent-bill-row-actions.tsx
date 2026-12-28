@@ -65,8 +65,15 @@ export function TakeMoneyButton({ leaseId, month, together = false, label, rowCo
     paidThrough={paidThrough} rentTakenThisMonth={rentTakenThisMonth} receiveOnly={{ label, rowContent, iconOnly, primary, startOpen }} />;
 }
 
-export function RentBillRowActions({ leaseId, month, revision, scoped, arrearsOnly = false, together = false, ready = false, due = false, paidThrough = null, rentTakenThisMonth, className, receiveOnly }: {
+// "Print bill" on a tenant's own page: the bill opens in a popup, and closing it leaves you on that page.
+export function PrintBillButton({ leaseId, month, revision, ready }: { leaseId: string; month: string; revision: number; ready: boolean }) {
+  return <RentBillRowActions leaseId={leaseId} month={month} revision={revision} ready={ready} scoped={false} printOnly />;
+}
+
+export function RentBillRowActions({ leaseId, month, revision, scoped, printOnly = false, arrearsOnly = false, together = false, ready = false, due = false, paidThrough = null, rentTakenThisMonth, className, receiveOnly }: {
   leaseId: string; month: string; revision: number; scoped: boolean;
+  // Only the "print bill" button (see PrintBillButton).
+  printOnly?: boolean;
   // Only a "print bill for the earlier dues" button, used on the arrears page.
   arrearsOnly?: boolean;
   // The row stands for several units of one tenant: one bill and one collection for all of them.
@@ -109,21 +116,19 @@ export function RentBillRowActions({ leaseId, month, revision, scoped, arrearsOn
   const dirty = useRef(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const query = new URLSearchParams({ month, embed: "1", ...(scoped ? { tenant: "1" } : {}) });
-  if (popup === "print" || popup === "receive") query.set(popup, "1");
+  if (popup === "print") query.set(popup, "1");
   if (arrearsOnly) query.set("arrears", "1");
-  const href = popup === "receive" && formMonth ? `/rent/together/${leaseId}?month=${formMonth}&embed=1`
-    : !together ? `/rent/${leaseId}/invoice?${query}`
-    : popup === "receive" ? `/rent/together/${leaseId}?month=${month}&embed=1` : `/rent/together/${leaseId}/bill?month=${month}&embed=1`;
+  // This month's bill has not been printed: the money form says so, with a button to print it first.
+  const unprinted = due && (!revision || ready) && month === thisMonth;
+  // Money is taken in one form, whether the tenant has one unit or several.
+  const href = popup === "receive" ? `/rent/together/${leaseId}?month=${formMonth ?? month}&embed=1${unprinted && !formMonth ? "&unprinted=1" : ""}`
+    : together ? `/rent/together/${leaseId}/bill?month=${month}&embed=1` : `/rent/${leaseId}/invoice?${query}`;
   const title = arrearsOnly ? t("rentBillPrintArrears") : popup === "receive" ? t("rentBillReceive")
     : popup === "printed" ? t("rentBillView") : t(ready ? "rentBillReadyPrint" : revision ? "rentBillCorrection" : "invoicePrintBill");
-  // One button stands out: the next step. Print the bill, then receive the rent.
-  // Receiving stays available all along, for a tenant who pays without a bill, but for this month's
-  // rent it first says the bill has not been printed. Earlier months are collected as they come.
-  const unprinted = due && (!revision || ready) && month === thisMonth;
-  const receiveVariant = revision && !ready ? "default" : "outline";
-  const [askUnprinted, setAskUnprinted] = useState(false);
-  // At most one question before the form: "already taken" (which also says when the bill is not
-  // printed), or else "not printed".
+  // One button stands out: the next step. Print the bill, then receive the rent. The other one
+  // stays beside it as plain text, for a tenant who pays without a bill.
+  const receiveVariant = revision && !ready ? "default" : "ghost";
+  // At most one question before the form: "everything is paid", or "already taken this month".
   const openReceive = () => {
     const nowMonth = dhakaTodayISO().slice(0, 7);
     if (nowMonth !== loadedMonth) {
@@ -135,7 +140,6 @@ export function RentBillRowActions({ leaseId, month, revision, scoped, arrearsOn
     setFormMonth(null);
     if (done) setAskDone(true);
     else if (takenBefore.length) setAskTaken(true);
-    else if (unprinted) setAskUnprinted(true);
     else setPopup("receive");
   };
   const closePopup = () => { dirty.current = false; setPopup(null); setFormMonth(null); router.refresh(); };
@@ -147,6 +151,7 @@ export function RentBillRowActions({ leaseId, month, revision, scoped, arrearsOn
     function handleMessage(event: MessageEvent) {
       if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;
       if (event.data?.type === "rent-bill-dirty") dirty.current = event.data.dirty === true;
+      if (event.data === "take-money-print") { dirty.current = false; setFormMonth(null); setPopup("print"); }
       if (event.data === "rent-bill-printed") toast.success(t("rentBillPrintedSaved"));
       if (event.data === "rent-bill-print-saved" || event.data === "rent-bill-printed") {
         dirty.current = false;
@@ -200,32 +205,12 @@ export function RentBillRowActions({ leaseId, month, revision, scoped, arrearsOn
               </li>
             ))}
           </ul>
-          {unprinted ? <p className="text-sm text-muted-foreground">{t("takenThisMonthUnprinted")}</p> : null}
           <p className="text-sm font-medium">{t("takenThisMonthAsk", { month: monthLabel(month, locale) })}</p>
           <div className="flex flex-wrap justify-end gap-2">
-            {unprinted ? (
-              <Button variant="outline" onClick={() => { setAskTaken(false); setPopup("print"); }}>
-                <Printer className="size-4" />{t("receiveUnprintedPrint")}
-              </Button>
-            ) : null}
             <Button variant="outline" onClick={() => { setAskTaken(false); setPopup("receive"); }}>
               {t("takenThisMonthYes", { month: monthLabel(month, locale) })}
             </Button>
             <Button onClick={() => setAskTaken(false)}>{t("takeMoneyDoneCancel")}</Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={askUnprinted} onOpenChange={setAskUnprinted}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>{t("receiveUnprintedTitle")}</DialogTitle></DialogHeader>
-          <p className="text-sm text-muted-foreground">{t("receiveUnprintedBody")}</p>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="outline" onClick={() => { setAskUnprinted(false); setPopup("receive"); }}>
-              {t("receiveUnprintedAnyway")}
-            </Button>
-            <Button onClick={() => { setAskUnprinted(false); setPopup("print"); }}>
-              <Printer className="size-4" />{t("receiveUnprintedPrint")}
-            </Button>
           </div>
         </DialogContent>
       </Dialog>
@@ -280,6 +265,17 @@ export function RentBillRowActions({ leaseId, month, revision, scoped, arrearsOn
     );
   }
 
+  if (printOnly) {
+    return (
+      <>
+        <Button type="button" variant="outline" onClick={() => setPopup(revision && !ready ? "printed" : "print")}>
+          <Printer className="size-3.5" />{t(revision && !ready ? "rentBillView" : "invoicePrintBill")}
+        </Button>
+        {dialogs}
+      </>
+    );
+  }
+
   return (
     <div className={cn("flex flex-wrap items-center justify-end gap-1.5", className)}>
       {arrearsOnly ? (
@@ -287,9 +283,7 @@ export function RentBillRowActions({ leaseId, month, revision, scoped, arrearsOn
           <Printer className="size-4" />{t("rentBillPrintArrears")}
         </Button>
       ) : ready ? (
-        // Green only while there is money to take: a paid-up row's ready bill is a plain button.
-        <Button type="button" size="sm" variant={done ? "outline" : "default"}
-          className={done ? undefined : "bg-success font-semibold text-background hover:bg-success/90"} onClick={() => setPopup("print")}>
+        <Button type="button" size="sm" variant={done ? "outline" : "default"} onClick={() => setPopup("print")}>
           <Printer className="size-4" />{t("rentBillReadyPrint")}
         </Button>
       ) : revision ? (
@@ -299,7 +293,7 @@ export function RentBillRowActions({ leaseId, month, revision, scoped, arrearsOn
           <Check className="size-4" />{t("rentBillView")}
         </Button>
       ) : (
-        <Button type="button" size="sm" onClick={() => setPopup("print")}>
+        <Button type="button" size="sm" variant={done ? "outline" : "default"} onClick={() => setPopup("print")}>
           <Printer className="size-4" />{t("invoicePrintBill")}
         </Button>
       )}

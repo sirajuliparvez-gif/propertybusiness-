@@ -7,6 +7,7 @@ import { getAllStaffData } from "@/lib/employees-data";
 import { StaffTable } from "@/components/properties/staff-table";
 import { MobileStaffList } from "@/components/mobile/mobile-staff-list";
 import { AddEmployeeDialogGlobal } from "@/components/properties/add-employee-dialog-global";
+import { PayEveryoneDialog } from "@/components/properties/pay-everyone-dialog";
 import { PageHeader } from "@/components/page-header";
 import { SummaryCard } from "@/components/summary-card";
 import { formatTaka } from "@/lib/format";
@@ -36,6 +37,8 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
         month={<ReportMonthSelect month={selectedMonth ?? "ALL"} months={availableMonths} basePath="/employees" allowAll />}
         actions={
           <>
+            <PayEveryoneDialog key={selectedMonth ?? "ALL"} selectedMonth={selectedMonth ?? undefined}
+              staff={staff.map(({ id, name, role, propertyName, status, owedMonths }) => ({ id, name, role, propertyName, status, owedMonths: owedMonths.map(({ month, gap }) => ({ month, gap })) }))} />
             <Button variant="outline" render={<Link href={`/employees/report${selectedMonth ? `?month=${selectedMonth}` : ""}`} />} nativeButton={false}><FileText className="size-4" />{t("reportShort")}</Button>
             <AddEmployeeDialogGlobal
               key={String(openAddForm)}

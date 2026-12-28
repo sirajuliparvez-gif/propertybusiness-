@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
+import { SalaryAdvanceBadge } from "@/components/properties/salary-advance-badge";
 import { StatusPill, payrollPillStatus } from "@/components/properties/status-pill";
 import { SummaryCard } from "@/components/summary-card";
 import { RecordPayrollPaymentDialog } from "@/components/properties/record-payroll-payment-dialog";
@@ -84,6 +85,7 @@ export default async function EmployeeProfilePage({
               ) : (
                 <StatusPill status={payrollPillStatus(employee.payrollStatus, employee.payrollPastDue)} labels={payrollStatusLabels} />
               )}
+              <SalaryAdvanceBadge amount={employee.advanceTaken} left={isTerminated} />
             </div>
           </div>
         </div>
@@ -111,7 +113,8 @@ export default async function EmployeeProfilePage({
                 employeeId={employee.id}
                 defaultAmount={employee.salaryAmount}
                 overdueMonths={employee.overdueMonths}
-                settled={employee.payrollStatus === "PAID" && employee.remaining <= 0}
+                advanceMonths={employee.advanceMonths}
+                settled={employee.payrollStatus === "PAID" && employee.remaining <= 0 && employee.advanceMonths.length === 0}
                 canPickMonth={!isInactive}
                 returnTo={`/employees/${employee.id}`}
               />
@@ -129,8 +132,32 @@ export default async function EmployeeProfilePage({
         items={[
           { label: t("salary"), value: formatTaka(employee.salaryAmount), hint: t("perMonth") },
           { label: t("salaryPaidTotal"), value: formatTaka(employee.totalPaid), tone: "success" },
+          ...(employee.advanceTaken > 0 ? [{ label: t(isTerminated ? "salaryAdvanceToReturn" : "salaryAdvance"), value: formatTaka(employee.advanceTaken) }] : []),
         ]}
       />
+
+      {employee.advancePayments.length > 0 ? (
+        <Card>
+          <CardHeader><CardTitle className="text-base">{t(isTerminated ? "salaryAdvanceToReturn" : "salaryAdvance")}</CardTitle></CardHeader>
+          <CardContent>
+            <ul className="divide-y">
+              {employee.advancePayments.map((p) => (
+                <li key={p.id} className="flex items-center justify-between gap-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium">{monthLabel(p.month, locale)}</p>
+                    <p className="text-xs text-muted-foreground">{paymentMethodLabel(t, p.method)}{p.paidAt ? ` · ${formatDate(p.paidAt, locale)}` : ""}</p>
+                  </div>
+                  <div className="shrink-0 text-right font-mono tabular-nums">
+                    <p className="text-sm font-semibold">{formatTaka(p.amountPaid)}</p>
+                    {p.amountLeft > 0 ? <p className="text-xs text-muted-foreground">{t("salaryAdvanceRest", { amount: formatTaka(p.amountLeft) })}</p> : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {isTerminated ? <p className="border-t pt-2.5 text-sm text-muted-foreground">{t("terminateReturnHint")}</p> : null}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader>
@@ -255,6 +282,7 @@ export default async function EmployeeProfilePage({
                   propertyId={employee.propertyId}
                   status={employee.status}
                   owed={employee.overdueMonths}
+                  paid={employee.paidMonths}
                   joinedAt={dhakaISO(employee.joinedAt)}
                   returnTo={`/employees/${employee.id}`}
                 />

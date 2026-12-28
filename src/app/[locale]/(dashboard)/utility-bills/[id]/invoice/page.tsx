@@ -8,7 +8,6 @@ import { InvoicePrintButton } from "@/components/properties/invoice-print-button
 import { getUtilityBillInvoice } from "@/lib/utility-bills-data";
 import { formatTaka, formatDate, monthLabel } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payment-method";
-import { dhakaNow } from "@/lib/dhaka-time";
 
 type Bill = NonNullable<Awaited<ReturnType<typeof getUtilityBillInvoice>>>;
 type Translate = (key: string) => string;
@@ -141,7 +140,7 @@ export default async function UtilityBillInvoicePage({ params }: { params: Promi
   const t = await getTranslations("Properties");
   const tNav = await getTranslations("Nav");
   const locale = await getLocale();
-  const date = formatDate(dhakaNow(), locale);
+  const date = formatDate(new Date(), locale);
 
   const bill = await getUtilityBillInvoice(id);
   if (!bill) notFound();

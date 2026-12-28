@@ -81,7 +81,7 @@ export const getDashboardLedgerData = cache(async function getDashboardLedgerDat
     const { leftOn } = employees[index];
     return leftOn ? [{ ...employees[index], leftOn, id: employee.id, name: employee.name, propertyId: employee.propertyId, propertyName: employee.property?.name ?? null }] : [];
   });
-  return { leases, formerStaff, totals: dashboardLedgerTotals(leases, employees, dhakaNow(), departed) };
+  return { leases, departed, formerStaff, totals: dashboardLedgerTotals(leases, employees, dhakaNow(), departed) };
 });
 
 export async function getDashboardRentCollection(month: string) {

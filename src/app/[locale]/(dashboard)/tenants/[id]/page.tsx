@@ -30,7 +30,8 @@ import { ChangeTenantRentDialog } from "@/components/properties/change-tenant-re
 import { EditTenantDialog } from "@/components/properties/edit-tenant-dialog";
 import { AdjustDepositDialog } from "@/components/properties/adjust-deposit-dialog";
 import { RecordTenantRentPaymentDialog } from "@/components/properties/record-tenant-rent-payment-dialog";
-import { TakeMoneyButton } from "@/components/properties/rent-bill-row-actions";
+import { isBillReady } from "@/lib/rent-bill-ready";
+import { PrintBillButton, TakeMoneyButton } from "@/components/properties/rent-bill-row-actions";
 import { MergeTenantDialog } from "@/components/properties/merge-tenant-dialog";
 import { EditRentPaymentDialog } from "@/components/properties/edit-rent-payment-dialog";
 import { ReversePaymentButton } from "@/components/properties/reverse-payment-button";
@@ -58,7 +59,6 @@ export default async function TenantProfilePage({
   const { id } = await params;
   const t = await getTranslations("Properties");
   const history = await getTranslations("TenantHistory");
-  const arrears = await getTranslations("RentArrears");
   const locale = await getLocale();
   const [tenant, currentUser] = await Promise.all([getTenantProfile(id), getCurrentUser()]);
   if (!tenant) notFound();
@@ -74,10 +74,13 @@ export default async function TenantProfilePage({
   // For the money button (not shown for a former tenant): how far it is paid, and rent already
   // taken this month. Loaded together with every shop this person has rented, in any market, so
   // one person is read on one page.
-  const [paidThroughByLease, takenByLease, personLeases] = await Promise.all([
+  const [paidThroughByLease, takenByLease, personLeases, lastPrint, readyBill] = await Promise.all([
     isFormer ? null : getRentPaidThrough([tenant.id]),
     isFormer ? null : getRentTakenThisMonth([tenant.id]),
     getPersonLeases(tenant.tenantId),
+    // This month's bill, for the print button: printed already, or saved and waiting.
+    prisma.rentBillPrint.findFirst({ where: { tenantLeaseId: tenant.id, month: currentMonth }, orderBy: { revision: "desc" }, select: { revision: true, printedAt: true } }),
+    prisma.rentBillReady.findUnique({ where: { tenantLeaseId_month: { tenantLeaseId: tenant.id, month: currentMonth } }, select: { preparedAt: true } }),
   ]);
   const paidThrough = paidThroughByLease?.[tenant.id] ?? null;
   const rentTakenThisMonth = takenByLease?.[tenant.id] ?? [];
@@ -87,6 +90,8 @@ export default async function TenantProfilePage({
     : [];
   // Rent left behind on a shop this person has given up: easy to miss from the new shop's page.
   const oldShopDues = personLeases.filter((lease) => lease.left && lease.due > 0 && lease.id !== tenant.id);
+  // This month can be paid while an earlier one is not; the label under the name says both.
+  const olderDue = tenant.overdueMonths.filter((entry) => entry.month < currentMonth).reduce((sum, entry) => sum + entry.gap, 0);
   // Rate rows are ordered by effective month in the tenant profile query.
   const rentHistory = tenant.rentRates.flatMap((rate, index, rates) => {
     const previousRent = rates[index - 1]?.monthlyRentAmount;
@@ -180,27 +185,31 @@ export default async function TenantProfilePage({
                   {t("vacatedLabel")}
                 </Badge>
               ) : (
-                <StatusPill status={rentPillStatus(tenant.rentStatus, tenant.rentPastDue)} labels={rentStatusLabels} />
+                <>
+                  {olderDue > 0 ? (
+                    <Badge className="border-transparent bg-destructive/15 text-destructive">{t("tenantOlderDue", { amount: formatTaka(olderDue) })}</Badge>
+                  ) : null}
+                  <StatusPill status={rentPillStatus(tenant.rentStatus, tenant.rentPastDue)}
+                    labels={olderDue > 0 ? { ...rentStatusLabels, PAID: t("tenantThisMonthPaid"), ADJUSTED_FROM_DOWNPAYMENT: t("tenantThisMonthPaid") } : rentStatusLabels} />
+                </>
               )}
             </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!isFormer ? <TakeMoneyButton leaseId={tenant.id} month={currentMonth} primary paidThrough={paidThrough} rentTakenThisMonth={rentTakenThisMonth} /> : formerDues.length ? (
-            // Someone who has left pays what is still owed, oldest month first, as on the arrears page.
-            <RecordTenantRentPaymentDialog
-              key={formerDues.map(({ month, gap }) => `${month}:${gap}`).join(",")}
-              primary
-              tenantLeaseId={tenant.id} tenantName={tenant.tenantName}
-              propertyId={tenant.propertyId} propertyName={tenant.propertyName} unitLabel={tenant.unitLabel}
-              overdueMonths={formerDues}
-              arrearsPeriod={{ from: formerDues[0].month, to: formerDues.at(-1)!.month }}
-              returnTo={`/tenants/${tenant.id}`} triggerLabel={arrears("collectOutstanding")} />
+            // Someone who has left pays what is still owed in the same form.
+            <TakeMoneyButton leaseId={tenant.id} month={currentMonth} primary />
           ) : null}
-          <Button variant="outline" render={<Link href={`/tenants/${tenant.id}/invoice`} />} nativeButton={false}>
-            <Printer className="size-3.5" />
-            {t("invoicePrintBill")}
-          </Button>
+          {isFormer ? (
+            <Button variant="outline" render={<Link href={`/tenants/${tenant.id}/invoice`} />} nativeButton={false}>
+              <Printer className="size-3.5" />
+              {t("invoicePrintBill")}
+            </Button>
+          ) : (
+            <PrintBillButton leaseId={tenant.id} month={currentMonth} revision={lastPrint?.revision ?? 0}
+              ready={isBillReady(readyBill?.preparedAt, lastPrint?.printedAt)} />
+          )}
           <EditTenantDialog
             leaseId={tenant.id}
             tenantId={tenant.tenantId}
@@ -534,6 +543,12 @@ export default async function TenantProfilePage({
                 <History className="size-3.5" />
                 {history("open")}
               </Button>
+              {!isFormer ? (
+                <Button variant="outline" render={<Link href={`/tenants/${tenant.id}/invoice`} />} nativeButton={false}>
+                  <Printer className="size-3.5" />
+                  {t("otherMonthBill")}
+                </Button>
+              ) : null}
               {!isFormer && previousMonthSettled ? (
                 <Button variant="outline" render={<a href="#payment-history" />} nativeButton={false}>
                   <History className="size-3.5" />

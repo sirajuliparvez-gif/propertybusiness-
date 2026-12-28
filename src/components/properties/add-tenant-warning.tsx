@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useSafeSubmit } from "@/hooks/use-safe-submit";
 import { addTenantToUnit, type AddTenantWarning } from "@/lib/actions/units";
 import { monthLabel } from "@/lib/format";
 
@@ -12,16 +13,14 @@ import { monthLabel } from "@/lib/format";
 export function useAddTenantSubmit() {
   const [warning, setWarning] = useState<AddTenantWarning | null>(null);
   const [lastForm, setLastForm] = useState<FormData | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const t = useTranslations("Properties");
+  const { isPending, run } = useSafeSubmit(t("tenantAddedToast"));
 
   function submit(formData: FormData) {
     setWarning(null);
     setLastForm(formData);
-    startTransition(async () => {
-      const result = await addTenantToUnit(formData);
-      // Success redirects, so a value here is always a warning.
-      if (result) setWarning(result);
-    });
+    // Success redirects, so a value here is always a warning.
+    run(() => addTenantToUnit(formData), (result) => { if (result) setWarning(result); });
   }
 
   function resubmit(changes: Record<string, string>) {

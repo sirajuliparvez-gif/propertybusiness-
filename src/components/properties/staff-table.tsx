@@ -13,24 +13,19 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Link } from "@/i18n/navigation";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
 import { dhakaISO } from "@/lib/dhaka-time";
+import { SalaryAdvanceBadge } from "@/components/properties/salary-advance-badge";
 import { StatusPill, isRentSettled, payrollPillStatus } from "@/components/properties/status-pill";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { EmployeeActions } from "@/components/properties/employee-actions";
 import { RecordPayrollPaymentDialog } from "@/components/properties/record-payroll-payment-dialog";
 import { formatTaka, formatDate } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payment-method";
 import { cn } from "@/lib/utils";
+import { MoreFilters } from "@/components/properties/more-filters";
+import { RowMenu } from "@/components/properties/row-menu";
 import type { PropertyDetail } from "@/lib/properties-data";
 import type { AllStaffData } from "@/lib/employees-data";
 
@@ -149,62 +144,8 @@ export function StaffTable({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Input
-            type="date"
-            value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
-            aria-label={t("dateRangeFrom")}
-            className="h-8 w-36 text-xs"
-          />
-          <span className="text-xs text-muted-foreground">–</span>
-          <Input
-            type="date"
-            value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
-            aria-label={t("dateRangeTo")}
-            className="h-8 w-36 text-xs"
-          />
-          {dateFrom || dateTo ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-8 px-2 text-xs"
-              onClick={() => {
-                setDateFrom("");
-                setDateTo("");
-              }}
-            >
-              {t("clearDateRange")}
-            </Button>
-          ) : null}
-
-          {showPropertyColumn && (properties.length > 0 || hasCompanyStaff) ? (
-            <Select
-              value={propertyFilter}
-              onValueChange={(v) => setPropertyFilter(v ?? ALL_PROPERTIES)}
-              items={[
-                { value: ALL_PROPERTIES, label: t("allProperties") },
-                ...(hasCompanyStaff ? [{ value: COMPANY_STAFF, label: t("companyStaffLabel") }] : []),
-                ...properties.map((p) => ({ value: p.id, label: p.name })),
-              ]}
-            >
-              <SelectTrigger className="h-8 w-48 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL_PROPERTIES}>{t("allProperties")}</SelectItem>
-                {hasCompanyStaff ? (
-                  <SelectItem value={COMPANY_STAFF}>{t("companyStaffLabel")}</SelectItem>
-                ) : null}
-                {properties.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
+          <MoreFilters from={dateFrom} to={dateTo} onDates={(from, to) => { setDateFrom(from); setDateTo(to); }}
+            place={propertyFilter} onPlace={setPropertyFilter} allPlace={ALL_PROPERTIES} places={hasCompanyStaff ? [{ id: COMPANY_STAFF, name: t("companyStaffLabel") }, ...properties] : properties} />
         </div>
       </div>
 
@@ -216,13 +157,11 @@ export function StaffTable({
             <TableRow>
               <TableHead>{t("employee")}</TableHead>
               {showPropertyColumn ? <TableHead>{t("propertyLabel")}</TableHead> : null}
-              <TableHead>{t("role")}</TableHead>
-              <TableHead>{t("phone")}</TableHead>
-              <TableHead>{t("joined")}</TableHead>
+              <TableHead className="hidden 2xl:table-cell">{t("joined")}</TableHead>
               <TableHead className="text-right">{t("salary")}</TableHead>
-              <TableHead>{t("paymentMethod")}</TableHead>
+              <TableHead className="hidden xl:table-cell">{t("paymentMethod")}</TableHead>
               <TableHead>{t("thisMonth")}</TableHead>
-              <TableHead className="text-right">{t("actions")}</TableHead>
+              <TableHead className="sticky right-0 bg-background text-right">{t("actions")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -232,11 +171,17 @@ export function StaffTable({
               const rowPropertyId = propertyId ?? (s as { propertyId?: string | null }).propertyId ?? null;
               const rowPropertyName = (s as { propertyName?: string | null }).propertyName;
               return (
-                <TableRow key={s.id} className={isInactive || (isTerminated && s.overdueAmount <= 0) ? "opacity-60" : undefined}>
+                <TableRow key={s.id} className={isInactive || (isTerminated && s.overdueAmount <= 0 && s.advanceTaken <= 0) ? "opacity-60" : undefined}>
                   <TableCell>
                     <Link href={`/employees/${s.id}`} className="flex items-center gap-2 hover:underline">
                       <InitialAvatar name={s.name} />
-                      {s.name}
+                      <span className="flex min-w-0 flex-col">
+                        {s.name}
+                        <span className="text-xs text-muted-foreground">
+                          {s.role}{s.contactInfo ? <span className="font-mono"> · {s.contactInfo}</span> : null}
+                        </span>
+                        <SalaryAdvanceBadge amount={s.advanceTaken} left={isTerminated} />
+                      </span>
                     </Link>
                   </TableCell>
                   {showPropertyColumn ? (
@@ -255,17 +200,13 @@ export function StaffTable({
                       )}
                     </TableCell>
                   ) : null}
-                  <TableCell className="text-muted-foreground">{s.role}</TableCell>
-                  <TableCell className="font-mono text-muted-foreground">
-                    {s.contactInfo ?? "—"}
-                  </TableCell>
-                  <TableCell className="font-mono text-muted-foreground">
+                  <TableCell className="hidden font-mono text-muted-foreground 2xl:table-cell">
                     {formatDate(s.joinedAt, locale)}
                   </TableCell>
                   <TableCell className="text-right font-mono tabular-nums">
                     {formatTaka(s.salaryAmount)}
                   </TableCell>
-                  <TableCell className="text-muted-foreground">
+                  <TableCell className="hidden text-muted-foreground xl:table-cell">
                     {isTerminated ? "—" : paymentMethodLabel(t, s.paymentMethod)}
                   </TableCell>
                   <TableCell>
@@ -290,7 +231,7 @@ export function StaffTable({
                     ) : (
                       <div className="flex flex-col gap-0.5">
                         <StatusPill status={payrollPillStatus(s.payrollStatus, s.payrollPastDue)} labels={payrollStatusLabels} />
-                        {s.pastDueMonthsCount > 1 ? (
+                        {(s.pastDueMonthsCount > 1 || (s.payrollStatus === "PAID" && s.pastDueMonthsCount > 0)) ? (
                           <span className="text-xs font-medium text-destructive">
                             {t("monthsOverdueCount", { count: s.pastDueMonthsCount })}
                           </span>
@@ -298,19 +239,8 @@ export function StaffTable({
                       </div>
                     )}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="sticky right-0 bg-background text-right shadow-[inset_0_-1px_0_var(--border)]">
                     <div className="flex items-center justify-end gap-1.5">
-                      <Button
-                        variant="outline"
-                        size="icon-sm"
-                        title={t("salarySlipTitle")}
-                        render={<Link href={`/employees/${s.id}/invoice${selectedMonth ? `?month=${selectedMonth}` : ""}`} />}
-                        nativeButton={false}
-                        className="border-primary/40 text-primary hover:bg-primary/10"
-                      >
-                        <Printer className="size-3.5" />
-                        <span className="sr-only">{t("salarySlipTitle")}</span>
-                      </Button>
                       {s.status === "ACTIVE" || (isTerminated && s.overdueAmount > 0) ? (
                         <RecordPayrollPaymentDialog
                           key={filter}
@@ -321,18 +251,29 @@ export function StaffTable({
                           employeeName={s.name}
                           initialMode={!selectedMonth && s.overdueMonths.length > 0 && (filter === "overdue" || s.payrollStatus === "PAID") ? "overdue" : "cash"}
                           overdueMonths={s.overdueMonths}
-                          settled={s.overdueAmount <= 0 && (Boolean(selectedMonth) || isTerminated || s.payrollStatus === "PAID")}
+                          advanceMonths={s.advanceMonths}
+                          settled={s.overdueAmount <= 0 && (selectedMonth || isTerminated ? true : s.payrollStatus === "PAID" && s.advanceMonths.length === 0)}
                           returnTo={showPropertyColumn ? (selectedMonth ? `/employees?month=${selectedMonth}` : "/employees") : undefined}
                         />
                       ) : null}
-                      <EmployeeActions
-                        employeeId={s.id}
-                        propertyId={rowPropertyId}
-                        status={s.status}
-                        owed={s.owedMonths}
-                        joinedAt={dhakaISO(s.joinedAt)}
-                        returnTo={showPropertyColumn ? "/employees" : undefined}
-                      />
+                      <RowMenu>
+                        <Button variant="ghost" nativeButton={false}
+                          render={<Link href={`/employees/${s.id}/invoice${selectedMonth ? `?month=${selectedMonth}` : ""}`} />}>
+                          <Printer className="size-3.5" />{t("salarySlipTitle")}
+                        </Button>
+                        {isTerminated ? null : (
+                          <EmployeeActions
+                            labelled
+                            employeeId={s.id}
+                            propertyId={rowPropertyId}
+                            status={s.status}
+                            owed={s.owedMonths}
+                            paid={s.paidMonths}
+                            joinedAt={dhakaISO(s.joinedAt)}
+                            returnTo={showPropertyColumn ? "/employees" : undefined}
+                          />
+                        )}
+                      </RowMenu>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -341,13 +282,14 @@ export function StaffTable({
           </TableBody>
           <TableFooter>
             <TableRow>
-              <TableCell colSpan={showPropertyColumn ? 5 : 4} className="text-right text-muted-foreground">
+              <TableCell className="hidden 2xl:table-cell" />
+              <TableCell colSpan={showPropertyColumn ? 2 : 1} className="text-right text-muted-foreground">
                 {t("monthlyPayroll")}
               </TableCell>
               <TableCell className="text-right font-mono font-semibold tabular-nums">
                 {formatTaka(payrollCost)}
               </TableCell>
-              <TableCell />
+              <TableCell className="hidden xl:table-cell" />
               <TableCell />
               <TableCell />
             </TableRow>

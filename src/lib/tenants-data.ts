@@ -1,3 +1,4 @@
+import { joinMethods } from "@/lib/payment-method";
 import { resolveListMonth } from "@/lib/list-month";
 import { meterNames } from "@/lib/meter-names";
 import { sortByUnitLabel } from "@/lib/unit-label-key";
@@ -93,7 +94,6 @@ export const getAllTenantsData = cache(async function getAllTenantsData() {
                         paidAt: true,
                         transactions: {
                           orderBy: { date: "desc" },
-                          take: 1,
                           select: { method: true },
                         },
                       },
@@ -164,7 +164,7 @@ export const getAllTenantsData = cache(async function getAllTenantsData() {
               paidAmount: Number(rp.paidAmount),
               status: rp.status,
               paidAt: rp.paidAt,
-              method: rp.transactions[0]?.method ?? null,
+              method: joinMethods(rp.transactions.map((entry) => entry.method)),
             })),
             asOf,
             RENT_DUE_DAY
@@ -298,7 +298,7 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
         paidAmount: true,
         paidAt: true,
         status: true,
-        transactions: { orderBy: { date: "desc" }, take: 1, select: { method: true } },
+        transactions: { orderBy: { date: "desc" }, select: { method: true } },
       },
     }),
     prisma.rentPayment.findMany({
@@ -364,7 +364,7 @@ export async function getRentCollectionData(requestedMonth?: string, tenantLease
       pastDueAmount: pastDue ? gap : 0,
       pastDueMonthsCount: pastDue ? 1 : 0,
       rentPastDue: pastDue,
-      paymentMethod: row?.transactions[0]?.method ?? null,
+      paymentMethod: joinMethods((row?.transactions ?? []).map((entry) => entry.method)),
       currentDueDate: dueDate,
       currentPaidAt: row?.paidAt ?? null,
       selectedPaidAmount: paidAmount,
@@ -468,7 +468,6 @@ export async function getTenantProfile(leaseId: string) {
           include: {
             transactions: {
               orderBy: { date: "desc" },
-              take: 1,
               select: { id: true, amount: true, method: true, date: true },
             },
             _count: { select: { transactions: true, downpaymentAdjustments: true } },
@@ -557,7 +556,7 @@ export async function getTenantProfile(leaseId: string) {
       paidAmount: Number(rp.paidAmount),
       status: rp.status,
       paidAt: rp.paidAt,
-      method: rp.transactions[0]?.method ?? null,
+      method: joinMethods(rp.transactions.map((entry) => entry.method)),
     })),
     ledgerAsOf,
     RENT_DUE_DAY
@@ -648,7 +647,7 @@ export async function getTenantProfile(leaseId: string) {
 
   const methodCounts = new Map<string, number>();
   settled.forEach((p) => {
-    if (p.method) methodCounts.set(p.method, (methodCounts.get(p.method) ?? 0) + 1);
+    for (const method of p.method?.split("+") ?? []) methodCounts.set(method, (methodCounts.get(method) ?? 0) + 1);
   });
   let preferredMethod: string | null = null;
   let preferredMethodCount = 0;

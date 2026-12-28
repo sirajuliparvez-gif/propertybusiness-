@@ -2,7 +2,7 @@ import { ReportMonthSelect } from "@/components/properties/report-month-select";
 import { Link } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
 import { getTranslations } from "next-intl/server";
-import { FileText } from "lucide-react";
+import { FileText, Gauge } from "lucide-react";
 import { getAllUtilityBillsData } from "@/lib/utility-bills-data";
 import { AddUtilityBillDialogGlobal } from "@/components/properties/add-utility-bill-dialog-global";
 import { UtilityBillsTable } from "@/components/properties/utility-bills-table";
@@ -35,6 +35,7 @@ export async function UtilityBillsView({ month, openAddForm = false, unpaidOnly 
         month={<ReportMonthSelect month={selectedMonth ?? "ALL"} months={unpaidOnly ? availableMonths.filter((m) => m < currentMonth) : availableMonths} basePath={basePath} allowAll />}
         actions={unpaidOnly ? null : (
           <>
+            <Button render={<Link href={`/utility-bills/meter${selectedMonth ? `?month=${selectedMonth}` : ""}`} />} nativeButton={false}><Gauge className="size-4" />{t("meterPageTitle")}</Button>
             <Button variant="outline" render={<Link href={`/utility-bills/report${selectedMonth ? `?month=${selectedMonth}` : ""}`} />} nativeButton={false}><FileText className="size-4" />{t("reportShort")}</Button>
             {properties.length > 0 ? <AddUtilityBillDialogGlobal
               key={String(openAddForm)}

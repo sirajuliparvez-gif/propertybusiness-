@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dashboardLedgerTotals, dashboardRentCollection, dashboardRentDueRows, groupRentDueRows, departedLeaseDue, departedRentDue, formerStaffDueRows, type DashboardLease, type DepartedLease } from "@/lib/dashboard-ledger";
+import { dashboardLedgerTotals, dashboardRentCollection, dashboardRentDueRows, groupRentDueRows, departedLeaseDue, departedRentDue, formerStaffDueRows, rentArrearsCount, type DashboardLease, type DepartedLease } from "@/lib/dashboard-ledger";
+import { buildRentArrearsReport, type ArrearsLease } from "@/lib/rent-arrears-report";
 
 const lease = (overrides: Partial<DashboardLease> = {}): DashboardLease => ({
   id: "lease", propertyId: "property", tenantName: "Tenant", propertyName: "Property", unitLabel: "1",
@@ -131,4 +132,40 @@ test("the rent-due list shows a tenant once per shop, with every late month adde
     ["b", "2026-11", "2026-11", 1, 1050],
   ]);
   assert.equal(groups.reduce((sum, g) => sum + g.amount, 0), rows.reduce((sum, r) => sum + r.amount, 0));
+});
+
+test("the menu's rent-due number is what the arrears page lists, tenants who left included", () => {
+  const row = (month: string, dueAmount: number, paidAmount: number) => ({
+    id: month, month, dueAmount, paidAmount, status: paidAmount >= dueAmount ? "PAID" as const : paidAmount > 0 ? "PARTIAL" as const : "UNPAID" as const,
+    dueDate: new Date(`${month}-10`), paidAt: null,
+  });
+  const day = (value: string) => new Date(`${value}T00:00:00+06:00`);
+  // [expected to be listed, start, left on (undefined: still here, null: day unknown), payments]
+  const cases: [boolean, string, string | null | undefined, ReturnType<typeof row>[]][] = [
+    [true, "2026-10-01", undefined, []],
+    // Only the current month is unpaid: that belongs to the rent page.
+    [false, "2026-10-01", undefined, [row("2026-10", 1050, 1050), row("2026-11", 1050, 1050)]],
+    [false, "2026-12-01", undefined, []],
+    [true, "2026-10-01", undefined, [row("2026-10", 1050, 1050), row("2026-11", 1050, 500)]],
+    [true, "2026-01-01", undefined, [row("2026-08", 900, 100), row("2026-10", 1050, 1050), row("2026-11", 1050, 1050)]],
+    // Left: owing a month nobody wrote down, settled, left before the accounts began, day unknown.
+    [true, "2026-01-01", "2026-11-12", [row("2026-10", 1050, 1050)]],
+    [false, "2026-01-01", "2026-10-31", [row("2026-10", 1050, 1050)]],
+    [false, "2026-01-01", "2026-09-30", []],
+    [false, "2026-01-01", null, []],
+    [true, "2026-01-01", null, [row("2026-10", 1050, 0)]],
+    // Left this month, everything before it paid.
+    [false, "2026-10-01", "2026-12-05", [row("2026-10", 1050, 1050), row("2026-11", 1050, 1050)]],
+  ];
+  const now = new Date(2026, 11, 28);
+  cases.forEach(([listed, start, left, payments], index) => {
+    const terms = lease({ id: String(index), startDate: day(start), payments });
+    const endedAt = typeof left === "string" ? day(left) : left;
+    assert.equal(rentArrearsCount([left === undefined ? terms : { ...terms, endedAt }], now), listed ? 1 : 0, `count, case ${index}`);
+    const reportLease: ArrearsLease = {
+      ...terms, status: left === undefined ? "ACTIVE" : "VACATED", endDate: null, movedOutAt: endedAt ?? null, propertyDeleted: false,
+      payments: payments.map(({ month, dueAmount, paidAmount }) => ({ month, dueAmount, paidAmount, adjustments: [] })),
+    };
+    assert.equal(buildRentArrearsReport([reportLease], "2026-08", "2026-11", false, now).owingTenants, listed ? 1 : 0, `page, case ${index}`);
+  });
 });

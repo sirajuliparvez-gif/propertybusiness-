@@ -36,7 +36,7 @@ export function EndLeaseAgreementButton({
   downpaymentAmount?: number | null;
 }) {
   const t = useTranslations("Properties");
-  const { isPending, onSubmit } = useSafeSubmit();
+  const { isPending, onSubmit } = useSafeSubmit(t("leaseEndedToast"));
   const [refundMethod, setRefundMethod] = useState("CASH");
   const hasDownpayment = !!downpaymentAmount && downpaymentAmount > 0;
 

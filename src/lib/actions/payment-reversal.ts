@@ -172,6 +172,60 @@ function goneAlready(error: unknown) {
   throw error;
 }
 
+// Takes one mistaken payment to a market's owner back: the entry is deleted and the month shows as
+// owed again. A month with no payment left loses its row too, so it owes what it did before the
+// payment was written; a row that came from an import stays, as unpaid.
+export async function reverseOwnerRentPayment(formData: FormData): Promise<PaymentReversalResult> {
+  const user = await requireAdmin();
+  const transactionId = str(formData, "transactionId");
+  if (!transactionId) return { ok: false, error: "missingFields" };
+
+  const result = await prisma.$transaction(async (tx) => {
+    const payment = await tx.transaction.findUnique({
+      where: { id: transactionId },
+      select: { type: true, amount: true, date: true, method: true, propertyId: true, unitId: true, ownerRentPaymentId: true },
+    });
+    if (!payment) return "notFound" as const;
+    if (payment.type !== "RENT_PAID_TO_OWNER" || !payment.ownerRentPaymentId) return "notReversible" as const;
+
+    await tx.transaction.delete({ where: { id: transactionId } });
+    const rent = await tx.ownerRentPayment.findUnique({
+      where: { id: payment.ownerRentPaymentId },
+      select: {
+        id: true, month: true, dueAmount: true, paidAmount: true, importBatchId: true,
+        transactions: { orderBy: { date: "desc" }, take: 1, select: { date: true } },
+      },
+    });
+    if (!rent) return "notFound" as const;
+    const next = reversedPaymentState(Number(rent.paidAmount), Number(payment.amount), Number(rent.dueAmount));
+    if (next.state === "NONE" && rent.transactions.length === 0 && !rent.importBatchId) {
+      await tx.ownerRentPayment.delete({ where: { id: rent.id } });
+    } else {
+      await tx.ownerRentPayment.update({
+        where: { id: rent.id },
+        data: {
+          paidAmount: next.paid,
+          status: next.state === "NONE" ? "UNPAID" : next.state,
+          paidAt: next.state === "NONE" ? null : (rent.transactions[0]?.date ?? null),
+        },
+      });
+    }
+    return { payment, rentId: rent.id, month: rent.month, paidBefore: Number(rent.paidAmount), paidAfter: next.paid };
+  }, { isolationLevel: "Serializable" }).catch(goneAlready);
+
+  if (typeof result === "string") return { ok: false, error: result };
+  await recordAudit(user, {
+    action: "ownerRentPayment.reverse",
+    entity: "OwnerRentPayment",
+    entityId: result.rentId,
+    propertyId: result.payment.propertyId,
+    summary: `Owner rent ${result.month}: ৳${result.payment.amount} taken back (paid ৳${result.paidBefore} -> ৳${result.paidAfter})`,
+    details: { transactionId, ...result },
+  });
+  await refresh(["/market-owner-rent", "/transactions", `/properties/${result.payment.propertyId}`]);
+  return { ok: true };
+}
+
 const RENT_PAGES = ["/rent", "/rent/arrears", "/rent/report", "/transactions", "/tenants"];
 
 // Takes one mistaken rent payment back, also when it is one of several for the same month: only

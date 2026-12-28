@@ -33,7 +33,7 @@ export function EditUnitTypeDialog({
   totalUnitCount: number;
 }) {
   const t = useTranslations("Properties");
-  const { isPending, onSubmit } = useSafeSubmit();
+  const { isPending, onSubmit } = useSafeSubmit(t("unitTypeUpdatedToast"));
   const [sizeValue, setSizeValue] = useState(unitType.sizeValue != null ? String(unitType.sizeValue) : "");
   const [sizeUnit, setSizeUnit] = useState(unitType.sizeUnit ?? "sqft");
   const [ownerRentAmount, setOwnerRentAmount] = useState(

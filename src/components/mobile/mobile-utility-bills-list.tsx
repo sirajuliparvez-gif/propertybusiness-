@@ -148,28 +148,24 @@ export function MobileUtilityBillsList({
                       <div className="flex w-full items-center gap-3 px-4 py-3">{row}</div>
                     )}
                   </div>
-                  <div className="flex h-11 items-stretch justify-end divide-x border-t border-dashed">
+                  <div className="flex h-11 items-center justify-end gap-1 border-t border-dashed px-2">
                     <Link
                       href={utilityInvoiceHref(b)}
-                      title={t("invoicePrint")}
-                      className="flex w-12 items-center justify-center text-primary transition-colors active:bg-muted/60"
+                      className="flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-primary transition-colors active:bg-muted/60"
                     >
                       <Printer className="size-4" />
-                      <span className="sr-only">{t("invoicePrint")}</span>
+                      {t("invoicePrint")}
                     </Link>
-                    <div className="flex w-12 items-center justify-center">
-                      {b.type === "SERVICE_TAX" ? null : <EditUtilityBillDialog bill={b} returnTo={returnTo} />}
-                    </div>
+                    {b.type === "SERVICE_TAX" ? null : <EditUtilityBillDialog bill={b} returnTo={returnTo} labelled />}
                     {b.status !== "PAID" ? (
-                      <div className="flex w-12 items-center justify-center">
-                        <DeleteUtilityBillButton
-                          serviceTax={b.type === "SERVICE_TAX"}
-                          billId={b.id}
-                          propertyId={b.propertyId}
-                          paidAmount={b.paidAmount}
-                          returnTo={returnTo}
-                        />
-                      </div>
+                      <DeleteUtilityBillButton
+                        labelled
+                        serviceTax={b.type === "SERVICE_TAX"}
+                        billId={b.id}
+                        propertyId={b.propertyId}
+                        paidAmount={b.paidAmount}
+                        returnTo={returnTo}
+                      />
                     ) : null}
                   </div>
                 </li>

@@ -19,7 +19,7 @@ import { deleteProperty } from "@/lib/actions/properties";
 
 export function DeletePropertyButton({ propertyId }: { propertyId: string }) {
   const t = useTranslations("Properties");
-  const { isPending, onSubmit } = useSafeSubmit();
+  const { isPending, onSubmit } = useSafeSubmit(t("deletedToast"));
   // Set when the server refused: shops here still have tenants.
   const [tenants, setTenants] = useState(0);
 

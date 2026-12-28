@@ -1,10 +1,11 @@
 "use server";
 
-import { dhakaISO, dhakaToday } from "@/lib/dhaka-time";
+import { dhakaISO, dhakaMonthKey, dhakaNow, dhakaToday } from "@/lib/dhaka-time";
 import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
 import { assertAmounts, isPastOrTodayDate } from "@/lib/money-input";
+import { isRentPaymentSettled } from "@/lib/payment-progress";
 import { redirect } from "@/i18n/navigation";
 
 import { requireCurrentUser } from "@/lib/auth/session";
@@ -117,18 +118,36 @@ export async function updateEmployee(formData: FormData) {
   const nidNumber = str(formData, "nidNumber");
   const notes = str(formData, "notes");
 
-  await prisma.employee.update({
-    where: { id: employeeId },
-    data: {
-      propertyId,
-      name,
-      role,
-      contactInfo,
-      nidNumber,
-      notes,
-      salaryAmount,
-    },
-  });
+  await prisma.$transaction(async (tx) => {
+    const employee = await tx.employee.update({
+      where: { id: employeeId },
+      data: {
+        propertyId,
+        name,
+        role,
+        contactInfo,
+        nidNumber,
+        notes,
+        salaryAmount,
+      },
+      select: { salaryAmount: true },
+    });
+    // A month paid ahead has not begun, so it follows the new salary. Months already begun keep theirs.
+    const ahead = await tx.payrollRecord.findMany({
+      where: { employeeId, month: { gt: dhakaMonthKey(dhakaNow()) } },
+      select: { id: true, amountPaid: true },
+    });
+    for (const record of ahead) {
+      const paid = Number(record.amountPaid);
+      await tx.payrollRecord.update({
+        where: { id: record.id },
+        data: {
+          dueAmount: employee.salaryAmount,
+          status: isRentPaymentSettled(Number(employee.salaryAmount), paid) ? "PAID" : paid > 0 ? "PARTIAL" : "PENDING",
+        },
+      });
+    }
+  }, { isolationLevel: "Serializable" });
 
   const returnTo = str(formData, "returnTo") ?? `/employees/${employeeId}`;
   revalidatePath(returnTo);

@@ -81,7 +81,7 @@ export function ShiftTenantDialog({
   const movesMoney = (settleMode === "cash" && plan.applied > 0) || (depositChoice === "refund" && plan.depositLeft > 0) || extra > 0;
 
   const units = (choices ?? []).flatMap((property) =>
-    property.units.map((unit) => ({ ...unit, propertyName: property.propertyName, text: `${property.propertyName} · ${unit.label}` }))
+    property.units.map((unit) => ({ ...unit, propertyName: property.propertyName, text: `${property.propertyName} · ${unit.label}${unit.rent == null ? "" : ` · ${formatTaka(unit.rent)}`}` }))
   );
   const needle = search.trim().normalize("NFC").toLowerCase();
   const shown = needle ? units.filter((unit) => unit.text.normalize("NFC").toLowerCase().includes(needle) || unit.id === unitId) : units;
@@ -123,7 +123,7 @@ export function ShiftTenantDialog({
         setFailure(result);
         return;
       }
-      toast.success(t("shiftDone", { name: tenantName, unit: chosen?.text ?? "" }));
+      toast.success(t("shiftDone", { name: tenantName, unit: chosen ? `${chosen.propertyName} · ${chosen.label}` : "" }));
       setOpen(false);
       router.push(`/tenants/${result.newLeaseId}`);
       router.refresh();
@@ -202,7 +202,7 @@ export function ShiftTenantDialog({
                     const next = units.find((unit) => unit.id === value);
                     setUnitId(value ?? "");
                     setFailure(null);
-                    if (next?.rent != null) setRent(String(next.rent));
+                    setRent(next?.rent == null ? "" : String(next.rent));
                   }}
                   items={shown.map((unit) => ({ value: unit.id, label: unit.text }))}
                 >
@@ -260,6 +260,11 @@ export function ShiftTenantDialog({
               value={rent}
               onChange={(event) => setRent(event.target.value)}
             />
+            {chosen ? (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t(chosen.rent == null ? "shiftRentNone" : chosen.rentFromLast ? "shiftRentFromLast" : "shiftRentFromShop")}
+              </p>
+            ) : null}
           </FormField>
 
           <dl className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-lg border px-3 py-2 text-sm">

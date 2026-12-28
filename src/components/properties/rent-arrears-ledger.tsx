@@ -5,18 +5,15 @@ import { useTranslations } from "next-intl";
 import { ChevronDown } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
-import { RentBillRowActions } from "@/components/properties/rent-bill-row-actions";
-import { RecordTenantRentPaymentDialog } from "@/components/properties/record-tenant-rent-payment-dialog";
+import { RentBillRowActions, TakeMoneyButton } from "@/components/properties/rent-bill-row-actions";
 import { formatTaka } from "@/lib/format";
 import { groupRentArrearsByProperty, type buildRentArrearsReport } from "@/lib/rent-arrears-report";
 import styles from "@/components/properties/rent-arrears.module.css";
 
 type Tenant = ReturnType<typeof buildRentArrearsReport>["rows"][number];
 
-export function RentArrearsLedger({ tenants, monthLabels, selectedTenant, arrearsPeriod, returnTo, billMonth, heldDeposits }: {
+export function RentArrearsLedger({ tenants, monthLabels, selectedTenant, billMonth, heldDeposits }: {
   tenants: Tenant[]; monthLabels: Record<string, string>; selectedTenant: string;
-  arrearsPeriod: { from: string; to: string };
-  returnTo: string;
   // The current month: a dues-only bill is issued under it, since a bill belongs to a month.
   billMonth: string;
   // Lease id to deposit still held, for tenants who have left.
@@ -61,18 +58,7 @@ export function RentArrearsLedger({ tenants, monthLabels, selectedTenant, arrear
             <div className="flex flex-wrap items-center justify-end gap-2 pt-3 print:hidden">
               {heldDeposits[tenant.id] ? <Button variant="outline" size="sm" render={<Link href={`/tenants/${tenant.id}`} />} nativeButton={false}>{t("depositHeld", { amount: formatTaka(heldDeposits[tenant.id]) })}</Button> : null}
               {tenant.status === "ACTIVE" ? <RentBillRowActions leaseId={tenant.id} month={billMonth} revision={0} scoped={false} arrearsOnly /> : null}
-              <RecordTenantRentPaymentDialog
-                key={tenant.months.map(({ month, remaining }) => `${month}:${remaining}`).join(",")}
-                tenantLeaseId={tenant.id}
-                tenantName={tenant.tenantName}
-                propertyId={tenant.propertyId}
-                propertyName={tenant.propertyName}
-                unitLabel={tenant.unitLabel}
-                overdueMonths={tenant.months.filter(({ remaining }) => remaining > 0).map(({ month, remaining }) => ({ month, gap: remaining }))}
-                arrearsPeriod={arrearsPeriod}
-                returnTo={returnTo}
-                triggerLabel={t("collectOutstanding")}
-              />
+              <TakeMoneyButton leaseId={tenant.id} month={billMonth} label={t("collectOutstanding")} />
             </div>
           ) : null}
         </div>
