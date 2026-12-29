@@ -8,8 +8,10 @@ import { prisma } from "@/lib/prisma";
 export async function getMonthlyMarketReport(requestedMonth?: string, propertyId?: string) {
   const currentMonth = dhakaTodayISO().slice(0, 7);
   const month = isPaymentMonth(requestedMonth) && requestedMonth <= currentMonth ? requestedMonth : currentMonth;
+  const { start, end } = transactionReportRange(month);
+  // A market taken off the list is still here in the months it had money.
   const markets = await prisma.property.findMany({
-    where: { deletedAt: null },
+    where: { OR: [{ deletedAt: null }, { transactions: { some: { date: { gte: start, lt: end } } } }] },
     select: { id: true, name: true, address: true },
     orderBy: [{ name: "asc" }, { id: "asc" }],
   });
@@ -18,7 +20,6 @@ export async function getMonthlyMarketReport(requestedMonth?: string, propertyId
   const selectedMarkets = market ? [market] : markets;
   const propertyIds = selectedMarkets.map(({ id }) => id);
 
-  const { start, end } = transactionReportRange(month);
   const [rent, transactions] = await Promise.all([
     getMonthlyRentReport(month, propertyIds),
     prisma.transaction.findMany({
@@ -32,7 +33,7 @@ export async function getMonthlyMarketReport(requestedMonth?: string, propertyId
         ],
       },
       select: {
-        id: true, propertyId: true, type: true, direction: true, amount: true, date: true, createdAt: true, notes: true,
+        id: true, propertyId: true, type: true, direction: true, amount: true, date: true, createdAt: true, notes: true, expenseCategory: true,
         unit: { select: { label: true } },
         tenantLease: { select: { id: true, tenant: { select: { name: true } }, unit: { select: { label: true } } } },
         rentPayment: { select: { month: true, tenantLease: { select: { id: true, tenant: { select: { name: true } }, unit: { select: { label: true } } } } } },

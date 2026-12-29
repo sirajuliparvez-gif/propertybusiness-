@@ -3,7 +3,8 @@ import { RENT_DUE_DAY, SALARY_DUE_DAY } from "@/lib/rent-ledger";
 import ExcelJS from "exceljs";
 import { prisma } from "@/lib/prisma";
 import type { ImportEntityType } from "@/generated/prisma/enums";
-import { readSheetRows, str, num, dateVal } from "./excel-utils";
+import { checkRows } from "./check-rows";
+import { findSheet, readSheetRows, rowNumber, str, num, dateVal } from "./excel-utils";
 import {
   parsePaymentMethod,
   parseUtilityType,
@@ -36,14 +37,15 @@ async function buildContext(): Promise<Context> {
     prisma.propertyOwner.findMany({ select: { id: true, name: true } }),
     prisma.property.findMany({ where: { deletedAt: null }, select: { id: true, name: true } }),
     prisma.ownerLeaseAgreement.findMany({
-      where: { status: "ACTIVE" },
+      where: { status: "ACTIVE", property: { deletedAt: null } },
       select: { id: true, propertyId: true, fixedMonthlyRentAmount: true, property: { select: { name: true } } },
     }),
     prisma.unit.findMany({
+      where: { unitType: { property: { deletedAt: null } } },
       select: { id: true, label: true, unitType: { select: { property: { select: { name: true } } } } },
     }),
     prisma.tenantLease.findMany({
-      where: { status: "ACTIVE" },
+      where: { status: "ACTIVE", unit: { unitType: { property: { deletedAt: null } } } },
       select: {
         id: true,
         tenant: { select: { name: true } },
@@ -92,10 +94,15 @@ async function importOwners(rows: RawRow[], fileName: string, userId: string | n
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const rowNum = i + 2;
+    const rowNum = rowNumber(row);
     const name = str(row, "নাম");
     if (!name) {
       errors.push({ sheet: SHEET_NAMES.OWNERS, row: rowNum, message: "নাম আবশ্যক" });
+      continue;
+    }
+    // The same file sent twice must not make everything twice.
+    if (ctx.ownerId.has(name)) {
+      errors.push({ sheet: SHEET_NAMES.OWNERS, row: rowNum, message: `"${name}" নামে মালিক আগে থেকেই আছে` });
       continue;
     }
     try {
@@ -128,7 +135,7 @@ async function importProperties(
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const rowNum = i + 2;
+    const rowNum = rowNumber(row);
     const ownerName = str(row, "মালিকের নাম");
     const name = str(row, "প্রপার্টির নাম");
     if (!ownerName || !name) {
@@ -138,6 +145,10 @@ async function importProperties(
     const ownerId = ctx.ownerId.get(ownerName);
     if (!ownerId) {
       errors.push({ sheet: SHEET_NAMES.PROPERTIES, row: rowNum, message: `"${ownerName}" নামে কোনো মালিক পাওয়া যায়নি` });
+      continue;
+    }
+    if (ctx.propertyId.has(name)) {
+      errors.push({ sheet: SHEET_NAMES.PROPERTIES, row: rowNum, message: `"${name}" নামে প্রপার্টি আগে থেকেই আছে` });
       continue;
     }
     const rentModeRaw = str(row, "ভাড়ার ধরন (প্রতি ইউনিট / ফিক্সড)");
@@ -201,7 +212,7 @@ async function importUnitTypes(
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const rowNum = i + 2;
+    const rowNum = rowNumber(row);
     const propertyName = str(row, "প্রপার্টির নাম");
     const label = str(row, "ইউনিট টাইপের নাম");
     const unitCount = num(row, "ইউনিট সংখ্যা");
@@ -212,6 +223,10 @@ async function importUnitTypes(
     const propertyId = ctx.propertyId.get(propertyName);
     if (!propertyId) {
       errors.push({ sheet: SHEET_NAMES.UNIT_TYPES, row: rowNum, message: `"${propertyName}" নামে কোনো প্রপার্টি পাওয়া যায়নি` });
+      continue;
+    }
+    if (await prisma.unitType.findFirst({ where: { propertyId, label }, select: { id: true } })) {
+      errors.push({ sheet: SHEET_NAMES.UNIT_TYPES, row: rowNum, message: `"${propertyName}" এ "${label}" আগে থেকেই আছে` });
       continue;
     }
     const isFixed = ctx.propertyFixedRentMode.get(propertyName) ?? false;
@@ -257,13 +272,13 @@ async function importUnitTypes(
 // ImportBatch of its own, since Unit isn't independently batch-tracked in
 // this schema; each unit already traces back via its parent UnitType's
 // batch) =====
-async function importUnitOverrides(rows: RawRow[], ctx: Context): Promise<SheetResult> {
+async function importUnitOverrides(rows: RawRow[], _fileName: string, _userId: string | null, ctx: Context): Promise<SheetResult> {
   const errors: RowError[] = [];
   let created = 0;
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const rowNum = i + 2;
+    const rowNum = rowNumber(row);
     const propertyName = str(row, "প্রপার্টির নাম");
     const unitLabel = str(row, "ইউনিট লেবেল (Unit 1, Unit 2...)");
     if (!propertyName || !unitLabel) {
@@ -309,7 +324,7 @@ async function importTenants(rows: RawRow[], fileName: string, userId: string | 
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const rowNum = i + 2;
+    const rowNum = rowNumber(row);
     const propertyName = str(row, "প্রপার্টির নাম");
     const unitLabel = str(row, "ইউনিট লেবেল");
     const tenantName = str(row, "টেন্যান্টের নাম");
@@ -330,6 +345,11 @@ async function importTenants(rows: RawRow[], fileName: string, userId: string | 
         row: rowNum,
         message: `"${propertyName}" এ "${unitLabel}" নামে কোনো ইউনিট পাওয়া যায়নি`,
       });
+      continue;
+    }
+    const sitting = await prisma.tenantLease.findFirst({ where: { unitId, status: "ACTIVE" }, select: { tenant: { select: { name: true } } } });
+    if (sitting) {
+      errors.push({ sheet: SHEET_NAMES.TENANTS, row: rowNum, message: `"${unitLabel}" এ এখন "${sitting.tenant.name}" আছেন` });
       continue;
     }
     try {
@@ -379,30 +399,26 @@ async function importRentPayments(
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const rowNum = i + 2;
+    const rowNum = rowNumber(row);
     const propertyName = str(row, "প্রপার্টির নাম");
     const unitLabel = str(row, "ইউনিট লেবেল");
     const tenantName = str(row, "টেন্যান্টের নাম");
     const month = str(row, "মাস (YYYY-MM)");
-    const dueAmount = num(row, "বকেয়া পরিমাণ");
+    const sheetDue = num(row, "বকেয়া পরিমাণ");
     const paidAmountRaw = num(row, "পরিশোধিত পরিমাণ");
     // Pre-filled monthly sheets list every active lease whether or not it was
     // actually paid this month — a row the user left completely untouched
     // (blank paid amount) just means "nothing to record yet", not an error.
-    if (propertyName && unitLabel && tenantName && month && dueAmount != null && paidAmountRaw === null) {
+    if (propertyName && unitLabel && tenantName && month && sheetDue != null && paidAmountRaw === null) {
       continue;
     }
     const paidAmount = paidAmountRaw ?? 0;
-    if (!propertyName || !unitLabel || !tenantName || !month || dueAmount == null) {
+    if (!propertyName || !unitLabel || !tenantName || !month || sheetDue == null) {
       errors.push({
         sheet: SHEET_NAMES.RENT_PAYMENTS,
         row: rowNum,
         message: "প্রপার্টি, ইউনিট, টেন্যান্ট, মাস ও বকেয়া পরিমাণ আবশ্যক",
       });
-      continue;
-    }
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
-      errors.push({ sheet: SHEET_NAMES.RENT_PAYMENTS, row: rowNum, message: `মাস YYYY-MM ফরম্যাটে দিন (পেয়েছি: "${month}")` });
       continue;
     }
     const leaseId = ctx.activeLeaseId.get(`${propertyName}::${unitLabel}::${tenantName}`);
@@ -441,6 +457,10 @@ async function importRentPayments(
       });
       const previousPaidAmount = existing ? Number(existing.paidAmount) : 0;
       const delta = paidAmount - previousPaidAmount;
+      // Nothing new on this row: what is recorded, its due amount included, stays as it is.
+      if (delta === 0) continue;
+      // The due written for a month already in the app wins over the sheet's own figure.
+      const dueAmount = existing ? Number(existing.dueAmount) : sheetDue;
 
       // The import only ever ADDS money: lowering a recorded figure would change
       // the rent row but leave the Transaction (and any downpayment adjustment)
@@ -454,7 +474,16 @@ async function importRentPayments(
         continue;
       }
 
-      if (mode === "downpaymentAdjustment" && delta > 0 && delta > Number(lease.currentDownpaymentBalance)) {
+      if (paidAmount > dueAmount) {
+        errors.push({
+          sheet: SHEET_NAMES.RENT_PAYMENTS,
+          row: rowNum,
+          message: `এই মাসের ভাড়া ৳${dueAmount}, কিন্তু লেখা আছে ৳${paidAmount}। বাড়তি টাকা অ্যাপের "ভাড়া নিন" থেকে লিখুন`,
+        });
+        continue;
+      }
+
+      if (mode === "downpaymentAdjustment" && delta > Number(lease.currentDownpaymentBalance)) {
         errors.push({
           sheet: SHEET_NAMES.RENT_PAYMENTS,
           row: rowNum,
@@ -471,56 +500,51 @@ async function importRentPayments(
             ? "PAID"
             : "PARTIAL";
 
-      const rentPayment = await prisma.rentPayment.upsert({
-        where: { tenantLeaseId_month: { tenantLeaseId: leaseId, month } },
-        update: { dueAmount, paidAmount, status, paidAt },
-        // The month's real deadline (the 10th), not the payment date — otherwise
-        // every imported payment counts as "on time" by construction.
-        create: {
-          tenantLeaseId: leaseId,
-          month,
-          dueDate: new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, RENT_DUE_DAY),
-          dueAmount,
-          paidAmount,
-          status,
-          paidAt,
-        },
-      });
-
-      if (delta > 0) {
+      // The month and its money are written together or not at all: a file cut off half way can be sent again.
+      const rentPaymentId = await prisma.$transaction(async (tx) => {
+        const rentPayment = await tx.rentPayment.upsert({
+          where: { tenantLeaseId_month: { tenantLeaseId: leaseId, month } },
+          update: { paidAmount, status, paidAt },
+          // The month's real deadline (the 10th), not the payment date — otherwise
+          // every imported payment counts as "on time" by construction.
+          create: {
+            tenantLeaseId: leaseId,
+            month,
+            dueDate: new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, RENT_DUE_DAY),
+            dueAmount,
+            paidAmount,
+            status,
+            paidAt,
+          },
+        });
         if (mode === "downpaymentAdjustment") {
-          await prisma.downpaymentAdjustment.create({
+          await tx.downpaymentAdjustment.create({
             data: { tenantLeaseId: leaseId, rentPaymentId: rentPayment.id, amountAdjusted: delta },
           });
-          await prisma.tenantLease.update({
+          await tx.tenantLease.update({
             where: { id: leaseId },
             data: { currentDownpaymentBalance: { decrement: delta } },
           });
         } else {
-          const method = parsePaymentMethod(str(row, "পেমেন্ট মাধ্যম (নগদ হলে)"));
-          await prisma.transaction.create({
+          await tx.transaction.create({
             data: {
+              recordedByUserId: userId,
               propertyId,
               type: "RENT_RECEIVED_FROM_TENANT",
               direction: "INCOMING",
               amount: delta,
-              method,
+              method: parsePaymentMethod(str(row, "পেমেন্ট মাধ্যম (নগদ হলে)")),
               tenantLeaseId: leaseId,
               rentPaymentId: rentPayment.id,
               date: paidAt ?? dhakaToday(),
             },
           });
         }
-      }
+        return rentPayment.id;
+      });
 
-      // Only count this row as "created" if something about it is actually
-      // new — an unchanged resubmission (already-recorded figure carried
-      // over on a re-download) keeps the RentPayment row in sync above but
-      // shouldn't inflate the import summary or ImportBatch trace.
-      if (!existing || paidAmount !== previousPaidAmount) {
-        createdIds.push(rentPayment.id);
-        created++;
-      }
+      createdIds.push(rentPaymentId);
+      created++;
     } catch (e) {
       errors.push({ sheet: SHEET_NAMES.RENT_PAYMENTS, row: rowNum, message: e instanceof Error ? e.message : "অজানা ত্রুটি" });
     }
@@ -544,16 +568,16 @@ async function importOwnerRentPayments(
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const rowNum = i + 2;
+    const rowNum = rowNumber(row);
     const propertyName = str(row, "প্রপার্টির নাম");
     const month = str(row, "মাস (YYYY-MM)");
-    const dueAmount = num(row, "বকেয়া পরিমাণ");
+    const sheetDue = num(row, "বকেয়া পরিমাণ");
     const paidAmountRaw = num(row, "পরিশোধিত পরিমাণ");
-    if (propertyName && month && dueAmount != null && paidAmountRaw === null) {
+    if (propertyName && month && sheetDue != null && paidAmountRaw === null) {
       continue; // pre-filled monthly row left untouched — nothing to record yet
     }
     const paidAmount = paidAmountRaw ?? 0;
-    if (!propertyName || !month || dueAmount == null) {
+    if (!propertyName || !month || sheetDue == null) {
       errors.push({ sheet: SHEET_NAMES.OWNER_RENT_PAYMENTS, row: rowNum, message: "প্রপার্টি, মাস ও বকেয়া পরিমাণ আবশ্যক" });
       continue;
     }
@@ -569,28 +593,41 @@ async function importOwnerRentPayments(
     }
     const unitLabel = str(row, "ইউনিট লেবেল (ঐচ্ছিক)");
     const unitId = unitLabel ? (ctx.unitId.get(`${propertyName}::${unitLabel}`) ?? null) : null;
+    if (unitLabel && !unitId) {
+      errors.push({ sheet: SHEET_NAMES.OWNER_RENT_PAYMENTS, row: rowNum, message: `"${propertyName}" এ "${unitLabel}" নামে কোনো ইউনিট পাওয়া যায়নি` });
+      continue;
+    }
     const paidAt = dateVal(row, "পরিশোধের তারিখ (YYYY-MM-DD)");
-    const status = paidAmount >= dueAmount ? "PAID" : paidAmount > 0 ? "PARTIAL" : "UNPAID";
     try {
       const existing = await prisma.ownerRentPayment.findFirst({
         where: { ownerLeaseAgreementId: agreementId, month, unitId },
-        select: { id: true, paidAmount: true },
+        select: { id: true, paidAmount: true, dueAmount: true },
       });
       const previousPaidAmount = existing ? Number(existing.paidAmount) : 0;
       const delta = paidAmount - previousPaidAmount;
-      const orp = existing
-        ? await prisma.ownerRentPayment.update({
-            where: { id: existing.id },
-            data: { dueAmount, paidAmount, status, paidAt },
-          })
-        : await prisma.ownerRentPayment.create({
-            data: { ownerLeaseAgreementId: agreementId, unitId, month, dueDate: paidAt ?? dhakaToday(), dueAmount, paidAmount, status, paidAt },
-          });
-      // Only the newly-added portion moves money — re-uploading an
-      // already-recorded figure must not create a second OUTGOING transaction.
-      if (delta > 0) {
-        await prisma.transaction.create({
+      if (delta === 0) continue;
+      const dueAmount = existing ? Number(existing.dueAmount) : sheetDue;
+      // Same rules as rent: the sheet only adds money, and never more than the month owes.
+      if (delta < 0 || paidAmount > dueAmount) {
+        errors.push({
+          sheet: SHEET_NAMES.OWNER_RENT_PAYMENTS,
+          row: rowNum,
+          message: delta < 0
+            ? `আগে ৳${previousPaidAmount} রেকর্ড করা আছে — শীট থেকে কমিয়ে ৳${paidAmount} করা যায় না`
+            : `এই মাসের ভাড়া ৳${dueAmount}, কিন্তু লেখা আছে ৳${paidAmount}`,
+        });
+        continue;
+      }
+      const status = paidAmount >= dueAmount ? "PAID" : "PARTIAL";
+      const paymentId = await prisma.$transaction(async (tx) => {
+        const orp = existing
+          ? await tx.ownerRentPayment.update({ where: { id: existing.id }, data: { paidAmount, status, paidAt } })
+          : await tx.ownerRentPayment.create({
+              data: { ownerLeaseAgreementId: agreementId, unitId, month, dueDate: paidAt ?? dhakaToday(), dueAmount, paidAmount, status, paidAt },
+            });
+        await tx.transaction.create({
           data: {
+            recordedByUserId: userId,
             propertyId,
             type: "RENT_PAID_TO_OWNER",
             direction: "OUTGOING",
@@ -601,11 +638,10 @@ async function importOwnerRentPayments(
             date: paidAt ?? dhakaToday(),
           },
         });
-      }
-      if (!existing || paidAmount !== previousPaidAmount) {
-        createdIds.push(orp.id);
-        created++;
-      }
+        return orp.id;
+      });
+      createdIds.push(paymentId);
+      created++;
     } catch (e) {
       errors.push({ sheet: SHEET_NAMES.OWNER_RENT_PAYMENTS, row: rowNum, message: e instanceof Error ? e.message : "অজানা ত্রুটি" });
     }
@@ -629,7 +665,7 @@ async function importUtilityBills(
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const rowNum = i + 2;
+    const rowNum = rowNumber(row);
     const propertyName = str(row, "প্রপার্টির নাম");
     const amount = num(row, "পরিমাণ");
     const dueDate = dateVal(row, "পরিশোধের শেষ তারিখ (YYYY-MM-DD)");
@@ -648,6 +684,10 @@ async function importUtilityBills(
     }
     const unitLabel = str(row, "ইউনিট লেবেল (ঐচ্ছিক)");
     const unitId = unitLabel ? (ctx.unitId.get(`${propertyName}::${unitLabel}`) ?? null) : null;
+    if (unitLabel && !unitId) {
+      errors.push({ sheet: SHEET_NAMES.UTILITY_BILLS, row: rowNum, message: `"${propertyName}" এ "${unitLabel}" নামে কোনো ইউনিট পাওয়া যায়নি` });
+      continue;
+    }
     if (isServiceTaxLabel(str(row, "বিলের ধরন (গ্যাস/বিদ্যুৎ/পানি/অন্যান্য)"))) {
       errors.push({ sheet: SHEET_NAMES.UTILITY_BILLS, row: rowNum, message: "সার্ভিস চার্জ Excel দিয়ে তোলা যায় না। অ্যাপের বিল পাতা থেকে নিন।" });
       continue;
@@ -697,57 +737,61 @@ async function importUtilityBills(
       }
       const newPaidAmount = isPaid ? amount : previousPaidAmount;
       const newStatus = isPaid ? "PAID" : previousPaidAmount > 0 ? "PARTIAL" : "UNPAID";
-      const bill = existing
-        ? await prisma.utilityBill.update({
-            where: { id: existing.id },
-            data: { amount, dueDate, status: newStatus, paidAmount: newPaidAmount, paidByCompany, meterReading },
-          })
-        : await prisma.utilityBill.create({
-            data: {
-              propertyId,
-              unitId,
-              type,
-              month: monthKey,
-              dueDate,
-              amount,
-              status: newStatus,
-              paidAmount: newPaidAmount,
-              paidByCompany,
-              meterReading,
-            },
-          });
+      const billId = await prisma.$transaction(async (tx) => {
+        const bill = existing
+          ? await tx.utilityBill.update({
+              where: { id: existing.id },
+              data: { amount, dueDate, status: newStatus, paidAmount: newPaidAmount, paidByCompany, meterReading },
+            })
+          : await tx.utilityBill.create({
+              data: {
+                propertyId,
+                unitId,
+                type,
+                month: monthKey,
+                dueDate,
+                amount,
+                status: newStatus,
+                paidAmount: newPaidAmount,
+                paidByCompany,
+                meterReading,
+              },
+            });
 
-      // Fire a transaction for the newly-settled money only: everything the
-      // first time the bill is marked paid (minus anything already collected
-      // in the app), or just the increase if a paid bill was corrected upward.
-      const txAmount = newPaidAmount - previousPaidAmount;
-      if (isPaid && txAmount > 0) {
-        const paidAt = dateVal(row, "পরিশোধের তারিখ (হ্যাঁ হলে)") ?? dueDate;
-        const method = parsePaymentMethod(str(row, "পেমেন্ট মাধ্যম (হ্যাঁ হলে)"));
-        if (paidByCompany) {
-          await prisma.transaction.create({
-            data: { propertyId, type: "UTILITY_EXPENSE", direction: "OUTGOING", amount: txAmount, method, unitId, utilityBillId: bill.id, date: paidAt },
-          });
-        } else {
-          const activeLease = unitId
-            ? await prisma.tenantLease.findFirst({ where: { unitId, status: "ACTIVE" }, select: { id: true } })
-            : null;
-          await prisma.transaction.create({
-            data: {
-              propertyId,
-              type: "UTILITY_REIMBURSEMENT_FROM_TENANT",
-              direction: "INCOMING",
-              amount: txAmount,
-              method,
-              unitId,
-              tenantLeaseId: activeLease?.id ?? null,
-              utilityBillId: bill.id,
-              date: paidAt,
-            },
-          });
+        // Fire a transaction for the newly-settled money only: everything the
+        // first time the bill is marked paid (minus anything already collected
+        // in the app), or just the increase if a paid bill was corrected upward.
+        const txAmount = newPaidAmount - previousPaidAmount;
+        if (isPaid && txAmount > 0) {
+          const paidAt = dateVal(row, "পরিশোধের তারিখ (হ্যাঁ হলে)") ?? dueDate;
+          const method = parsePaymentMethod(str(row, "পেমেন্ট মাধ্যম (হ্যাঁ হলে)"));
+          if (paidByCompany) {
+            await tx.transaction.create({
+              data: { recordedByUserId: userId, propertyId, type: "UTILITY_EXPENSE", direction: "OUTGOING", amount: txAmount, method, unitId, utilityBillId: bill.id, date: paidAt },
+            });
+          } else {
+            const activeLease = unitId
+              ? await tx.tenantLease.findFirst({ where: { unitId, status: "ACTIVE" }, select: { id: true } })
+              : null;
+            await tx.transaction.create({
+              data: {
+                recordedByUserId: userId,
+                propertyId,
+                type: "UTILITY_REIMBURSEMENT_FROM_TENANT",
+                direction: "INCOMING",
+                amount: txAmount,
+                method,
+                unitId,
+                tenantLeaseId: activeLease?.id ?? null,
+                utilityBillId: bill.id,
+                date: paidAt,
+              },
+            });
+          }
         }
-      }
-      createdIds.push(bill.id);
+        return bill.id;
+      });
+      createdIds.push(billId);
       created++;
     } catch (e) {
       errors.push({ sheet: SHEET_NAMES.UTILITY_BILLS, row: rowNum, message: e instanceof Error ? e.message : "অজানা ত্রুটি" });
@@ -772,7 +816,7 @@ async function importEmployees(
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const rowNum = i + 2;
+    const rowNum = rowNumber(row);
     // Blank property name means company-level staff (manager, office
     // receptionist, admin) — not an error, just no single property.
     const propertyName = str(row, "প্রপার্টির নাম (কোম্পানি স্টাফ হলে খালি রাখুন)");
@@ -789,6 +833,10 @@ async function importEmployees(
         errors.push({ sheet: SHEET_NAMES.EMPLOYEES, row: rowNum, message: `"${propertyName}" নামে কোনো প্রপার্টি পাওয়া যায়নি` });
         continue;
       }
+    }
+    if (ctx.employeeId.has(`${propertyName ?? ""}::${name}`)) {
+      errors.push({ sheet: SHEET_NAMES.EMPLOYEES, row: rowNum, message: `"${name}" নামে কর্মচারী আগে থেকেই আছে` });
+      continue;
     }
     try {
       const employee = await prisma.employee.create({
@@ -822,7 +870,7 @@ async function importPayroll(rows: RawRow[], fileName: string, userId: string | 
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const rowNum = i + 2;
+    const rowNum = rowNumber(row);
     // Blank property name means company-level staff — same convention as
     // the Employees sheet, matched the same way (blank half of the key).
     const propertyName = str(row, "প্রপার্টির নাম (কোম্পানি স্টাফ হলে খালি রাখুন)");
@@ -847,10 +895,6 @@ async function importPayroll(rows: RawRow[], fileName: string, userId: string | 
       });
       continue;
     }
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
-      errors.push({ sheet: SHEET_NAMES.PAYROLL, row: rowNum, message: `মাস YYYY-MM ফরম্যাটে দিন (পেয়েছি: "${month}")` });
-      continue;
-    }
     const paidAt = dateVal(row, "পরিশোধের তারিখ (YYYY-MM-DD)");
     try {
       const existing = await prisma.payrollRecord.findUnique({
@@ -860,6 +904,7 @@ async function importPayroll(rows: RawRow[], fileName: string, userId: string | 
       const employee = await prisma.employee.findUnique({ where: { id: employeeId }, select: { salaryAmount: true } });
       const previousAmountPaid = existing ? Number(existing.amountPaid) : 0;
       const delta = amountPaid - previousAmountPaid;
+      if (delta === 0) continue;
       if (delta < 0) {
         errors.push({
           sheet: SHEET_NAMES.PAYROLL,
@@ -872,25 +917,33 @@ async function importPayroll(rows: RawRow[], fileName: string, userId: string | 
       // amount and let the status reflect paid-vs-due (a half salary is PARTIAL,
       // not a false "settled").
       const dueAmount = existing?.dueAmount != null ? Number(existing.dueAmount) : Number(employee?.salaryAmount ?? amountPaid);
+      if (amountPaid > dueAmount) {
+        errors.push({
+          sheet: SHEET_NAMES.PAYROLL,
+          row: rowNum,
+          message: `এই মাসের বেতন ৳${dueAmount}, কিন্তু লেখা আছে ৳${amountPaid}। বাড়তি টাকা অ্যাপের "বেতন দিন" থেকে লিখুন`,
+        });
+        continue;
+      }
       const status = amountPaid >= dueAmount ? "PAID" : "PARTIAL";
-      const payroll = await prisma.payrollRecord.upsert({
-        where: { employeeId_month: { employeeId, month } },
-        update: { dueAmount, amountPaid, status, paidAt },
-        create: {
-          employeeId,
-          month,
-          dueDate: new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, SALARY_DUE_DAY),
-          dueAmount,
-          amountPaid,
-          status,
-          paidAt,
-        },
-      });
-      // Only the newly-added portion moves money — re-uploading an
-      // already-recorded figure must not create a second OUTGOING transaction.
-      if (delta > 0) {
-        await prisma.transaction.create({
+      const payrollId = await prisma.$transaction(async (tx) => {
+        const payroll = await tx.payrollRecord.upsert({
+          where: { employeeId_month: { employeeId, month } },
+          update: { dueAmount, amountPaid, status, paidAt },
+          create: {
+            employeeId,
+            month,
+            dueDate: new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, SALARY_DUE_DAY),
+            dueAmount,
+            amountPaid,
+            status,
+            paidAt,
+          },
+        });
+        // Only the newly-added portion moves money.
+        await tx.transaction.create({
           data: {
+            recordedByUserId: userId,
             propertyId,
             type: "PAYROLL_EXPENSE",
             direction: "OUTGOING",
@@ -900,11 +953,10 @@ async function importPayroll(rows: RawRow[], fileName: string, userId: string | 
             date: paidAt ?? dhakaToday(),
           },
         });
-      }
-      if (!existing || amountPaid !== previousAmountPaid) {
-        createdIds.push(payroll.id);
-        created++;
-      }
+        return payroll.id;
+      });
+      createdIds.push(payrollId);
+      created++;
     } catch (e) {
       errors.push({ sheet: SHEET_NAMES.PAYROLL, row: rowNum, message: e instanceof Error ? e.message : "অজানা ত্রুটি" });
     }
@@ -941,11 +993,11 @@ async function importExpenses(rows: RawRow[], fileName: string, userId: string |
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    const rowNum = i + 2;
+    const rowNum = rowNumber(row);
     const propertyName = str(row, "প্রপার্টির নাম");
     const amount = num(row, "পরিমাণ");
     const date = dateVal(row, "তারিখ (YYYY-MM-DD)");
-    if (!propertyName || amount == null || !date) {
+    if (!propertyName || !amount || !date) {
       errors.push({ sheet: SHEET_NAMES.EXPENSES, row: rowNum, message: "প্রপার্টি, পরিমাণ ও তারিখ আবশ্যক" });
       continue;
     }
@@ -956,6 +1008,10 @@ async function importExpenses(rows: RawRow[], fileName: string, userId: string |
     }
     const unitLabel = str(row, "ইউনিট লেবেল (ঐচ্ছিক)");
     const unitId = unitLabel ? (ctx.unitId.get(`${propertyName}::${unitLabel}`) ?? null) : null;
+    if (unitLabel && !unitId) {
+      errors.push({ sheet: SHEET_NAMES.EXPENSES, row: rowNum, message: `"${propertyName}" এ "${unitLabel}" নামে কোনো ইউনিট পাওয়া যায়নি` });
+      continue;
+    }
     const expenseType = parseExpenseCategory(str(row, "ক্যাটাগরি (মেরামত/অন্যান্য)"));
     const key = expenseKey(propertyId, unitId, expenseType, amount, date, str(row, "নোট"));
     const nth = (seenInFile.get(key) ?? 0) + 1;
@@ -964,6 +1020,7 @@ async function importExpenses(rows: RawRow[], fileName: string, userId: string |
     try {
       const tx = await prisma.transaction.create({
         data: {
+          recordedByUserId: userId,
           propertyId,
           type: expenseType,
           direction: "OUTGOING",
@@ -986,28 +1043,37 @@ async function importExpenses(rows: RawRow[], fileName: string, userId: string |
   return { sheet: SHEET_NAMES.EXPENSES, created, errors };
 }
 
-export async function importWorkbook(buffer: Buffer, fileName: string, userId: string | null): Promise<ImportResult> {
+// Null when none of the file's sheets is one of ours: a different Excel file altogether.
+export async function importWorkbook(buffer: Buffer, fileName: string, userId: string | null): Promise<ImportResult | null> {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
 
-  const ctx = await buildContext();
-  const results: SheetResult[] = [];
-
   // Strict dependency order — each step's lookups depend on the previous
   // steps having already populated `ctx`.
-  results.push(await importOwners(readSheetRows(workbook.getWorksheet(SHEET_NAMES.OWNERS)), fileName, userId, ctx));
-  results.push(await importProperties(readSheetRows(workbook.getWorksheet(SHEET_NAMES.PROPERTIES)), fileName, userId, ctx));
-  results.push(await importUnitTypes(readSheetRows(workbook.getWorksheet(SHEET_NAMES.UNIT_TYPES)), fileName, userId, ctx));
-  results.push(await importUnitOverrides(readSheetRows(workbook.getWorksheet(SHEET_NAMES.UNITS)), ctx));
-  results.push(await importTenants(readSheetRows(workbook.getWorksheet(SHEET_NAMES.TENANTS)), fileName, userId, ctx));
-  results.push(await importRentPayments(readSheetRows(workbook.getWorksheet(SHEET_NAMES.RENT_PAYMENTS)), fileName, userId, ctx));
-  results.push(
-    await importOwnerRentPayments(readSheetRows(workbook.getWorksheet(SHEET_NAMES.OWNER_RENT_PAYMENTS)), fileName, userId, ctx)
-  );
-  results.push(await importUtilityBills(readSheetRows(workbook.getWorksheet(SHEET_NAMES.UTILITY_BILLS)), fileName, userId, ctx));
-  results.push(await importEmployees(readSheetRows(workbook.getWorksheet(SHEET_NAMES.EMPLOYEES)), fileName, userId, ctx));
-  results.push(await importPayroll(readSheetRows(workbook.getWorksheet(SHEET_NAMES.PAYROLL)), fileName, userId, ctx));
-  results.push(await importExpenses(readSheetRows(workbook.getWorksheet(SHEET_NAMES.EXPENSES)), fileName, userId, ctx));
+  const steps = [
+    [SHEET_NAMES.OWNERS, importOwners],
+    [SHEET_NAMES.PROPERTIES, importProperties],
+    [SHEET_NAMES.UNIT_TYPES, importUnitTypes],
+    [SHEET_NAMES.UNITS, importUnitOverrides],
+    [SHEET_NAMES.TENANTS, importTenants],
+    [SHEET_NAMES.RENT_PAYMENTS, importRentPayments],
+    [SHEET_NAMES.OWNER_RENT_PAYMENTS, importOwnerRentPayments],
+    [SHEET_NAMES.UTILITY_BILLS, importUtilityBills],
+    [SHEET_NAMES.EMPLOYEES, importEmployees],
+    [SHEET_NAMES.PAYROLL, importPayroll],
+    [SHEET_NAMES.EXPENSES, importExpenses],
+  ] as const;
+  if (!steps.some(([name]) => findSheet(workbook, name))) return null;
+
+  const ctx = await buildContext();
+  const results: SheetResult[] = [];
+  for (const [name, write] of steps) {
+    const sheet = findSheet(workbook, name);
+    if (!sheet) continue;
+    const { rows, errors } = checkRows(name, readSheetRows(sheet));
+    const result = await write(rows, fileName, userId, ctx);
+    results.push({ ...result, errors: [...errors, ...result.errors].sort((a, b) => a.row - b.row) });
+  }
 
   return {
     results,

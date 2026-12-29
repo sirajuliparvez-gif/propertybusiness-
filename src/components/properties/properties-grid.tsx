@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { formatTaka } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { PROPERTY_TYPE_KEYS, getTypeIcon } from "@/lib/property-types";
+import { PROPERTY_TYPE_KEYS, getTypeIcon, propertyTypeKey } from "@/lib/property-types";
 import type { getPropertiesList } from "@/lib/properties-data";
 
 type Property = Awaited<ReturnType<typeof getPropertiesList>>[number];
@@ -22,13 +22,13 @@ export function PropertiesGrid({ properties }: { properties: Property[] }) {
   // Only the kinds this business has: a filter that finds nothing is a dead end.
   const typeFilters = [
     { key: null, label: t("filterAll") },
-    ...PROPERTY_TYPE_KEYS.filter((key) => properties.some((p) => p.type === t(`typeOption_${key}`))).map((key) => ({ key: t(`typeOption_${key}`), label: t(`typeOption_${key}`) })),
+    ...PROPERTY_TYPE_KEYS.filter((key) => properties.some((p) => propertyTypeKey(p.type) === key)).map((key) => ({ key: key as string, label: t(`typeOption_${key}`) })),
   ];
 
   const filtered = useMemo(() => {
     const q = query.trim().normalize("NFC").toLowerCase();
     return properties.filter((p) => {
-      if (typeFilter && p.type !== typeFilter) return false;
+      if (typeFilter && propertyTypeKey(p.type) !== typeFilter) return false;
       if (!q) return true;
       return (
         p.name.normalize("NFC").toLowerCase().includes(q) ||
@@ -81,7 +81,7 @@ export function PropertiesGrid({ properties }: { properties: Property[] }) {
         <div className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3">
           {filtered.map((p) => {
             const vacant = p.totalUnits - p.occupiedUnits;
-            const TypeIcon = getTypeIcon(t, p.type);
+            const TypeIcon = getTypeIcon(p.type);
             return (
               <Link key={p.id} href={`/properties/${p.id}`} className="rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                 <Card className="h-full gap-3 p-4 transition-colors hover:bg-muted/40">

@@ -40,3 +40,15 @@ test("every shop is listed, empty and departed ones too, and the market adds up"
   assert.deepEqual([market.otherIncome, market.income, market.expense, market.profit], [300, 1000, 50, 950]);
   assert.deepEqual([office.id, office.shops.length, office.profit], [null, 0, -20]);
 });
+
+test("a market with no shop yet keeps its own name and its place in the order", () => {
+  const report = buildOwnerShopReport({
+    month: "2026-11", units: [unit("u1", "1")], rentRows: [], olderDue: new Map(), bills: [],
+    transactions: [
+      tx("OTHER", 20, { propertyId: null }),
+      tx("RENT_PAID_TO_OWNER", 70, { propertyId: "m10", propertyName: "মার্কেট ১০" }),
+      tx("RENT_PAID_TO_OWNER", 50, { propertyId: "m2", propertyName: "মার্কেট ২" }),
+    ],
+  });
+  assert.deepEqual(report.map((market) => market.name), ["মার্কেট ১", "মার্কেট ২", "মার্কেট ১০", null]);
+});

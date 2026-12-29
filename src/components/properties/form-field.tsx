@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Label } from "@/components/ui/label";
-import { formatDate } from "@/lib/format";
+import { formatDate, monthLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -32,12 +32,18 @@ export function FormField({
   function whatIsWrong(control: Control) {
     const { validity } = control;
     if (validity.customError) return control.validationMessage;
-    if (validity.badInput) return t("fieldNumber");
+    // A half-typed date or month counts as bad input too.
+    if (validity.badInput) return t(control.type === "date" || control.type === "month" ? "fieldDateWhole" : "fieldNumber");
     if (validity.valueMissing) return t(control instanceof HTMLInputElement && control.type !== "checkbox" || control instanceof HTMLTextAreaElement ? "fieldRequired" : "fieldChoose");
     if (control instanceof HTMLInputElement) {
-      const isDate = control.type === "date";
-      if (validity.rangeOverflow) return isDate ? t("fieldDateMax", { max: formatDate(new Date(control.max), locale) }) : t("fieldMax", { max: Number(control.max).toLocaleString("en-IN") });
-      if (validity.rangeUnderflow) return isDate ? t("fieldDateMin", { min: formatDate(new Date(control.min), locale) }) : t("fieldMin", { min: Number(control.min).toLocaleString("en-IN") });
+      const { type, min, max } = control;
+      if (type === "month") {
+        if (validity.rangeOverflow) return t("fieldMonthMax", { max: monthLabel(max, locale) });
+        if (validity.rangeUnderflow) return t("fieldMonthMin", { min: monthLabel(min, locale) });
+      }
+      const isDate = type === "date";
+      if (validity.rangeOverflow) return isDate ? t("fieldDateMax", { max: formatDate(new Date(max), locale) }) : t("fieldMax", { max: Number(max).toLocaleString("en-IN") });
+      if (validity.rangeUnderflow) return isDate ? t("fieldDateMin", { min: formatDate(new Date(min), locale) }) : t("fieldMin", { min: Number(min).toLocaleString("en-IN") });
     }
     return t("fieldWrong");
   }

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Printer, Search } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { LONG_PAGE, Pager, usePage } from "@/components/pager";
 import { Link } from "@/i18n/navigation";
 import {
   Select,
@@ -116,6 +117,7 @@ export function RentCollectionTable({
       return (!rangeStart || due >= rangeStart) && (!rangeEnd || due < rangeEnd);
     });
   }, [rows, filter, propertyFilter, query, dateFrom, dateTo]);
+  const { visible, pager } = usePage(filtered, [filter, propertyFilter, query, dateFrom, dateTo].join("|"), LONG_PAGE);
 
   if (payments.length === 0 && departedReceipts.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">{t("noTenants")}</p>;
@@ -131,7 +133,7 @@ export function RentCollectionTable({
   ];
 
   return (
-    <div className="flex flex-col gap-3">
+    <div data-paged className="flex scroll-mt-20 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
           {filters.map((f) => (
@@ -254,7 +256,7 @@ export function RentCollectionTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.flatMap((row) =>
+            {visible.flatMap((row) =>
               row.shops && openRows.includes(row.id) ? [row, ...row.shops.map((shop) => ({ ...shop, shops: null }))] : [row]
             ).map((p) => {
               return (
@@ -330,6 +332,7 @@ export function RentCollectionTable({
           </TableBody>
         </Table>
       )}
+      <Pager {...pager} />
       {filter === "paid" && !query.trim() && propertyFilter === ALL_PROPERTIES ? <DepartedReceipts receipts={departedReceipts} /> : null}
     </div>
   );

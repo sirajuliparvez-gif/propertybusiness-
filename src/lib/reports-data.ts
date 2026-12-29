@@ -76,9 +76,8 @@ export async function getReportsData() {
       },
     }),
     prisma.property.findMany({
-      where: { deletedAt: null },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, type: true },
+      select: { id: true, name: true, type: true, deletedAt: true },
     }),
   ]);
 
@@ -133,7 +132,9 @@ export async function getReportsData() {
   // switch the selected period without another round-trip.
   const propertyPLByMonth = new Map<string, ReturnType<typeof buildPropertyRows>>();
   function buildPropertyRows(key: string) {
-    const rows = properties.map((p) => {
+    // A market taken off the list still shows in the months it had money, or the rows would not add
+    // up to the month's total.
+    const rows = properties.filter((p) => !p.deletedAt || byPropertyMonth.get(p.id)?.has(key)).map((p) => {
       const bucket = byPropertyMonth.get(p.id)?.get(key) ?? emptyBucket();
       return { propertyId: p.id, propertyName: p.name, propertyType: p.type, ...deriveMonth(bucket) };
     });

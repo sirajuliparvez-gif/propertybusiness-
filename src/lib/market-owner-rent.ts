@@ -1,6 +1,7 @@
 import { LEDGER_START_MONTH } from "@/lib/rent-ledger";
 import { paymentMonthRange } from "@/lib/payment-month";
 import { remainingAmount } from "@/lib/payment-progress";
+import { addMonthsToMonthStr } from "@/lib/rent-balances";
 
 // The rent the company pays each market's (land) owner, month by month.
 // One set of rules for the page, the dashboard and the action that saves a payment.
@@ -55,12 +56,39 @@ export function ownerRentMonths({ agreements, shopRent, rows, currentMonth }: {
   });
 }
 
-export type OwnerRentGroup = "due" | "older" | "done" | "notSet";
+// Some owners are paid the running month's rent, others the month before's.
+// The month whose rent falls to be paid in `month`.
+export const OWNER_RENT_MONTHS_BEHIND = [0, 1] as const;
+export function ownerRentMonthFor(month: string, monthsBehind: number) {
+  return monthsBehind > 0 ? addMonthsToMonthStr(month, -monthsBehind) : month;
+}
 
-// Where a market sits in the list for the chosen month: still to pay, this month paid but earlier
-// months owing, all paid, or no rent set yet.
-export function ownerRentGroup({ due, left, olderLeft }: { due: number; left: number; olderLeft: number }): OwnerRentGroup {
+export type OwnerRentGroup = "due" | "older" | "done" | "notYet" | "notSet";
+
+// Where a market sits in the list for the chosen month: still to pay, that rent paid but earlier
+// months owing, all paid, nothing to pay yet (its rent month is before the accounts begin), or no
+// rent set.
+export function ownerRentGroup({ due, left, olderLeft, rentMonth }: { due: number; left: number; olderLeft: number; rentMonth?: string }): OwnerRentGroup {
   if (left > 0) return "due";
   if (olderLeft > 0) return "older";
+  if (rentMonth && rentMonth < LEDGER_START_MONTH) return "notYet";
   return due > 0 ? "done" : "notSet";
+}
+
+// How many times money was handed over: what went at once in more than one way counts once.
+export const timesPaid = (payments: { time: string }[]) => new Set(payments.map((payment) => payment.time)).size;
+
+// One month's payments in the order they were made, each with what was still left after it and
+// which time of paying it belongs to.
+// `paid` can be more than the entries add up to: money saved without an entry comes first.
+export function ownerRentSteps<P extends { amount: number; time: string }>({ due, paid }: { due: number; paid: number }, payments: P[]) {
+  const withoutEntry = Math.max(0, add([paid, ...payments.map((payment) => -payment.amount)]));
+  let sofar = withoutEntry;
+  return {
+    withoutEntry,
+    steps: payments.map((payment, index) => {
+      sofar = add([sofar, payment.amount]);
+      return { ...payment, number: timesPaid(payments.slice(0, index + 1)), leftAfter: remainingAmount(due, sofar) };
+    }),
+  };
 }

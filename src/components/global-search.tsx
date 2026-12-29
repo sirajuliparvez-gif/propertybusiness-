@@ -13,7 +13,8 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { searchAction } from "@/lib/actions";
-import { QUICK_ACTIONS } from "@/lib/quick-actions";
+import { useIsAdmin } from "@/components/admin-only";
+import { quickActions } from "@/lib/quick-actions";
 import { navGroups, SETTINGS_NAV_ITEM } from "@/lib/nav-menu";
 import { openTakeMoney } from "@/components/take-money-finder";
 import { voucherNumber } from "@/lib/expense-voucher";
@@ -21,12 +22,11 @@ import { formatTaka } from "@/lib/format";
 
 type Results = Awaited<ReturnType<typeof searchAction>>;
 const NO_RESULTS: Results = { properties: [], tenants: [], employees: [], vouchers: [] };
-// Every page in the menu, owner's report included (the page itself refuses anyone else).
-const PAGES = [...navGroups({ owner: true }).flatMap((group) => group.items), SETTINGS_NAV_ITEM];
 
 export function GlobalSearch() {
   const t = useTranslations("Dashboard");
   const nav = useTranslations("Nav");
+  const admin = useIsAdmin();
   const props = useTranslations("Properties");
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -57,8 +57,8 @@ export function GlobalSearch() {
 
   // Jobs and pages are matched here, by their names, without asking the server.
   const words = query.trim().toLowerCase();
-  const tasks = QUICK_ACTIONS.filter((action) => !words || nav(action.label).toLowerCase().includes(words));
-  const pages = words ? PAGES.filter((page) => nav(page.label).toLowerCase().includes(words)) : [];
+  const tasks = quickActions(admin).filter((action) => !words || nav(action.label).toLowerCase().includes(words));
+  const pages = words ? [...navGroups({ owner: admin }).flatMap((group) => group.items), SETTINGS_NAV_ITEM].filter((page) => nav(page.label).toLowerCase().includes(words)) : [];
   const hasResults = results.properties.length > 0 || results.tenants.length > 0 || results.employees.length > 0
     || results.vouchers.length > 0 || tasks.length > 0 || pages.length > 0;
   function go(href: string) {

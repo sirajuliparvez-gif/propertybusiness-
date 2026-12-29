@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
+import { toast } from "sonner";
 import { Loader2, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -55,7 +56,8 @@ export function UnitDetailDialog({
     formData.set("unitId", unit.id);
     formData.set("propertyId", propertyId);
     formData.set("status", status);
-    run(() => updateUnitStatus(formData));
+    // An answer back means it was refused: a guest has a booking in this room.
+    run(() => updateUnitStatus(formData), (result) => { if (result) toast.error(t("roomHasBooking", { guest: result.guest })); });
   }
   const [mountedAt] = useState(Date.now);
   const isHotel = isHotelType(propertyType);

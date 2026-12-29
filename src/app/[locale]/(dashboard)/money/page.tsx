@@ -11,15 +11,15 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { formatDate, formatTaka } from "@/lib/format";
 import { isMoneyPlace, type MoneyPlace } from "@/lib/money-places";
 import { getMoneyCounts, getMoneyPlaces, getPlaceEntries, getUnplacedEntries } from "@/lib/money-places-data";
-import { transactionTypeLabels } from "@/lib/transaction-type-labels";
+import { transactionLabel } from "@/lib/transaction-type-labels";
 import { cn } from "@/lib/utils";
 
 const STEP = 50;
 const COUNT_STEP = 10;
 
 // Where the company's money is right now: cash box, bKash, Nagad, bank. Pick one to see what went in and out.
-export default async function MoneyPage({ searchParams }: { searchParams: Promise<{ place?: string; show?: string; counts?: string }> }) {
-  const { place: asked, show, counts: askedCounts } = await searchParams;
+export default async function MoneyPage({ searchParams }: { searchParams: Promise<{ place?: string; show?: string; counts?: string; move?: string }> }) {
+  const { place: asked, show, counts: askedCounts, move } = await searchParams;
   const [t, locale, user] = await Promise.all([getTranslations("Properties"), getLocale(), getCurrentUser()]);
   const admin = user?.role === "ADMIN";
   // The two tables come with a one-off SQL file; until it has run the page says so instead of failing.
@@ -48,7 +48,7 @@ export default async function MoneyPage({ searchParams }: { searchParams: Promis
     <div className="flex min-w-0 flex-1 flex-col gap-5">
       <PageHeader title={t("moneyTitle")} subtitle={t("moneySubtitle")} actions={
         <>
-          {counted.length ? <MoneyTransferDialog balances={balances} /> : null}
+          <MoneyTransferDialog key={String(move === "bank")} balances={balances} openNow={move === "bank"} />
           <MoneyCountDialog balances={balances} first={!counted.length} />
         </>
       } />
@@ -155,7 +155,7 @@ export default async function MoneyPage({ searchParams }: { searchParams: Promis
                   const other = "other" in entry && entry.other ? t(PLACE_LABELS[entry.other as MoneyPlace]) : "";
                   const title = entry.type === null
                     ? t(entry.amount > 0 ? "moneyMovedFrom" : "moneyMovedTo", { place: other })
-                    : t(entry.type === "SERVICE_TAX" ? "utilityTypeServiceTax" : transactionTypeLabels[entry.type] ?? "expenseTypeOther");
+                    : transactionLabel(t, entry);
                   const amount = `${entry.amount > 0 ? "+" : "−"}${formatTaka(Math.abs(entry.amount))}`;
                   return (
                     <li key={entry.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">

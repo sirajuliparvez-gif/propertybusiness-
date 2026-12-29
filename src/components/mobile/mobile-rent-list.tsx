@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { Printer, Search } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { Card } from "@/components/ui/card";
+import { LONG_PAGE, Pager, usePage } from "@/components/pager";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
 import { StatusPill, isRentSettled, rentPillStatus } from "@/components/properties/status-pill";
@@ -82,6 +83,7 @@ export function MobileRentList({
       `${p.tenantName} ${p.contactInfo ?? ""} ${p.propertyName} ${p.unitLabel}`.normalize("NFC").toLowerCase().includes(q)
     );
   }, [rows, filter, query]);
+  const { visible, pager } = usePage(filtered, [filter, query].join("|"), LONG_PAGE);
 
   const filters: { key: Filter; label: string }[] = [
     { key: "pending", label: t("filterCollectionPending") },
@@ -93,7 +95,7 @@ export function MobileRentList({
   ];
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-4 md:hidden">
+    <div data-paged className="scroll-mt-20 flex min-w-0 flex-1 flex-col gap-4 md:hidden">
       <PageHeader title={t("rentCollectionTitle")} subtitle={t("rentPageSubtitle")}
         month={<RentMonthSelect months={availableMonths} selectedMonth={selectedMonth} tenantLeaseId={tenantLeaseId} />} />
 
@@ -143,8 +145,8 @@ export function MobileRentList({
         <p className="py-8 text-center text-sm text-muted-foreground">{t("noRentSearchResults")}</p>
       ) : (
         <Card className="overflow-hidden p-0">
-          <ul className="divide-y">
-            {filtered.flatMap((row) =>
+          <ul className="divide-y [&_[data-slot=button]]:min-h-9">
+            {visible.flatMap((row) =>
               row.shops && openRows.includes(row.id) ? [row, ...row.shops.map((shop) => ({ ...shop, shops: null }))] : [row]
             ).map((p) => (
               <li key={p.shops ? `group-${p.id}` : p.id} className={cn("space-y-2 px-4 py-3", p.pastDueAmount > 0 ? "bg-destructive/5" : undefined)}>
@@ -189,6 +191,7 @@ export function MobileRentList({
           </ul>
         </Card>
       )}
+      <Pager {...pager} />
       {filter === "paid" && !searching ? <DepartedReceipts receipts={departedReceipts} /> : null}
     </div>
   );

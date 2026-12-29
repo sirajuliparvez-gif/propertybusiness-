@@ -1,3 +1,4 @@
+import { adjustmentReason } from "@/lib/adjustment-reason";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import {
@@ -16,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
+import { remainingAmount } from "@/lib/payment-progress";
 import { StatusPill, isRentSettled, rentPillStatus } from "@/components/properties/status-pill";
 import { SummaryCard } from "@/components/summary-card";
 import { VacateTenantDialog } from "@/components/properties/vacate-tenant-dialog";
@@ -35,6 +37,7 @@ import { PrintBillButton, TakeMoneyButton } from "@/components/properties/rent-b
 import { MergeTenantDialog } from "@/components/properties/merge-tenant-dialog";
 import { EditRentPaymentDialog } from "@/components/properties/edit-rent-payment-dialog";
 import { ReversePaymentButton } from "@/components/properties/reverse-payment-button";
+import { AdminOnly } from "@/components/admin-only";
 import { DeleteRentPaymentButton } from "@/components/properties/delete-rent-payment-button";
 import { AddRentArrearsDialog } from "@/components/properties/add-rent-arrears-dialog";
 import { CorrectHistoricalRentDialog } from "@/components/properties/correct-historical-rent-dialog";
@@ -108,6 +111,8 @@ export default async function TenantProfilePage({
     tenant.initialDownpaymentAmount > 0 ||
     tenant.currentDownpaymentBalance > 0 ||
     tenant.downpaymentAdjustments.length > 0;
+  // Beside the rent, which is all "still due" counts.
+  const billsDue = tenant.utilityBills.reduce((sum, bill) => sum + (bill.paidByCompany ? 0 : remainingAmount(bill.amount, bill.paidAmount)), 0);
   const onTimeMonths =
     tenant.onTimeRate != null ? Math.round((tenant.onTimeRate / 100) * tenant.trackedMonths) : 0;
   const rentStatusLabels = {
@@ -121,6 +126,9 @@ export default async function TenantProfilePage({
   const monthLeft = (p: (typeof tenant.payments)[number]) =>
     p.status === "PAID" || p.status === "ADJUSTED_FROM_DOWNPAYMENT" ? 0 : Math.max(0, p.dueAmount - p.paidAmount);
   // A wrong deduction from the advance can go back into it until the tenant leaves.
+  // A month can be paid partly in money and partly out of the advance: name both.
+  const paidHow = (p: { method: string | null; fromAdvance: boolean }) =>
+    p.fromAdvance ? [p.method ? paymentMethodLabel(t, p.method) : null, t("adjustedFromDownpayment")].filter(Boolean).join(", ") : paymentMethodLabel(t, p.method);
   const canPutBack = !isFormer && currentUser?.role === "ADMIN";
   // Each payment of a month paid in several goes; an admin can take back just the wrong one.
   const instalmentList = (month: string, parts: { id: string; amount: number; date: Date }[]) =>
@@ -263,6 +271,7 @@ export default async function TenantProfilePage({
             tone: "success",
             hint: tenant.advancePaid > 0 ? t("advancePaidHint", { amount: formatTaka(tenant.advancePaid) }) : undefined,
           },
+          ...(billsDue > 0 ? [{ label: t("rentBillUtilityDues"), value: formatTaka(billsDue), tone: "destructive" as const }] : []),
           ...(hasDownpaymentHistory ? [{ label: t("advanceLeftShort"), value: formatTaka(tenant.currentDownpaymentBalance) }] : []),
         ]}
       />
@@ -286,7 +295,9 @@ export default async function TenantProfilePage({
                         ? t("advancePaidFull", { amount: formatTaka(row.paidAmount) })
                         : t("advancePaidPart", { amount: formatTaka(row.paidAmount), left: formatTaka(row.dueAmount - row.paidAmount) })}
                       {row.editable ? (
-                        <DeleteRentPaymentButton paymentId={row.id} month={row.month} tenantLeaseId={tenant.id} returnTo={`/tenants/${tenant.id}`} />
+                        <AdminOnly>
+                          <DeleteRentPaymentButton paymentId={row.id} month={row.month} tenantLeaseId={tenant.id} returnTo={`/tenants/${tenant.id}`} />
+                        </AdminOnly>
                       ) : null}
                     </span>
                     {row.installments.length ? <div className="basis-full">{instalmentList(row.month, row.installments)}</div> : null}
@@ -312,9 +323,7 @@ export default async function TenantProfilePage({
                         <p className="text-xs text-muted-foreground">
                           {p.isVirtual
                             ? t("noRecordYet")
-                            : p.status === "ADJUSTED_FROM_DOWNPAYMENT"
-                              ? t("adjustedFromDownpayment")
-                              : paymentMethodLabel(t, p.method)}
+                            : paidHow(p)}
                           {p.paidAt ? ` · ${formatDate(p.paidAt, locale)}` : ""}
                         </p>
                       </div>
@@ -342,12 +351,14 @@ export default async function TenantProfilePage({
                               tenantLeaseId={tenant.id}
                               returnTo={`/tenants/${tenant.id}`}
                             />
-                            <DeleteRentPaymentButton
-                              paymentId={p.id}
-                              month={p.month}
-                              tenantLeaseId={tenant.id}
-                              returnTo={`/tenants/${tenant.id}`}
-                            />
+                            <AdminOnly>
+                              <DeleteRentPaymentButton
+                                paymentId={p.id}
+                                month={p.month}
+                                tenantLeaseId={tenant.id}
+                                returnTo={`/tenants/${tenant.id}`}
+                              />
+                            </AdminOnly>
                           </>
                         ) : null}
                       </div>
@@ -380,10 +391,8 @@ export default async function TenantProfilePage({
                     <TableCell className="text-muted-foreground">
                       {p.isVirtual ? (
                         <span className="text-xs italic">{t("noRecordYet")}</span>
-                      ) : p.status === "ADJUSTED_FROM_DOWNPAYMENT" ? (
-                        <span className="text-xs font-medium text-primary">{t("adjustedFromDownpayment")}</span>
                       ) : (
-                        paymentMethodLabel(t, p.method)
+                        paidHow(p)
                       )}
                     </TableCell>
                     <TableCell className="font-mono text-muted-foreground">
@@ -408,12 +417,14 @@ export default async function TenantProfilePage({
                             tenantLeaseId={tenant.id}
                             returnTo={`/tenants/${tenant.id}`}
                           />
-                          <DeleteRentPaymentButton
-                            paymentId={p.id}
-                            month={p.month}
-                            tenantLeaseId={tenant.id}
-                            returnTo={`/tenants/${tenant.id}`}
-                          />
+                          <AdminOnly>
+                            <DeleteRentPaymentButton
+                              paymentId={p.id}
+                              month={p.month}
+                              tenantLeaseId={tenant.id}
+                              returnTo={`/tenants/${tenant.id}`}
+                            />
+                          </AdminOnly>
                         </div>
                       ) : null}
                     </TableCell>
@@ -582,9 +593,9 @@ export default async function TenantProfilePage({
           ) : null}
         </CardHeader>
         <CardContent>
-          <MobileUtilityBillsList bills={tenant.utilityBills} returnTo={`/tenants/${tenant.id}`} allowPayment={false} />
+          <MobileUtilityBillsList bills={tenant.utilityBills} returnTo={`/tenants/${tenant.id}`} allowPayment={isFormer} />
           <div className="hidden md:block">
-            <UtilityBillsTable bills={tenant.utilityBills} returnTo={`/tenants/${tenant.id}`} allowPayment={false} />
+            <UtilityBillsTable bills={tenant.utilityBills} returnTo={`/tenants/${tenant.id}`} allowPayment={isFormer} />
           </div>
         </CardContent>
       </Card>
@@ -642,7 +653,7 @@ export default async function TenantProfilePage({
                       <p className="text-xs">{monthLabel(a.month, locale)}</p>
                       <p className="truncate text-xs text-muted-foreground">
                         {formatDate(a.createdAt, locale)}
-                        {a.reason ? ` · ${a.reason}` : ""}
+                        {a.reason ? ` · ${adjustmentReason(t, a.reason)}` : ""}
                       </p>
                     </div>
                     <span className="flex shrink-0 items-center gap-1 font-mono text-sm font-semibold tabular-nums text-warning">
@@ -675,7 +686,7 @@ export default async function TenantProfilePage({
                       <TableCell className="text-right font-mono tabular-nums text-warning">
                         {formatTaka(a.amountAdjusted)}
                       </TableCell>
-                      <TableCell className="text-muted-foreground">{a.reason ?? "—"}</TableCell>
+                      <TableCell className="text-muted-foreground">{a.reason ? adjustmentReason(t, a.reason) : "—"}</TableCell>
                       {canPutBack ? (
                         <TableCell className="text-right">
                           <ReversePaymentButton transactionId={a.id} kind="advance" detail={`${monthLabel(a.month, locale)}: ${formatTaka(a.amountAdjusted)}`} />

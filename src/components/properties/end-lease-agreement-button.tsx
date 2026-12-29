@@ -25,6 +25,7 @@ import {
 import { FormField } from "@/components/properties/form-field";
 import { endLeaseAgreement } from "@/lib/actions/owner-lease";
 import { useSafeSubmit } from "@/hooks/use-safe-submit";
+import { formatTaka } from "@/lib/format";
 
 export function EndLeaseAgreementButton({
   agreementId,
@@ -39,6 +40,9 @@ export function EndLeaseAgreementButton({
   const { isPending, onSubmit } = useSafeSubmit(t("leaseEndedToast"));
   const [refundMethod, setRefundMethod] = useState("CASH");
   const hasDownpayment = !!downpaymentAmount && downpaymentAmount > 0;
+  const [refund, setRefund] = useState(String(downpaymentAmount ?? ""));
+  // What the owner keeps: nothing in the app follows it once the agreement has ended.
+  const kept = Math.round(((downpaymentAmount ?? 0) - (Number(refund) || 0)) * 100) / 100;
 
   return (
     <Dialog>
@@ -61,7 +65,7 @@ export function EndLeaseAgreementButton({
 
           {hasDownpayment ? (
             <div className="grid gap-3 sm:grid-cols-2">
-              <FormField label={t("refundAmount")} htmlFor="ownerRefundAmount">
+              <FormField label={t("ownerRefundAmountLabel")} htmlFor="ownerRefundAmount">
                 <Input
                   id="ownerRefundAmount"
                   name="refundAmount"
@@ -69,7 +73,8 @@ export function EndLeaseAgreementButton({
                   step="any"
                   min={0}
                   max={downpaymentAmount ?? undefined}
-                  defaultValue={downpaymentAmount ?? undefined}
+                  value={refund}
+                  onChange={(event) => setRefund(event.target.value)}
                 />
               </FormField>
               <FormField label={t("paymentMethod")} htmlFor="ownerRefundMethod">
@@ -101,6 +106,11 @@ export function EndLeaseAgreementButton({
               <p className="text-xs text-muted-foreground sm:col-span-2">
                 {t("ownerRefundHint")}
               </p>
+              {kept > 0 ? (
+                <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm sm:col-span-2">
+                  {t("ownerRefundShort", { amount: formatTaka(kept) })}
+                </p>
+              ) : null}
             </div>
           ) : null}
 

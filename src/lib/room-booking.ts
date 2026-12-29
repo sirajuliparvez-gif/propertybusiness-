@@ -17,6 +17,11 @@ export function nextDay(day: string, days = 1) {
   return date.toISOString().slice(0, 10);
 }
 
+// Nights paid for. In and out on the same day is still one night.
+export function nightsBetween(from: string, to: string) {
+  return Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000));
+}
+
 export function stayDays(stay: { unitId: string; guestName: string; checkInDate: Date; checkOutDate: Date | null; status: string }): RoomStay {
   return {
     unitId: stay.unitId,

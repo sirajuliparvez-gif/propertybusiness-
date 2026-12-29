@@ -3,16 +3,11 @@
 import { dhakaTodayISO } from "@/lib/dhaka-time";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
 import { Loader2, Wallet } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Dialog,
   DialogClose,
@@ -23,6 +18,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
+import { PaymentWays, usePaymentWays } from "@/components/properties/payment-ways";
 import { recordGuestStayPayment } from "@/lib/actions/guest-stays";
 import { formatTaka } from "@/lib/format";
 import { useSafeSubmit } from "@/hooks/use-safe-submit";
@@ -30,24 +26,27 @@ import { useSafeSubmit } from "@/hooks/use-safe-submit";
 export function CollectGuestStayPaymentDialog({
   guestStayId,
   propertyId,
-  defaultAmount,
+  remaining,
   returnTo,
   iconOnly = false,
 }: {
   guestStayId: string;
   propertyId: string;
-  defaultAmount: number;
+  // What the booking still owes: never more than this is taken.
+  remaining: number;
   returnTo?: string;
   iconOnly?: boolean;
 }) {
   const t = useTranslations("Properties");
-  const { isPending, onSubmit } = useSafeSubmit((formData) => t("guestPaymentSavedToast", { amount: formatTaka(Number(formData.get("amount"))) }));
-  const [method, setMethod] = useState("CASH");
-  const [amount, setAmount] = useState(String(defaultAmount || ""));
+  const { isPending, onSubmit } = useSafeSubmit((formData) => t("guestPaymentSavedToast", { amount: formatTaka(Number(formData.get("amount"))) }), true);
+  const router = useRouter();
+  const [amount, setAmount] = useState(String(remaining || ""));
+  const payment = usePaymentWays(Math.round(Number(amount) * 100) || 0);
+  const over = Number(amount) > remaining;
   const todayValue = dhakaTodayISO();
 
   return (
-    <Dialog>
+    <Dialog onOpenChange={(open) => { if (open) { payment.reset(); setAmount(String(remaining || "")); } }}>
       <DialogTrigger
         render={
           <Button
@@ -61,17 +60,20 @@ export function CollectGuestStayPaymentDialog({
         <Wallet className="size-3.5" />
         {iconOnly ? <span className="sr-only">{t("collectPayment")}</span> : t("collectPayment")}
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("collectPayment")}</DialogTitle>
         </DialogHeader>
         <form
-          onSubmit={onSubmit(recordGuestStayPayment)}
-          className="flex flex-col gap-3"
+          onSubmit={onSubmit(recordGuestStayPayment, ({ left }) => {
+            toast.error(t("guestPaymentTooMuch", { amount: formatTaka(left, 2) }));
+            router.refresh();
+          })}
+          className="grid gap-4"
         >
           <input type="hidden" name="guestStayId" value={guestStayId} />
           <input type="hidden" name="propertyId" value={propertyId} />
-          <input type="hidden" name="method" value={method} />
+          <input type="hidden" name="payments" value={payment.posted} />
           {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
 
           <p className="text-sm text-muted-foreground">{t("collectPaymentDesc")}</p>
@@ -81,50 +83,31 @@ export function CollectGuestStayPaymentDialog({
               id="guestPaymentAmount"
               name="amount"
               type="number"
-              step="any"
-              min={0}
+              inputMode="decimal"
+              step="0.01"
+              min="0.01"
+              max={remaining}
               required
+              aria-invalid={over}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
             />
+            <p role={over ? "alert" : undefined} className={over ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+              {t(over ? "guestPaymentTooMuch" : "utilityRemainingDue", { amount: formatTaka(remaining, 2) })}
+            </p>
           </FormField>
 
           <FormField label={t("paymentDate")} htmlFor="guestPaymentDate" required>
             <Input id="guestPaymentDate" name="date" type="date" max={dhakaTodayISO()} defaultValue={todayValue} required />
           </FormField>
 
-          <FormField label={t("paymentMethod")} htmlFor="guestPaymentMethod">
-            <Select
-              value={method}
-              onValueChange={(v) => setMethod(v ?? "NONE")}
-              items={[
-                { value: "NONE", label: t("noPaymentRecord") },
-                { value: "CASH", label: t("paymentMethodCash") },
-                { value: "BKASH", label: t("paymentMethodBkash") },
-                { value: "NAGAD", label: t("paymentMethodNagad") },
-                { value: "BANK", label: t("paymentMethodBank") },
-                { value: "OTHER", label: t("paymentMethodOther") },
-              ]}
-            >
-              <SelectTrigger id="guestPaymentMethod" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="NONE">{t("noPaymentRecord")}</SelectItem>
-                <SelectItem value="CASH">{t("paymentMethodCash")}</SelectItem>
-                <SelectItem value="BKASH">{t("paymentMethodBkash")}</SelectItem>
-                <SelectItem value="NAGAD">{t("paymentMethodNagad")}</SelectItem>
-                <SelectItem value="BANK">{t("paymentMethodBank")}</SelectItem>
-                <SelectItem value="OTHER">{t("paymentMethodOther")}</SelectItem>
-              </SelectContent>
-            </Select>
-          </FormField>
+          <PaymentWays state={payment} onUseSum={(cents) => setAmount(String(cents / 100))} />
 
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" />}>
               {t("cancel")}
             </DialogClose>
-            <Button type="submit" disabled={isPending}>
+            <Button type="submit" disabled={isPending || over || !payment.ready}>
               {isPending ? <Loader2 className="size-4 animate-spin" /> : null}
               {t("save")}
             </Button>

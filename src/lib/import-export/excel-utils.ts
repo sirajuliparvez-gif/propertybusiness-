@@ -18,18 +18,30 @@ function cellToPlain(value: ExcelJS.CellValue): string | number | Date | null {
   return null;
 }
 
+// Google Sheets and some phones store "য়" as two letters, this app as one: headers are matched without
+// that difference.
+export const headerKey = (header: string) => header.trim().normalize("NFC");
+
+// The row's own number in the file, so a message points at the right line even below an empty one.
+const rowNumbers = new WeakMap<RawRow, number>();
+export const rowNumber = (row: RawRow) => rowNumbers.get(row) ?? 0;
+
+export function findSheet(workbook: ExcelJS.Workbook, name: string) {
+  return workbook.worksheets.find((sheet) => headerKey(sheet.name) === headerKey(name));
+}
+
 export function readSheetRows(worksheet: ExcelJS.Worksheet | undefined): RawRow[] {
   if (!worksheet) return [];
   const headerRow = worksheet.getRow(1);
   const headers: (string | null)[] = [];
   headerRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
     const v = cellToPlain(cell.value);
-    headers[colNumber] = typeof v === "string" ? v.trim() : v != null ? String(v) : null;
+    headers[colNumber] = typeof v === "string" ? headerKey(v) : v != null ? String(v) : null;
   });
 
   const rows: RawRow[] = [];
-  worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-    if (rowNumber === 1) return;
+  worksheet.eachRow({ includeEmpty: false }, (row, line) => {
+    if (line === 1) return;
     const obj: RawRow = {};
     let hasAnyValue = false;
     row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
@@ -43,13 +55,15 @@ export function readSheetRows(worksheet: ExcelJS.Worksheet | undefined): RawRow[
         if (v !== null) hasAnyValue = true;
       }
     });
-    if (hasAnyValue) rows.push(obj);
+    if (!hasAnyValue) return;
+    rowNumbers.set(obj, line);
+    rows.push(obj);
   });
   return rows;
 }
 
 export function str(row: RawRow, key: string): string | null {
-  const v = row[key];
+  const v = row[headerKey(key)];
   if (v === null || v === undefined) return null;
   if (v instanceof Date) return v.toISOString().slice(0, 10);
   const s = String(v).trim();
@@ -57,7 +71,7 @@ export function str(row: RawRow, key: string): string | null {
 }
 
 export function num(row: RawRow, key: string): number | null {
-  const v = row[key];
+  const v = row[headerKey(key)];
   if (v === null || v === undefined) return null;
   if (typeof v === "number") return v;
   const n = Number(String(v).trim());
@@ -68,7 +82,7 @@ export function num(row: RawRow, key: string): number | null {
 // spreadsheet apps freely convert typed dates to their native date type even
 // when the column header just says "YYYY-MM-DD", so both must be handled.
 export function dateVal(row: RawRow, key: string): Date | null {
-  const v = row[key];
+  const v = row[headerKey(key)];
   if (v === null || v === undefined) return null;
   if (v instanceof Date) return v;
   const s = String(v).trim();

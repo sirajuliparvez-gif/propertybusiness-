@@ -1,5 +1,6 @@
 import { isExpenseType, isIncome, isServiceTaxPayment } from "@/lib/finance-types";
 import { reportingMonthKey } from "@/lib/reporting-period";
+import { compareUnitLabels } from "@/lib/unit-label-key";
 
 // The owner's view of a month: what came in, what went out and what is left, using the same
 // income and expense rules as the dashboard and the profit report (month = the day money moved).
@@ -9,7 +10,7 @@ export const OWNER_EXPENSE_KEYS = ["landlordRent", "salary", "bills", "repair", 
 // Money that moved but is neither earned nor spent.
 export const OWNER_OUTSIDE_KEYS = [
   "withdrawal", "advanceReceived", "advanceRefunded", "advanceToLandlord", "advanceFromLandlord",
-  "billPaidBack", "hotelDepositReceived", "hotelDepositRefunded",
+  "billPaidBack", "billPaidOut", "hotelDepositReceived", "hotelDepositRefunded",
 ] as const;
 
 export type OwnerIncomeKey = (typeof OWNER_INCOME_KEYS)[number];
@@ -36,6 +37,7 @@ const OUTSIDE_GROUP: Record<string, OwnerOutsideKey> = {
   DOWNPAYMENT_PAID_TO_OWNER: "advanceToLandlord",
   DOWNPAYMENT_REFUND_FROM_OWNER: "advanceFromLandlord",
   UTILITY_REIMBURSEMENT_FROM_TENANT: "billPaidBack",
+  UTILITY_BILL_PAID: "billPaidOut",
   GUEST_DEPOSIT_RECEIVED: "hotelDepositReceived",
   GUEST_DEPOSIT_REFUND: "hotelDepositRefunded",
 };
@@ -100,10 +102,10 @@ export function summarizeOwnerReport(rows: OwnerReportRow[], months: string[]) {
     incomeTotal: incomeTotal / 100,
     expenseTotal: expenseTotal / 100,
     profit: (incomeTotal - expenseTotal) / 100,
-    // Markets with the biggest profit first; money booked to no property (office) comes last.
+    // Markets in the order of their names (১, ২, ৩ …); money booked to no property (office) comes last.
     markets: [...markets.values()]
       .map((m): OwnerMarketRow => ({ id: m.id, name: m.name, income: m.income / 100, expense: m.expense / 100, profit: (m.income - m.expense) / 100 }))
-      .sort((a, b) => Number(a.id == null) - Number(b.id == null) || b.profit - a.profit),
+      .sort((a, b) => Number(a.id == null) - Number(b.id == null) || compareUnitLabels(a.name ?? "", b.name ?? "")),
     trend: months.map((key) => {
       const point = trend.get(key)!;
       return { month: key, income: point.income / 100, expense: point.expense / 100, profit: (point.income - point.expense) / 100 };
@@ -111,26 +113,17 @@ export function summarizeOwnerReport(rows: OwnerReportRow[], months: string[]) {
   };
 }
 
-export type LandlordRentMonth = {
-  propertyName: string;
-  // The agreement's fixed rent, or null when the owner is paid shop by shop.
-  fixedRent: number | null;
-  shopRents: number[];
-  // What was recorded as paid for this month, whenever it was paid.
-  paidForMonth: number;
-};
+// Rent still to be paid to one market's owner. `forMonth` is set when it is another month's rent
+// than the report's: that owner is paid a month behind.
+export type LandlordRentLeft = { propertyName: string; amount: number; forMonth: string | null };
 
 // Costs of a month that are not paid yet: what is still owed to the landlords and staff, and
 // company bills of the month. Shown beside the report only; a payment counts as a cost in the
 // month it is made, so nothing here is taken off this month's net.
-export function unpaidMonthCosts(landlords: LandlordRentMonth[], salaryLeft: number, billsLeft: number) {
+export function unpaidMonthCosts(landlords: LandlordRentLeft[], salaryLeft: number, billsLeft: number) {
   const landlordRent = landlords
-    .map((landlord) => {
-      const due = toPaisa(landlord.fixedRent ?? landlord.shopRents.reduce((sum, rent) => sum + rent, 0));
-      return { propertyName: landlord.propertyName, amount: Math.max(0, due - toPaisa(landlord.paidForMonth)) / 100 };
-    })
     .filter((line) => line.amount > 0)
-    .sort((a, b) => a.propertyName.localeCompare(b.propertyName, "bn"));
+    .sort((a, b) => compareUnitLabels(a.propertyName, b.propertyName));
   const salary = Math.max(0, toPaisa(salaryLeft)) / 100;
   const bills = Math.max(0, toPaisa(billsLeft)) / 100;
   const total = (landlordRent.reduce((sum, line) => sum + toPaisa(line.amount), 0) + toPaisa(salary) + toPaisa(bills)) / 100;

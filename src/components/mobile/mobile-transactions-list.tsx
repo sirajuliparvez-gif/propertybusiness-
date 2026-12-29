@@ -7,6 +7,7 @@ import { Link } from "@/i18n/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { formatTaka, formatDate } from "@/lib/format";
+import { transactionLabel } from "@/lib/transaction-type-labels";
 import { cn } from "@/lib/utils";
 import { Pager, usePage } from "@/components/pager";
 import type { AllTransactionsData } from "@/lib/transactions-data";
@@ -16,32 +17,16 @@ import { ReversePaymentButton } from "@/components/properties/reverse-payment-bu
 
 type Direction = "ALL" | "INCOMING" | "OUTGOING";
 
-const TYPE_LABEL_KEYS: Record<string, string> = {
-  RENT_RECEIVED_FROM_TENANT: "transactionTypeRentReceived",
-  RENT_PAID_TO_OWNER: "transactionTypeRentPaidToOwner",
-  DOWNPAYMENT_PAID_TO_OWNER: "transactionTypeDownpaymentPaidToOwner",
-  DOWNPAYMENT_RECEIVED_FROM_TENANT: "transactionTypeDownpaymentReceivedFromTenant",
-  DOWNPAYMENT_REFUND_TO_TENANT: "transactionTypeDownpaymentRefundToTenant",
-  DOWNPAYMENT_REFUND_FROM_OWNER: "transactionTypeDownpaymentRefundFromOwner",
-  UTILITY_REIMBURSEMENT_FROM_TENANT: "transactionTypeUtilityReimbursement",
-  UTILITY_PROFIT_FROM_TENANT: "transactionTypeUtilityProfit",
-  SERVICE_CHARGE_RECEIVED_FROM_TENANT: "transactionTypeServiceCharge",
-  GUEST_STAY_PAYMENT_RECEIVED: "transactionTypeGuestStayPayment",
-  GUEST_DEPOSIT_REFUND: "transactionTypeGuestDepositRefund",
-  GUEST_DEPOSIT_RECEIVED: "transactionTypeGuestDepositReceived",
-  PAYROLL_EXPENSE: "transactionTypePayrollExpense",
-  UTILITY_EXPENSE: "transactionTypeUtilityExpense",
-  MAINTENANCE_EXPENSE: "expenseTypeMaintenance",
-  OTHER: "expenseTypeOther",
-  OWNER_WITHDRAWAL: "transactionTypeOwnerWithdrawal",
-};
-
 export function MobileTransactionsList({
   transactions,
   canReverse = false,
+  places,
+  ownCategories,
 }: {
   transactions: AllTransactionsData["transactions"];
   canReverse?: boolean;
+  places: { id: string; name: string }[];
+  ownCategories: string[];
 }) {
   const t = useTranslations("Properties");
   const locale = useLocale();
@@ -104,7 +89,7 @@ export function MobileTransactionsList({
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">
-                    {t(tx.isServiceTax ? "utilityTypeServiceTax" : TYPE_LABEL_KEYS[tx.type] ?? tx.type)}
+                    {transactionLabel(t, tx)}
                   </p>
                   <p className="truncate text-xs text-muted-foreground">
                     {tx.propertyId ? (
@@ -142,7 +127,7 @@ export function MobileTransactionsList({
                           <Printer className="size-3.5" />
                         </Button>
                       ) : null}
-                      <EditTransactionDialog transaction={tx} compact />
+                      <EditTransactionDialog transaction={tx} places={places} ownCategories={ownCategories} compact />
                       <DeleteTransactionButton transactionId={tx.id} />
                     </>
                   ) : tx.sourceHref ? (

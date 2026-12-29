@@ -24,6 +24,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
+import { UnpaidBillsNotice } from "@/components/properties/unpaid-bills-notice";
 import { settleVacatedDeposit, type SettleDepositErrorCode } from "@/lib/actions/units";
 import { formatTaka, monthLabel } from "@/lib/format";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
@@ -190,6 +191,8 @@ export function SettleDepositDialog({
               </p>
             </fieldset>
           ) : null}
+
+          <UnpaidBillsNotice leaseIds={[leaseId]} left />
 
           {plan.depositLeft > 0 ? (
             <FormField label={t("refundAmount")} htmlFor={`settleRefund-${leaseId}`}>

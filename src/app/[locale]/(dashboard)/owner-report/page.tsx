@@ -9,6 +9,7 @@ import { Link } from "@/i18n/navigation";
 import { requireAdmin } from "@/lib/auth/session";
 import { formatDate, formatTaka, monthLabel, shortMonthLabel } from "@/lib/format";
 import { ownerMarketLines } from "@/lib/owner-market-table";
+import { transactionLabel } from "@/lib/transaction-type-labels";
 import { OWNER_EXPENSE_KEYS, OWNER_INCOME_KEYS, OWNER_OUTSIDE_KEYS } from "@/lib/owner-report";
 import { getOwnerReport } from "@/lib/owner-report-data";
 import { cn } from "@/lib/utils";
@@ -25,7 +26,7 @@ export default async function OwnerReportPage({ searchParams }: { searchParams: 
   await requireAdmin();
   const { month, view } = await searchParams;
   const detail = view === "detail";
-  const [report, t, nav, locale] = await Promise.all([getOwnerReport(month), getTranslations("OwnerReport"), getTranslations("Nav"), getLocale()]);
+  const [report, t, tp, nav, locale] = await Promise.all([getOwnerReport(month), getTranslations("OwnerReport"), getTranslations("Properties"), getTranslations("Nav"), getLocale()]);
   const name = monthLabel(report.month, locale);
   const won = report.profit >= 0;
   const change = report.previousProfit === null ? null : cents(report.profit, -report.previousProfit);
@@ -237,7 +238,7 @@ export default async function OwnerReportPage({ searchParams }: { searchParams: 
               {subHead(t("payable", { month: name }))}
               {statement([
                 ...report.unpaidCosts.landlordRent.map((line) => ({
-                  label: <>{t("ex_landlordRent")} <span className="text-muted-foreground">· {line.propertyName}</span></>, amount: line.amount,
+                  label: <>{t("ex_landlordRent")} <span className="text-muted-foreground">· {line.propertyName}{line.forMonth ? ` · ${t("expenseFor", { month: monthLabel(line.forMonth, locale) })}` : ""}</span></>, amount: line.amount,
                 })),
                 { label: t("ex_salary"), amount: report.unpaidCosts.salary },
                 { label: t("ex_bills"), amount: report.unpaidCosts.bills },
@@ -375,7 +376,7 @@ export default async function OwnerReportPage({ searchParams }: { searchParams: 
                           {market.expenses.map((line, index) => (
                             <tr key={index} className={row}>
                               <th scope="row" className="py-1 ps-3 text-start font-normal">
-                                {t("less")} {t(`ex_${line.key}`)}
+                                {t("less")} {line.category ? transactionLabel(tp, { type: line.type, expenseCategory: line.category }) : t(`ex_${line.key}`)}
                                 {line.forMonth ? <> · {t("expenseFor", { month: monthLabel(line.forMonth, locale) })}</> : null}
                                 <span className="text-muted-foreground"> · {formatDate(line.date, locale)}{line.detail ? ` · ${line.detail}` : ""}</span>
                               </th>

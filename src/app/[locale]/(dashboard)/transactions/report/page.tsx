@@ -11,7 +11,7 @@ import { getMonthlyTransactionReport } from "@/lib/monthly-transaction-report-da
 import { formatDate, formatTaka, monthLabel } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payment-method";
 
-import { transactionTypeLabels } from "@/lib/transaction-type-labels";
+import { transactionLabel } from "@/lib/transaction-type-labels";
 
 export default async function MonthlyTransactionReportPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const { month: requested } = await searchParams;
@@ -48,11 +48,11 @@ export default async function MonthlyTransactionReportPage({ searchParams }: { s
             {rows.length === 0 ? <tr><td colSpan={7} className="py-10 text-center text-muted-foreground">{t("transactionReportEmpty")}</td></tr> : rows.map((entry) => <tr key={entry.id} className={styles.tenant}>
               <td className="whitespace-nowrap">{formatDate(entry.date, locale)}</td>
               <th scope="row" className={`${styles.name} ${styles.transactionDetails} text-left`}>
-                {t(entry.utilityBill?.type === "SERVICE_TAX" ? "utilityTypeServiceTax" : transactionTypeLabels[entry.type] ?? "expenseTypeOther")}
+                {transactionLabel(t, { ...entry, billType: entry.utilityBill?.type })}
                 {entry.relatedName && <span className={styles.billDetail}>{entry.relatedName}</span>}
                 {entry.notes && <span className={styles.billDetail}>{entry.notes}</span>}
               </th>
-              <td>{entry.propertyName ?? t("companyStaffLabel")}{entry.unitLabel && <span className={styles.billDetail}>{entry.unitLabel}</span>}</td>
+              <td>{entry.propertyName ?? t("companyOfficeLabel")}{entry.unitLabel && <span className={styles.billDetail}>{entry.unitLabel}</span>}</td>
               <td>{entry.method ? paymentMethodLabel(t, entry.method) : "—"}</td>
               <td className={`${styles.number} ${styles.collected}`}>{entry.direction === "INCOMING" ? formatTaka(entry.incoming) : "—"}</td>
               <td className={`${styles.number} ${styles.remaining}`}>{entry.direction === "OUTGOING" ? formatTaka(entry.outgoing) : "—"}</td>

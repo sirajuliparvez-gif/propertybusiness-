@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ExpenseCategoryField } from "@/components/properties/expense-category-field";
 import { FormField } from "@/components/properties/form-field";
 import { DocumentUploadField } from "@/components/properties/document-upload-field";
 import { PaymentMethodPicker } from "@/components/properties/payment-method-picker";
@@ -33,17 +34,17 @@ const emptyRow = (key: number): Row => ({ key, description: "", quantity: "", un
 // The one form for an expense, saved together with its bill (voucher): who was paid and, line by
 // line, what for. On a market's page the market is fixed; elsewhere it is picked here, or the
 // company office.
-export function ExpenseForm({ properties, fixedPropertyId, returnTo, defaultType = "MAINTENANCE_EXPENSE", onCancel }: {
+export function ExpenseForm({ properties, fixedPropertyId, returnTo, ownCategories, onCancel }: {
   properties: ExpenseProperty[];
   fixedPropertyId?: string;
   returnTo?: string;
-  defaultType?: "MAINTENANCE_EXPENSE" | "OTHER";
+  ownCategories: string[];
   onCancel: () => void;
 }) {
   const t = useTranslations("Properties");
   const id = useId();
   const [propertyId, setPropertyId] = useState(fixedPropertyId ?? COMPANY_EXPENSE_VALUE);
-  const [type, setType] = useState(defaultType);
+  const office = propertyId === COMPANY_EXPENSE_VALUE;
   const [unitId, setUnitId] = useState(NONE_VALUE);
   const [method, setMethod] = useState("CASH");
   const [rows, setRows] = useState<Row[]>([emptyRow(0)]);
@@ -53,7 +54,7 @@ export function ExpenseForm({ properties, fixedPropertyId, returnTo, defaultType
   const hasLines = parsed.ok && parsed.items.length > 0;
   const { isPending, onSubmit } = useSafeSubmit((formData) => t("expenseSavedToast", {
     amount: formatTaka(parsed.ok && hasLines ? parsed.items.reduce((sum, item) => sum + lineCents(item.quantity, item.unitPrice), 0) / 100 : Number(formData.get("amount"))),
-  }));
+  }), true);
   const lineError = parsed.ok ? null : t(`expenseVoucherError_${parsed.error}`);
 
   function setRow(key: number, field: "description" | "quantity" | "unitPrice", value: string) {
@@ -69,57 +70,41 @@ export function ExpenseForm({ properties, fixedPropertyId, returnTo, defaultType
 
   return (
     <form onSubmit={onSubmit(addExpense)} className="grid gap-3 sm:grid-cols-2">
-      <input type="hidden" name="propertyId" value={propertyId === COMPANY_EXPENSE_VALUE ? "" : propertyId} />
-      <input type="hidden" name="type" value={type} />
+      <input type="hidden" name="propertyId" value={office ? "" : propertyId} />
       <input type="hidden" name="unitId" value={unitId === NONE_VALUE ? "" : unitId} />
       {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
 
       {fixedPropertyId ? null : (
-        <FormField label={t("propertyLabel")} htmlFor={`${id}-property`} required className="sm:col-span-2">
-          <Select
-            value={propertyId}
-            onValueChange={(v) => { setPropertyId(v ?? COMPANY_EXPENSE_VALUE); setUnitId(NONE_VALUE); }}
-            items={[
-              { value: COMPANY_EXPENSE_VALUE, label: t("companyOfficeExpenseOption") },
-              ...properties.map((p) => ({ value: p.id, label: p.name })),
-            ]}
-          >
-            <SelectTrigger id={`${id}-property`} className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={COMPANY_EXPENSE_VALUE}>{t("companyOfficeExpenseOption")}</SelectItem>
-              {properties.map((p) => (
-                <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </FormField>
+        <fieldset className="grid min-w-0 gap-2 sm:col-span-2">
+          <legend className="mb-1.5 text-sm font-semibold">{t("expenseWhere")}</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {([[true, "expenseWhereOffice"], [false, "expenseWhereMarket"]] as const).map(([value, label]) => (
+              <label key={label} className="grid min-h-14 cursor-pointer content-center rounded-lg border bg-background px-3 py-2 transition-colors hover:bg-muted has-checked:border-primary has-checked:bg-primary/5 has-checked:ring-1 has-checked:ring-primary has-focus-visible:ring-2 has-focus-visible:ring-ring">
+                <input type="radio" name={`${id}-where`} className="sr-only" checked={office === value}
+                  onChange={() => { setPropertyId(value ? COMPANY_EXPENSE_VALUE : ""); setUnitId(NONE_VALUE); }} />
+                <span className="text-sm font-semibold">{t(label)}</span>
+                <span className="text-xs text-muted-foreground">{t(`${label}Hint`)}</span>
+              </label>
+            ))}
+          </div>
+          {office ? null : (
+            <FormField label={t("propertyLabel")} htmlFor={`${id}-property`} required>
+              <select id={`${id}-property`} required value={propertyId} onChange={(event) => { setPropertyId(event.target.value); setUnitId(NONE_VALUE); }}
+                className="h-10 w-full min-w-0 rounded-lg border bg-background px-2 text-sm font-medium">
+                <option value="">{t("expenseChooseMarket")}</option>
+                {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </FormField>
+          )}
+        </fieldset>
       )}
 
-      <FormField label={t("category")} htmlFor={`${id}-type`} required>
-        <Select
-          value={type}
-          onValueChange={(v) => setType((v as "MAINTENANCE_EXPENSE" | "OTHER") ?? "OTHER")}
-          items={[
-            { value: "MAINTENANCE_EXPENSE", label: t("expenseTypeMaintenance") },
-            { value: "OTHER", label: t("expenseTypeOther") },
-          ]}
-        >
-          <SelectTrigger id={`${id}-type`} className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="MAINTENANCE_EXPENSE">{t("expenseTypeMaintenance")}</SelectItem>
-            <SelectItem value="OTHER">{t("expenseTypeOther")}</SelectItem>
-          </SelectContent>
-        </Select>
-      </FormField>
+      <ExpenseCategoryField id={`${id}-type`} ownCategories={ownCategories} />
       <FormField label={t("date")} htmlFor={`${id}-date`} required>
         <Input id={`${id}-date`} name="date" type="date" max={dhakaTodayISO()} defaultValue={dhakaTodayISO()} required />
       </FormField>
 
-      {propertyId !== COMPANY_EXPENSE_VALUE && units.length ? (
+      {!office && units.length ? (
         <FormField label={t("unitOptional")} htmlFor={`${id}-unit`} className="sm:col-span-2">
           <Select
             value={unitId}
@@ -144,7 +129,7 @@ export function ExpenseForm({ properties, fixedPropertyId, returnTo, defaultType
 
       <FormField label={t("expenseWhatFor")} htmlFor={`${id}-notes`} required className="sm:col-span-2">
         <Textarea id={`${id}-notes`} name="notes" rows={2} required
-          placeholder={t(type === "OTHER" ? "expenseNotePlaceholderOther" : "expenseNotePlaceholderMaintenance")} />
+          placeholder={t("expenseNotePlaceholderOther")} />
       </FormField>
 
       <FormField label={t("expensePayeeName")} htmlFor={`${id}-payee`}>

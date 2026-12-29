@@ -33,7 +33,8 @@ import { formatTaka, formatDate, monthLabel } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payment-method";
 import { cn } from "@/lib/utils";
 import { getPropertyDetail, getAllTenants } from "@/lib/properties-data";
-import { isHotelType } from "@/lib/property-types";
+import { isHotelType, propertyTypeLabel } from "@/lib/property-types";
+import { AdminOnly } from "@/components/admin-only";
 import { DeletePropertyButton } from "@/components/properties/delete-property-button";
 import { AddUnitTypeDialog } from "@/components/properties/add-unit-type-dialog";
 import { AddUnitDialog } from "@/components/properties/add-unit-dialog";
@@ -49,14 +50,10 @@ import { getTypeIcon } from "@/lib/property-types";
 import { PropertyTabs } from "@/components/properties/property-tabs";
 import { AddTenantDialogGlobal } from "@/components/properties/add-tenant-dialog-global";
 import { AddEmployeeDialogGlobal } from "@/components/properties/add-employee-dialog-global";
+import { transactionLabel } from "@/lib/transaction-type-labels";
+import { getOwnExpenseCategories } from "@/lib/transactions-data";
 import { RememberVisit } from "@/lib/recent-pages";
 import { getRentPaidThrough, getRentTakenThisMonth } from "@/lib/rent-paid-through-data";
-
-const EXPENSE_TYPE_LABEL_KEYS: Record<string, string> = {
-  UTILITY_EXPENSE: "expenseTypeUtility",
-  MAINTENANCE_EXPENSE: "expenseTypeMaintenance",
-  OTHER: "expenseTypeOther",
-};
 
 export default async function PropertyDetailPage({
   params,
@@ -68,10 +65,11 @@ export default async function PropertyDetailPage({
   const locale = await getLocale();
   const { id } = await params;
   const { tab } = await searchParams;
-  const [t, property, allTenants] = await Promise.all([
+  const [t, property, allTenants, ownCategories] = await Promise.all([
     getTranslations("Properties"),
     getPropertyDetail(id),
     getAllTenants(),
+    getOwnExpenseCategories(),
   ]);
 
   if (!property) notFound();
@@ -80,7 +78,7 @@ export default async function PropertyDetailPage({
 
   const vacantUnits = property.totalUnits - property.occupiedUnits;
   const isFixedRent = property.activeAgreement?.fixedMonthlyRentAmount != null;
-  const typeIcon = getTypeIcon(t, property.type);
+  const typeIcon = getTypeIcon(property.type);
   // Takes guests: a hotel, or a property given a nightly rate.
   const isHotel = isHotelType(property.type) || property.allUnits.some((unit) => unit.tenantDefaultNightlyRateAmount != null);
   const bookableRooms = property.allUnits.filter((unit) => unit.bookable);
@@ -107,7 +105,7 @@ export default async function PropertyDetailPage({
           </span>
           <div>
             <p className="text-xs font-medium text-muted-foreground">
-              {property.displayId} · {property.type ?? t("title")}
+              {property.displayId} · {propertyTypeLabel(t, property.type) ?? t("title")}
             </p>
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-bold tracking-tight">{property.name}</h1>
@@ -128,7 +126,7 @@ export default async function PropertyDetailPage({
             <Pencil className="size-3.5" />
             {t("edit")}
           </Button>
-          <DeletePropertyButton propertyId={property.id} />
+          <AdminOnly><DeletePropertyButton propertyId={property.id} /></AdminOnly>
         </div>
       </div>
 
@@ -425,7 +423,7 @@ export default async function PropertyDetailPage({
                       </span>
                       {t("expenses")}
                     </CardTitle>
-                    <AddExpenseDialog propertyId={property.id} units={property.allUnits} />
+                    <AddExpenseDialog propertyId={property.id} units={property.allUnits} ownCategories={ownCategories} />
                   </CardHeader>
                   <CardContent>
                     {property.expenses.length === 0 ? (
@@ -439,7 +437,7 @@ export default async function PropertyDetailPage({
                               <li key={e.id} className="flex items-center gap-3 px-4 py-3">
                                 <div className="min-w-0 flex-1">
                                   <p className="truncate text-sm font-medium">
-                                    {t(EXPENSE_TYPE_LABEL_KEYS[e.type] ?? "expenseTypeOther")}
+                                    {transactionLabel(t, e)}
                                   </p>
                                   <p className="truncate text-xs text-muted-foreground">
                                     {formatDate(e.date, locale)}
@@ -475,7 +473,7 @@ export default async function PropertyDetailPage({
                           {property.expenses.map((e) => (
                             <TableRow key={e.id}>
                               <TableCell className="font-mono text-muted-foreground">{formatDate(e.date, locale)}</TableCell>
-                              <TableCell>{t(EXPENSE_TYPE_LABEL_KEYS[e.type] ?? "expenseTypeOther")}</TableCell>
+                              <TableCell>{transactionLabel(t, e)}</TableCell>
                               <TableCell className="font-mono text-muted-foreground">{e.unitLabel ?? "—"}</TableCell>
                               <TableCell className="text-muted-foreground">{e.notes ?? "—"}</TableCell>
                               <TableCell className="text-muted-foreground">
@@ -599,6 +597,7 @@ export default async function PropertyDetailPage({
                             propertyId={property.id}
                             marketName={property.name}
                             owedMonths={property.ownerRentOwedMonths}
+                            defaultMonth={property.ownerRentMonth}
                             units={property.allUnits}
                           />
                           <EndLeaseAgreementButton
@@ -612,6 +611,7 @@ export default async function PropertyDetailPage({
                         propertyId={property.id}
                         oldAgreementId={property.activeAgreement?.id}
                         currentFixedMonthlyRentAmount={property.activeAgreement?.fixedMonthlyRentAmount}
+                        heldDownpaymentAmount={property.activeAgreement?.downpaymentAmount}
                       />
                     </div>
                   </CardHeader>
@@ -667,11 +667,14 @@ export default async function PropertyDetailPage({
                         )}
 
                         <div className="border-t pt-3">
-                          <p className="mb-1.5 text-xs font-medium text-muted-foreground">
-                            {t("rentPaymentHistory")}
-                          </p>
+                          <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
+                            <p className="font-medium text-muted-foreground">{t("rentPaymentHistory")}</p>
+                            <Link href={`/market-owner-rent/${property.id}`} className="text-primary hover:underline max-md:py-1">
+                              {t("ownerRentHistory")}
+                            </Link>
+                          </div>
                           {property.activeAgreement.rentPayments.length === 0 ? (
-                            <p className="text-xs text-muted-foreground">{t("noRentPayments")}</p>
+                            <p className="text-xs text-muted-foreground">{t("noRentUnderAgreement")}</p>
                           ) : (
                             <div className="flex flex-col gap-1">
                               {property.activeAgreement.rentPayments.map((p) => (
@@ -696,7 +699,10 @@ export default async function PropertyDetailPage({
                       </>
                     ) : (
                       <p className="py-4 text-center text-muted-foreground">
-                        {t("noActiveLeaseAgreement")}
+                        {t("noActiveLeaseAgreement")}{" "}
+                        <Link href={`/market-owner-rent/${property.id}`} className="text-primary hover:underline">
+                          {t("rentPaymentHistory")}
+                        </Link>
                       </p>
                     )}
                   </CardContent>

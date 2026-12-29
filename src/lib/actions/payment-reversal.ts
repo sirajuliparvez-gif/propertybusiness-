@@ -221,7 +221,7 @@ export async function reverseOwnerRentPayment(formData: FormData): Promise<Payme
     summary: `Owner rent ${result.month}: ৳${result.payment.amount} taken back (paid ৳${result.paidBefore} -> ৳${result.paidAfter})`,
     details: { transactionId, ...result },
   });
-  await refresh(["/market-owner-rent", "/transactions", `/properties/${result.payment.propertyId}`]);
+  await refresh(["/market-owner-rent", `/market-owner-rent/${result.payment.propertyId}`, "/transactions", `/properties/${result.payment.propertyId}`]);
   return { ok: true };
 }
 

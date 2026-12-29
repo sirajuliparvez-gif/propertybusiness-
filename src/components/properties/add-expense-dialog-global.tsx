@@ -10,8 +10,9 @@ import { ExpenseForm } from "@/components/properties/expense-form";
 import type { PropertyUnitOptions } from "@/lib/transactions-data";
 
 // The menu's "add expense": a market's or the company office's expense, with its bill.
-export function AddExpenseDialogGlobal({ properties, dismissTo, returnTo = "/transactions", label }: {
+export function AddExpenseDialogGlobal({ properties, ownCategories, dismissTo, returnTo = "/transactions", label }: {
   properties: PropertyUnitOptions;
+  ownCategories: string[];
   dismissTo?: string;
   // Where the form goes back to after saving.
   returnTo?: string;
@@ -37,7 +38,7 @@ export function AddExpenseDialogGlobal({ properties, dismissTo, returnTo = "/tra
           <DialogTitle>{label ?? t("addCompanyExpense")}</DialogTitle>
         </DialogHeader>
         {open ? (
-          <ExpenseForm properties={properties} returnTo={returnTo} defaultType="OTHER" onCancel={() => handleOpenChange(false)} />
+          <ExpenseForm properties={properties} returnTo={returnTo} ownCategories={ownCategories} onCancel={() => handleOpenChange(false)} />
         ) : null}
       </DialogContent>
     </Dialog>

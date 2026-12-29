@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 const ACTION_KEYS: Record<string, string> = {
   "transaction.update": "auditActTransactionUpdate",
   "transaction.delete": "auditActTransactionDelete",
+  "utilityOffice.pay": "auditActUtilityOffice",
   "rentPayment.update": "auditActRentPaymentUpdate",
   "rentPayment.delete": "auditActRentPaymentDelete",
   "rentPayment.reverse": "auditActRentReverse",
@@ -17,6 +18,7 @@ const ACTION_KEYS: Record<string, string> = {
   "utilityBill.delete": "auditActUtilityBillDelete",
   "salaryPayment.reverse": "auditActSalaryReverse",
   "ownerRentPayment.reverse": "auditActOwnerRentReverse",
+  "property.ownerRentMonth": "auditActOwnerRentMonth",
   "utilityPayment.reverse": "auditActUtilityReverse",
   "ownerWithdrawal.create": "auditActOwnerWithdrawal",
   "moneyCount.create": "auditActMoneyCount",

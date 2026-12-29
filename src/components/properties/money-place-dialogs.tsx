@@ -9,6 +9,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Input } from "@/components/ui/input";
 import { FormField } from "@/components/properties/form-field";
 import { PLACE_ICONS, PLACE_LABELS } from "@/components/properties/money-place-style";
+import { useRouter } from "@/i18n/navigation";
 import { useSafeSubmit } from "@/hooks/use-safe-submit";
 import { deleteMoneyTransfer, recordMoneyTransfer, saveMoneyCount, setEntryPlace, type MoneyPlaceResult } from "@/lib/actions/money-places";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
@@ -89,16 +90,19 @@ export function MoneyCountDialog({ balances, first }: { balances: Record<MoneyPl
 }
 
 // Cash put in the bank, bKash cashed out: neither income nor expense.
-export function MoneyTransferDialog({ balances }: { balances: Record<MoneyPlace, number | null> }) {
+// `openNow`: the quick action "cash into the bank" lands here with the form already open.
+export function MoneyTransferDialog({ balances, openNow = false }: { balances: Record<MoneyPlace, number | null>; openNow?: boolean }) {
   const t = useTranslations("Properties");
-  const [open, setOpen] = useState(false);
+  const router = useRouter();
+  const [open, setOpen] = useState(openNow);
   const [from, setFrom] = useState<MoneyPlace>("CASH");
   const [to, setTo] = useState<MoneyPlace>("BANK");
   const [amount, setAmount] = useState("");
   // One id per opening of the form, so a double press records the money once.
-  const [requestId, setRequestId] = useState("");
+  const [requestId, setRequestId] = useState(() => openNow ? crypto.randomUUID() : "");
   const { isPending, onSubmit } = useSafeSubmit();
-  const onResult = useResult(t("moneyMoveSaved"), () => setOpen(false));
+  const close = () => { setOpen(false); if (openNow) router.replace("/money", { scroll: false }); };
+  const onResult = useResult(t("moneyMoveSaved"), close);
   const left = balances[from];
   const tooMuch = left != null && Number(amount) > left;
 
@@ -109,11 +113,11 @@ export function MoneyTransferDialog({ balances }: { balances: Record<MoneyPlace,
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) { setAmount(""); setRequestId(crypto.randomUUID()); } }}>
-      <DialogTrigger render={<Button size="sm" variant="outline" />}><ArrowRight className="size-4" />{t("moneyMove")}</DialogTrigger>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) { close(); return; } setOpen(true); setAmount(""); setRequestId(crypto.randomUUID()); }}>
+      <DialogTrigger render={<Button size="sm" variant="outline" />}><ArrowRight className="size-4" />{t("moneyMoveButton")}</DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{t("moneyMove")}</DialogTitle>
+          <DialogTitle>{t("moneyMoveButton")}</DialogTitle>
           <DialogDescription>{t("moneyMoveHint")}</DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit(recordMoneyTransfer, onResult)} className="grid gap-3">

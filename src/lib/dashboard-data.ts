@@ -5,9 +5,10 @@ import { toLatinDigits } from "@/lib/latin-digits";
 import { dashboardMonthKeys, dashboardFinancialBuckets, dashboardYearlyBuckets } from "@/lib/dashboard-period";
 import { dhakaMonthKey, dhakaNow } from "@/lib/dhaka-time";
 import { lettableUnitWhere, occupiedUnitWhere, vacantUnitWhere } from "@/lib/unit-scope";
+import { getTranslations } from "next-intl/server";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
-import { getOwnerRentLeftThisMonth } from "@/lib/market-owner-rent-data";
+import { getOwnerRentOwedToDate } from "@/lib/market-owner-rent-data";
 import { getRentPaidThrough, getRentTakenThisMonth } from "@/lib/rent-paid-through-data";
 import { isIncome, isExpenseType } from "@/lib/finance-types";
 import { getDashboardLedgerData } from "@/lib/dashboard-ledger-data";
@@ -39,6 +40,7 @@ function endOfDay(date: Date) {
 // notification bell) and the dashboard page independently need this data —
 // cache() dedupes identical calls within the same request into one DB round trip.
 export const getActionRequiredData = cache(async function getActionRequiredData() {
+  const companyStaff = (await getTranslations("Properties"))("companyStaffLabel");
   const now = dhakaNow();
   const today = dhakaNow();
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -257,7 +259,7 @@ export const getActionRequiredData = cache(async function getActionRequiredData(
         employeeName: p.employee.name,
         // Company-level staff (no property) — same fallback label used across
         // the Staff pages, so this reads consistently everywhere.
-        propertyName: p.employee.property?.name ?? "কোম্পানি স্টাফ",
+        propertyName: p.employee.property?.name ?? companyStaff,
         amount: Number(p.dueAmount ?? p.amountPaid) - Number(p.amountPaid),
         dueDate: p.dueDate,
         overdue: true,
@@ -268,12 +270,12 @@ export const getActionRequiredData = cache(async function getActionRequiredData(
         propertyId: e.propertyId,
         month: currentMonth,
         employeeName: e.name,
-        propertyName: e.property?.name ?? "কোম্পানি স্টাফ",
+        propertyName: e.property?.name ?? companyStaff,
         amount: Number(e.salaryAmount),
         dueDate: new Date(now.getFullYear(), now.getMonth(), SALARY_DUE_DAY),
         overdue: true,
       })),
-      ...formerStaffDue.map((row) => ({ ...row, propertyName: row.propertyName ?? "কোম্পানি স্টাফ", overdue: true })),
+      ...formerStaffDue.map((row) => ({ ...row, propertyName: row.propertyName ?? companyStaff, overdue: true })),
     ],
     vacantUnits: vacantUnits.map((u) => ({
       id: u.id,
@@ -470,7 +472,7 @@ export async function getCashFlowForecast() {
       where: { status: { in: ["UNPAID", "PARTIAL"] }, paidByCompany: true },
     }),
     // By the month the rent is for: November's rent paid in December leaves December's still to pay.
-    getOwnerRentLeftThisMonth(),
+    getOwnerRentOwedToDate(),
   ]);
 
   // Rent still to collect, from the ledger (recorded and unrecorded months alike).

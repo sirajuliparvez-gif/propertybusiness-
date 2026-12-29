@@ -1,6 +1,7 @@
 import { dhakaISO } from "@/lib/dhaka-time";
 import { balanceOf, countGap, isMoneyPlace, MONEY_PLACES, PLACE_METHODS, sinceCount, withBalance, type Flow, type MoneyPlace } from "@/lib/money-places";
 import { prisma } from "@/lib/prisma";
+import { OUR_BILL_SHARE } from "@/lib/utility-office";
 import type { Prisma } from "@/generated/prisma/client";
 
 type Db = Prisma.TransactionClient;
@@ -24,7 +25,11 @@ export const latestCount = (db: Db, place: MoneyPlace) =>
   db.moneyCount.findFirst({ where: { place }, orderBy: { createdAt: "desc" } });
 
 // Entries that say "other" or nothing about how the money moved belong to no place.
-const unplacedWhere = (since: ReturnType<typeof sinceCount>) => ({ OR: [{ method: null }, { method: "OTHER" as const }], ...since });
+const unplacedWhere = (since: ReturnType<typeof sinceCount>) => ({
+  OR: [{ method: null }, { method: "OTHER" as const }],
+  NOT: OUR_BILL_SHARE,
+  ...since,
+});
 
 export async function getMoneyPlaces() {
   const places = await Promise.all(MONEY_PLACES.map(async (place) => {
@@ -69,7 +74,7 @@ export async function getMoneyCounts(limit: number) {
 export type MoneyPlaces = Awaited<ReturnType<typeof getMoneyPlaces>>;
 
 const entrySelect = {
-  id: true, type: true, direction: true, amount: true, notes: true, date: true, createdAt: true,
+  id: true, type: true, expenseCategory: true, direction: true, amount: true, notes: true, date: true, createdAt: true,
   property: { select: { name: true } },
   tenantLease: { select: { tenant: { select: { name: true } } } },
   payrollRecord: { select: { employee: { select: { name: true } } } },
@@ -82,7 +87,9 @@ type EntryRow = Prisma.TransactionGetPayload<{ select: typeof entrySelect }>;
 const toEntry = (row: EntryRow) => ({
   id: row.id, kind: "entry" as const, day: dhakaISO(row.date), createdAt: row.createdAt, date: row.date,
   amount: Number(row.amount) * (row.direction === "INCOMING" ? 1 : -1),
-  type: row.utilityBill?.type === "SERVICE_TAX" ? "SERVICE_TAX" : row.type,
+  type: row.type,
+  billType: row.utilityBill?.type ?? null,
+  expenseCategory: row.expenseCategory,
   who: row.tenantLease?.tenant.name ?? row.payrollRecord?.employee.name ?? row.guestStay?.guestName ?? row.property?.name ?? null,
   notes: row.notes, other: null,
 });
@@ -102,7 +109,7 @@ export async function getPlaceEntries(place: MoneyPlace, limit: number) {
       return {
         id: move.id, kind: "move" as const, day: dhakaISO(move.date), createdAt: move.createdAt, date: move.date,
         amount: Number(move.amount) * (move.toPlace === place ? 1 : -1),
-        type: null, who: null, notes: move.notes, other: isMoneyPlace(other) ? other : null,
+        type: null, billType: null, expenseCategory: null, who: null, notes: move.notes, other: isMoneyPlace(other) ? other : null,
       };
     }),
   ], count ? Number(count.countedAmount) : null);

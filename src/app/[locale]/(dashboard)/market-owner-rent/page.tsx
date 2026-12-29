@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import { getLocale, getTranslations } from "next-intl/server";
 import { CheckCircle2 } from "lucide-react";
 import { Link } from "@/i18n/navigation";
+import { OwnerRentTimingDialog } from "@/components/properties/owner-rent-timing-dialog";
 import { RecordOwnerRentPaymentDialog } from "@/components/properties/record-owner-rent-payment-dialog";
 import { ReportMonthSelect } from "@/components/properties/report-month-select";
 import { PageHeader } from "@/components/page-header";
@@ -12,13 +13,13 @@ import { ReversePaymentButton } from "@/components/properties/reverse-payment-bu
 import { getCurrentUser } from "@/lib/auth/session";
 import { formatDate, formatTaka, monthLabel } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payment-method";
-import { ownerRentGroup, type OwnerRentGroup } from "@/lib/market-owner-rent";
+import { ownerRentGroup, type OwnerRentGroup, timesPaid } from "@/lib/market-owner-rent";
 import { getMarketOwnerRent, type MarketOwnerRentRow } from "@/lib/market-owner-rent-data";
 import { cn } from "@/lib/utils";
 
 const BASE_PATH = "/market-owner-rent";
 // What still needs money comes first, what is finished comes after.
-const GROUPS: OwnerRentGroup[] = ["due", "older", "done", "notSet"];
+const GROUPS: OwnerRentGroup[] = ["due", "older", "done", "notYet", "notSet"];
 
 export default async function MarketOwnerRentPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const { month: requestedMonth } = await searchParams;
@@ -29,6 +30,7 @@ export default async function MarketOwnerRentPage({ searchParams }: { searchPara
     due: t("marketOwnerRentGroupDue"),
     older: t("marketOwnerRentGroupOlder"),
     done: t("marketOwnerRentDone"),
+    notYet: t("marketOwnerRentGroupNotYet"),
     notSet: t("marketOwnerRentNotSet"),
   };
   const groups = GROUPS.map((key) => ({ key, rows: rows.filter((row) => ownerRentGroup(row) === key) })).filter((g) => g.rows.length > 0);
@@ -40,6 +42,10 @@ export default async function MarketOwnerRentPage({ searchParams }: { searchPara
       <div className="min-w-0">
         <Link href={`/properties/${row.propertyId}`} className="font-medium hover:underline">{row.marketName}</Link>
         {row.ownerName ? <p className="text-xs text-muted-foreground">{row.ownerName}</p> : null}
+        <p className="flex flex-wrap items-center gap-x-3 text-xs">
+          <OwnerRentTimingDialog propertyId={row.propertyId} marketName={row.marketName} monthsBehind={row.monthsBehind} month={month} />
+          <Link href={`${BASE_PATH}/${row.propertyId}`} className="text-primary hover:underline max-md:py-1.5">{t("ownerRentHistory")}</Link>
+        </p>
         {row.oldestMonth && group === "due" ? (
           <div>
             <RecordOwnerRentPaymentDialog
@@ -53,18 +59,18 @@ export default async function MarketOwnerRentPage({ searchParams }: { searchPara
         ) : row.oldestMonth ? <p className="text-xs text-destructive">{older}</p> : null}
         {row.payments.length > 0 ? (
           <details className="text-xs">
-            <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">{t("marketOwnerRentPayments", { count: row.payments.length })}</summary>
+            <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">{t("marketOwnerRentPayments", { count: timesPaid(row.payments) })}</summary>
             <ul className="flex flex-col">
               {row.payments.map((payment) => {
                 const amount = formatTaka(payment.amount);
                 return (
                   <li key={payment.id} className="flex items-center gap-2">
                     <span className="tabular-nums">
-                      {[formatDate(payment.date, locale), amount, payment.method ? paymentMethodLabel(t, payment.method) : null, payment.unitLabel].filter(Boolean).join(" · ")}
+                      {[formatDate(payment.date, locale), amount, payment.method ? paymentMethodLabel(t, payment.method) : null, payment.unitLabel, payment.notes].filter(Boolean).join(" · ")}
                     </span>
                     {user?.role === "ADMIN" ? (
                       <ReversePaymentButton transactionId={payment.id} kind="ownerRent" compact
-                        detail={`${row.marketName} · ${monthLabel(month, locale)}: ${amount}`} />
+                        detail={`${row.marketName} · ${monthLabel(row.rentMonth, locale)}: ${amount}`} />
                     ) : null}
                   </li>
                 );
@@ -81,12 +87,12 @@ export default async function MarketOwnerRentPage({ searchParams }: { searchPara
         propertyId={row.propertyId}
         marketName={row.marketName}
         owedMonths={row.owedMonths}
-        defaultMonth={group === "due" ? month : row.oldestMonth ?? month}
+        defaultMonth={group === "due" ? row.rentMonth : row.oldestMonth ?? row.rentMonth}
         prominent
       />
     ) : group === "done" ? (
       <CheckCircle2 className="inline size-4 text-success" aria-label={t("marketOwnerRentDone")} />
-    ) : (
+    ) : group === "notYet" ? null : (
       <Link href={`/properties/${row.propertyId}/edit`} className="text-sm text-primary hover:underline max-md:py-2">{t("marketOwnerRentSet")}</Link>
     );
   // The one amount that matters on a phone: what this button will pay, or what was paid.

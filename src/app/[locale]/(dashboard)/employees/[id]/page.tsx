@@ -180,7 +180,7 @@ export default async function EmployeeProfilePage({
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium">{monthLabel(p.month, locale)}</p>
                       <p className="truncate text-xs text-muted-foreground">
-                        {p.isVirtual ? t("noRecordYet") : paymentMethodLabel(t, p.method)}
+                        {p.isVirtual ? t("noSalaryPaidYet") : paymentMethodLabel(t, p.method)}
                         {p.paidAt ? ` · ${formatDate(p.paidAt, locale)}` : ""}
                       </p>
                     </div>
@@ -223,7 +223,7 @@ export default async function EmployeeProfilePage({
                       {p.amountPaid > 0 || p.amountLeft === 0 ? formatTaka(p.amountPaid) : null}
                     </TableCell>
                     <TableCell className="text-muted-foreground">
-                      {p.isVirtual ? <span className="text-xs italic">{t("noRecordYet")}</span> : paymentMethodLabel(t, p.method)}
+                      {p.isVirtual ? <span className="text-xs italic">{t("noSalaryPaidYet")}</span> : paymentMethodLabel(t, p.method)}
                     </TableCell>
                     <TableCell className="font-mono text-muted-foreground">
                       {p.paidAt ? formatDate(p.paidAt, locale) : "—"}

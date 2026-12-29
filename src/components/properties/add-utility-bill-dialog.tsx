@@ -1,7 +1,7 @@
 "use client";
 
 import { unstable_rethrow } from "next/navigation";
-import { isRedirect } from "@/hooks/use-safe-submit";
+import { redirectMeansSaved } from "@/lib/action-redirect";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
 import { useEffect, useImperativeHandle, useRef, useState, useTransition, type Ref } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -51,8 +51,10 @@ type PropertyBillFields = {
 };
 
 type BillFormProps =
-  | (PropertyBillFields & { tenantBilling?: never; onDraftChange?: never; onSaved?: never; collectionRef?: never })
+  | (PropertyBillFields & { tenantBilling?: never; onDraftChange?: never; onSaved?: never; collectionRef?: never; onReceivedChange?: never })
   | { tenantBilling: { leaseId: string; month: string }; onDraftChange?: (hasDraft: boolean) => void; onSaved?: () => void;
+    // Money taken for the new bills right now, in paisa.
+    onReceivedChange?: (cents: number) => void;
     collectionRef?: Ref<{ read: (data: FormData) => FormData[] | null }> };
 
 function collectionBillData(formData: FormData) {
@@ -110,7 +112,7 @@ export function InvoiceAddUtilityBillDialog({ leaseId, month, compact = false }:
 }
 
 export function AddUtilityBillForm(props: BillFormProps) {
-  const { tenantBilling, onDraftChange, onSaved, collectionRef } = props;
+  const { tenantBilling, onDraftChange, onSaved, collectionRef, onReceivedChange } = props;
   const embedded = collectionRef != null;
   const Fields = embedded ? "div" : "form";
   const property = "propertyId" in props ? props : undefined;
@@ -218,6 +220,11 @@ export function AddUtilityBillForm(props: BillFormProps) {
   const calculatedAmount = usingUnitRate ? electricityAmountAtRate(consumption, unitRate) : "";
   const billAmount = typeDefault?.amount ?? (usingUnitRate ? calculatedAmount : draftAmount ?? "");
   const includeDraft = !!billAmount && !(queuedBills.length && amountLocked && draftAmount === "" && !draftDate && !meterReading);
+  const receivedCents = [...queuedBills.map(({ data }) => data.get("received")), includeDraft ? received : 0]
+    .reduce<number>((sum, value) => sum + (Math.round(Number(value) * 100) || 0), 0);
+  useEffect(() => {
+    onReceivedChange?.(receivedCents);
+  }, [receivedCents, onReceivedChange]);
   const invalidCalculation = usingUnitRate && (!calculatedAmount || Number(calculatedAmount) <= 0);
   useImperativeHandle(collectionRef, () => ({
     read(formData) {
@@ -297,7 +304,7 @@ export function AddUtilityBillForm(props: BillFormProps) {
             const result = await addUtilityBill(formData);
             if (result && !result.ok) toast.error(t(result.error === "billChanged" ? "invoiceBillChanged" : result.error));
           } catch (error) {
-            if (isRedirect(error)) toast.success(t("utilityBillAddedToast"));
+            if (redirectMeansSaved(error)) toast.success(t("utilityBillAddedToast"));
             unstable_rethrow(error);
             toast.error(t("formSaveFailed"));
           }

@@ -1,7 +1,7 @@
 "use server";
 
 import type { Prisma } from "@/generated/prisma/client";
-import { dhakaToday, dhakaTodayISO } from "@/lib/dhaka-time";
+import { dhakaISO, dhakaToday, dhakaTodayISO } from "@/lib/dhaka-time";
 import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
@@ -10,6 +10,10 @@ import { redirect } from "@/i18n/navigation";
 import { requireCurrentUser } from "@/lib/auth/session";
 import { findClash, stayDays, type RoomStay } from "@/lib/room-booking";
 import { assertAmounts, parseMoneyAmount, isPastOrTodayDate } from "@/lib/money-input";
+import { remainingAmount } from "@/lib/payment-progress";
+import { saveOnce } from "@/lib/save-once";
+import { readPaymentParts } from "@/lib/take-money";
+
 function str(formData: FormData, key: string) {
   const v = formData.get(key);
   return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
@@ -20,10 +24,10 @@ function parseMethod(formData: FormData, key: string) {
   return raw === "CASH" || raw === "BKASH" || raw === "NAGAD" || raw === "BANK" || raw === "BANK_CHECK" || raw === "OTHER" ? raw : null;
 }
 
-// The first booking that already has this room on any of these nights.
-async function roomClash(tx: Prisma.TransactionClient, unitId: string, from: string, to: string | null) {
+// The first booking that already has this room on any of these nights, `except` the one being changed.
+async function roomClash(tx: Prisma.TransactionClient, unitId: string, from: string, to: string | null, except?: string) {
   const stays = await tx.guestStay.findMany({
-    where: { unitId, status: { in: ["RESERVED", "CHECKED_IN"] } },
+    where: { unitId, id: { not: except }, status: { in: ["RESERVED", "CHECKED_IN"] } },
     orderBy: { checkInDate: "asc" },
     select: { unitId: true, guestName: true, checkInDate: true, checkOutDate: true, status: true },
   });
@@ -124,50 +128,48 @@ export async function createGuestStay(formData: FormData): Promise<{ clash: Room
   return redirect({ href: returnTo, locale });
 }
 
-export async function updateGuestStay(formData: FormData) {
+// The guest stays longer, leaves sooner or comes on another day: the days change and the total with
+// them. The room must be free on the new days, and the total never goes below the money already
+// taken. Nothing is said back when it was saved.
+export async function changeGuestStay(formData: FormData): Promise<{ clash: RoomStay } | { paid: number } | { closed: true }> {
   await requireCurrentUser();
   const locale = await getLocale();
-  const guestStayId = formData.get("guestStayId") as string;
-  const propertyId = formData.get("propertyId") as string;
-  if (!guestStayId) throw new Error("Missing booking id");
-
-  const guestName = str(formData, "guestName");
-  const checkInDate = str(formData, "checkInDate");
-  const ratePerNight = str(formData, "ratePerNight");
-  const totalAmount = str(formData, "totalAmount");
-  if (!guestName || !checkInDate || !ratePerNight || !totalAmount) {
-    throw new Error("Missing required booking fields");
-  }
-
-  const guestIdTypeRaw = formData.get("guestIdType");
-  const guestIdType =
-    guestIdTypeRaw === "NID" || guestIdTypeRaw === "PASSPORT" || guestIdTypeRaw === "OTHER" ? guestIdTypeRaw : null;
-  const numberOfGuestsRaw = str(formData, "numberOfGuests");
+  const guestStayId = str(formData, "guestStayId");
+  const propertyId = str(formData, "propertyId");
   const checkOutDate = str(formData, "checkOutDate");
-  assertAmounts(ratePerNight, totalAmount, str(formData, "depositAmount"));
-  if (checkOutDate && checkOutDate < checkInDate) throw new Error("Check-out is before check-in");
+  const totalAmount = str(formData, "totalAmount");
+  if (!guestStayId || !propertyId || !checkOutDate || !totalAmount) throw new Error("Missing booking fields");
+  assertAmounts(totalAmount);
 
-  await prisma.guestStay.update({
-    where: { id: guestStayId },
-    data: {
-      guestName,
-      guestPhone: str(formData, "guestPhone"),
-      guestAddress: str(formData, "guestAddress"),
-      guestIdType,
-      guestIdNumber: str(formData, "guestIdNumber"),
-      numberOfGuests: numberOfGuestsRaw ? Number(numberOfGuestsRaw) : 1,
-      checkInDate: new Date(checkInDate),
-      checkOutDate: checkOutDate ? new Date(checkOutDate) : null,
-      ratePerNight,
-      totalAmount,
-      depositAmount: str(formData, "depositAmount"),
-      notes: str(formData, "notes"),
-    },
-  });
+  const refused = await prisma.$transaction(async (tx) => {
+    const stay = await tx.guestStay.findFirst({
+      where: { id: guestStayId, status: { in: ["RESERVED", "CHECKED_IN"] }, unit: { unitType: { propertyId } } },
+      select: {
+        unitId: true, status: true, checkInDate: true,
+        transactions: { where: { type: "GUEST_STAY_PAYMENT_RECEIVED" }, select: { amount: true } },
+      },
+    });
+    // Cancelled or checked out on another screen meanwhile.
+    if (!stay) return { closed: true as const };
+    // Someone already in the room came on the day that is written.
+    const cameOn = dhakaISO(stay.checkInDate);
+    const checkInDate = stay.status === "RESERVED" ? str(formData, "checkInDate") ?? cameOn : cameOn;
+    if (checkOutDate < checkInDate) throw new Error("Check-out is before check-in");
+    const taken = await roomClash(tx, stay.unitId, checkInDate, checkOutDate, guestStayId);
+    if (taken) return { clash: taken };
+    const paid = stay.transactions.reduce((sum, row) => sum + Math.round(Number(row.amount) * 100), 0) / 100;
+    if (Number(totalAmount) < paid) return { paid };
+    await tx.guestStay.update({
+      where: { id: guestStayId },
+      data: { checkInDate: new Date(checkInDate), checkOutDate: new Date(checkOutDate), totalAmount },
+    });
+    return null;
+  }, { isolationLevel: "Serializable" });
+  if (refused) return refused;
 
   const returnTo = str(formData, "returnTo") ?? `/properties/${propertyId}`;
   revalidatePath(returnTo);
-  redirect({ href: returnTo, locale });
+  return redirect({ href: returnTo, locale });
 }
 
 // Check-in, cancel and no-show. The last two also give back what they choose of the deposit held, as
@@ -230,7 +232,7 @@ export async function updateGuestStayStatus(formData: FormData): Promise<{ guest
 // returning the guest's own deposit isn't a company cost. Partial refund is
 // legitimate (damage deduction), so the amount is editable.
 export async function checkOutGuestStay(formData: FormData) {
-  await requireCurrentUser();
+  const user = await requireCurrentUser();
   const locale = await getLocale();
   const guestStayId = formData.get("guestStayId") as string;
   const propertyId = formData.get("propertyId") as string;
@@ -257,6 +259,7 @@ export async function checkOutGuestStay(formData: FormData) {
     if (refundAmount > 0) {
       await tx.transaction.create({
         data: {
+          recordedByUserId: user.id,
           propertyId,
           type: "GUEST_DEPOSIT_REFUND",
           direction: "OUTGOING",
@@ -276,8 +279,9 @@ export async function checkOutGuestStay(formData: FormData) {
 
 // Records money actually received for the stay — separate, repeatable action
 // (booking → collect now or later, same "add then pay" shape as utility
-// bills), rather than bundled into createGuestStay.
-export async function recordGuestStayPayment(formData: FormData) {
+// bills), rather than bundled into createGuestStay. Never more than the booking still owes: `left`
+// comes back when someone else took money meanwhile.
+export async function recordGuestStayPayment(formData: FormData): Promise<{ left: number }> {
   const user = await requireCurrentUser();
   const locale = await getLocale();
   const guestStayId = formData.get("guestStayId") as string;
@@ -288,27 +292,42 @@ export async function recordGuestStayPayment(formData: FormData) {
   if (!amountRaw) throw new Error("Missing amount");
   const amount = parseMoneyAmount(amountRaw);
   if (!amount) throw new Error("Invalid guest payment amount");
-  const method = parseMethod(formData, "method");
+  const parts = readPaymentParts(str(formData, "payments"), Math.round(Number(amount) * 100));
+  if (!parts) throw new Error("Invalid guest payment methods");
   const dateStr = str(formData, "date");
   if (dateStr && !isPastOrTodayDate(dateStr)) throw new Error("Invalid guest payment date");
-  if (!await prisma.guestStay.findFirst({ where: { id: guestStayId, unit: { unitType: { propertyId } } }, select: { id: true } })) {
-    throw new Error("Booking does not belong to this property");
-  }
 
-  await prisma.transaction.create({
-    data: {
-      recordedByUserId: user.id,
-      propertyId,
-      type: "GUEST_STAY_PAYMENT_RECEIVED",
-      direction: "INCOMING",
-      amount,
-      method,
-      guestStayId,
-      date: dateStr ? new Date(dateStr) : dhakaToday(),
-    },
+  // Set inside the transaction below; the cast stops TypeScript from narrowing it to null.
+  let left = null as number | null;
+  await saveOnce(str(formData, "requestId"), user.id, async (tx, entry) => {
+    left = null;
+    const stay = await tx.guestStay.findFirst({
+      where: { id: guestStayId, unit: { unitType: { propertyId } } },
+      select: { totalAmount: true, transactions: { where: { type: "GUEST_STAY_PAYMENT_RECEIVED" }, select: { amount: true } } },
+    });
+    if (!stay) throw new Error("Booking does not belong to this property");
+    const owed = remainingAmount(Number(stay.totalAmount), stay.transactions.reduce((sum, row) => sum + Number(row.amount), 0));
+    if (Number(amount) > owed) {
+      left = owed;
+      return;
+    }
+    for (const part of parts) await tx.transaction.create({
+      data: {
+        ...entry,
+        propertyId,
+        type: "GUEST_STAY_PAYMENT_RECEIVED",
+        direction: "INCOMING",
+        amount: part.amountCents / 100,
+        method: part.method,
+        notes: part.reference,
+        guestStayId,
+        date: dateStr ? new Date(dateStr) : dhakaToday(),
+      },
+    });
   });
+  if (left != null) return { left };
 
   const returnTo = str(formData, "returnTo") ?? "/guest-stays";
   revalidatePath(returnTo);
-  redirect({ href: returnTo, locale });
+  return redirect({ href: returnTo, locale });
 }

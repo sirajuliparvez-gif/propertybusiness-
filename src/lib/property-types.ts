@@ -20,10 +20,28 @@ export type PropertyTypeKey = (typeof PROPERTY_TYPE_KEYS)[number];
 // The `type` column stores a translated label (not a stable key), so this
 // checks against both locales' "hotel" label directly rather than needing
 // the current UI locale to match whatever locale the property was created in.
-const HOTEL_TYPE_LABELS = ["হোটেল", "Hotel"];
+const TYPE_LABELS: Record<PropertyTypeKey, string[]> = {
+  apartment: ["আপার্টমেন্ট", "Apartment"],
+  market: ["মার্কেট", "Market"],
+  hotel: ["হোটেল", "Hotel"],
+  house: ["বাড়ি", "House"],
+  office: ["অফিস স্পেস", "Office Space"],
+  shop: ["দোকান", "Shop"],
+};
+
+export function propertyTypeKey(type: string | null | undefined): PropertyTypeKey | undefined {
+  const label = type?.trim().normalize("NFC");
+  return label ? PROPERTY_TYPE_KEYS.find((key) => TYPE_LABELS[key].some((known) => known.normalize("NFC") === label)) : undefined;
+}
 
 export function isHotelType(type: string | null | undefined) {
-  return !!type && HOTEL_TYPE_LABELS.includes(type);
+  return propertyTypeKey(type) === "hotel";
+}
+
+// The type in the language being read now, whichever one it was saved in.
+export function propertyTypeLabel(t: (key: string) => string, type: string | null | undefined) {
+  const key = propertyTypeKey(type);
+  return key ? t(`typeOption_${key}`) : type;
 }
 
 export const TYPE_ICONS: Record<PropertyTypeKey, typeof Building2> = {
@@ -35,13 +53,7 @@ export const TYPE_ICONS: Record<PropertyTypeKey, typeof Building2> = {
   shop: ShoppingBag,
 };
 
-// Reverse-lookup from a stored (translated) type label back to its icon —
-// `t` must be the caller's own `useTranslations("Properties")` (or
-// `getTranslations` on the server) instance so this matches regardless of
-// which locale the property was created in vs. the locale currently being
-// viewed.
-export function getTypeIcon(t: (key: string) => string, type: string | null | undefined) {
-  if (!type) return Building2;
-  const key = PROPERTY_TYPE_KEYS.find((k) => t(`typeOption_${k}`) === type);
+export function getTypeIcon(type: string | null | undefined) {
+  const key = propertyTypeKey(type);
   return key ? TYPE_ICONS[key] : Building2;
 }

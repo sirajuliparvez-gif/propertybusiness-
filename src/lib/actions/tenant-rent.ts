@@ -26,6 +26,8 @@ import { reversedPaymentState } from "@/lib/payment-reversal";
 import { isValidTransactionDate } from "@/lib/transaction-edit";
 import { isPastOrTodayDate } from "@/lib/money-input";
 import { withRentActionFeedback } from "@/lib/rent-action-feedback";
+import { saveOnce } from "@/lib/save-once";
+import { readPaymentParts, splitByPart, type PaymentPart } from "@/lib/take-money";
 import { allocateInvoicePayment, invoicePaymentSnapshot, reconcileInvoiceAllocation, type InvoicePaymentLine, type ReceiptCheckLine } from "@/lib/invoice-payment";
 import { tenantUtilityArrearsWhere } from "@/lib/tenant-utility-arrears";
 import { limitToPrintedBill, type RentBillPrintRow } from "@/lib/rent-bill-print";
@@ -584,7 +586,7 @@ export async function deleteTenantRentPayment(formData: FormData): Promise<RentP
 // (tenantLeaseId, month), no nullable column involved, so upsert is safe here
 // (unlike OwnerRentPayment's unitId-nullable case elsewhere in this codebase).
 export async function recordTenantRentPayment(formData: FormData) {
-  await requireCurrentUser();
+  const user = await requireCurrentUser();
   const locale = await getLocale();
   const propertyId = formData.get("propertyId") as string;
   const tenantLeaseId = formData.get("tenantLeaseId") as string;
@@ -599,16 +601,11 @@ export async function recordTenantRentPayment(formData: FormData) {
   const paidDate = new Date(dateStr);
   const mode = formData.get("mode") === "downpaymentAdjustment" ? "downpaymentAdjustment" : "cash";
 
-  const methodRaw = formData.get("method");
-  const method =
-    methodRaw === "CASH" ||
-    methodRaw === "BKASH" ||
-    methodRaw === "NAGAD" ||
-    methodRaw === "BANK" ||
-    methodRaw === "BANK_CHECK" ||
-    methodRaw === "OTHER"
-      ? methodRaw
-      : null;
+  // Money comes in one way or several; taking from the advance moves no money.
+  const parts = mode === "cash" ? readPaymentParts(str(formData, "payments"), Math.round(amount * 100)) : [];
+  if (!parts || !Number.isFinite(amount) || amount <= 0) return { ok: false as const, reason: "invalid" as const };
+  const requestId = str(formData, "receiptRequestId");
+  if (!validReceiptRequestId(requestId)) return { ok: false as const, reason: "invalid" as const };
 
   const lease = await prisma.tenantLease.findUnique({
     where: { id: tenantLeaseId },
@@ -631,7 +628,11 @@ export async function recordTenantRentPayment(formData: FormData) {
   const dueAmount = rentTermsDueAmount(resolveRentTermsForMonth(leaseFallbackTerms(lease), rates, month));
   const [monthYear, monthNumber] = month.split("-").map(Number);
 
-  const recorded = await prisma.$transaction(async (tx) => {
+  let recorded = true;
+  await saveOnce(requestId, user.id, async (tx, entry) => {
+    recorded = true;
+    // Taking from the advance writes no Transaction, so its own row carries the form's id.
+    if (requestId && await tx.downpaymentAdjustment.findUnique({ where: { id: requestId }, select: { id: true } })) return;
     // A second payment toward the same month ADDS to what's already paid (and
     // a fully settled month refuses more) — overwriting paidAmount while still
     // writing a fresh Transaction double-counted income and left the rent row
@@ -644,7 +645,10 @@ export async function recordTenantRentPayment(formData: FormData) {
     // A stale/double-submitted form must not crash after the first request
     // already committed the payment. Treat it as an idempotent no-op; no
     // second Transaction or downpayment adjustment is written.
-    if (existing && isRentPaymentSettled(Number(existing.dueAmount), alreadyPaid)) return false;
+    if (existing && isRentPaymentSettled(Number(existing.dueAmount), alreadyPaid)) {
+      recorded = false;
+      return;
+    }
     const monthDueAmount = existing ? Number(existing.dueAmount) : dueAmount;
     const { totalPaid, status } = applyRentInstallment({
       dueAmount: monthDueAmount,
@@ -672,6 +676,7 @@ export async function recordTenantRentPayment(formData: FormData) {
     if (mode === "downpaymentAdjustment") {
       await tx.downpaymentAdjustment.create({
         data: {
+          id: entry.paymentReceiptId,
           tenantLeaseId,
           rentPaymentId: rentPayment.id,
           amountAdjusted: amount,
@@ -684,21 +689,22 @@ export async function recordTenantRentPayment(formData: FormData) {
       });
       if (taken.count !== 1) throw new Error("Adjustment amount exceeds available downpayment balance");
     } else {
-      await tx.transaction.create({
+      for (const part of parts) await tx.transaction.create({
         data: {
+          ...entry,
           propertyId,
           type: "RENT_RECEIVED_FROM_TENANT",
           direction: "INCOMING",
-          amount,
-          method,
+          amount: part.amountCents / 100,
+          method: part.method,
+          notes: part.reference,
           tenantLeaseId,
           rentPaymentId: rentPayment.id,
           date: paidDate,
         },
       });
     }
-    return true;
-  }, { isolationLevel: "Serializable" });
+  });
 
   // Reachable from both the per-property page and the cross-property global
   // Tenants page — each redirects back to wherever it was submitted from.
@@ -798,16 +804,10 @@ export async function recordOverdueRentPayment(formData: FormData) {
   }
 
   const paidDate = new Date(dateStr);
-  const methodRaw = formData.get("method");
-  const method =
-    methodRaw === "CASH" ||
-    methodRaw === "BKASH" ||
-    methodRaw === "NAGAD" ||
-    methodRaw === "BANK" ||
-    methodRaw === "BANK_CHECK" ||
-    methodRaw === "OTHER"
-      ? methodRaw
-      : null;
+  // How the money came: one way or several, adding up to rent and chosen bills together.
+  const parts = readPaymentParts(str(formData, "payments"),
+    receivedCents + [...utilityPayments.values()].reduce((sum, amount) => sum + Math.round(amount * 100), 0));
+  if (!parts) return { ok: false as const, reason: "invalid" as const };
 
   const requestId = str(formData, "receiptRequestId");
   if (!validReceiptRequestId(requestId)) return { ok: false as const, reason: "invalid" as const };
@@ -958,6 +958,13 @@ export async function recordOverdueRentPayment(formData: FormData) {
         !invoiceMonth && bill.amount.minus(bill.paidAmount).lt(utilityPayments.get(bill.id)!)
       )) return false;
 
+      // The ways of paying are shared out over the charges in the order they are written below.
+      const pieces = splitByPart([
+        ...allocations.map(({ month, amount }) => ({ key: month, amountCents: Math.round(amount * 100) })),
+        ...advanceRows.map(({ month, amountCents }) => ({ key: `advance:${month}`, amountCents })),
+        ...utilityBills.map(({ id }) => ({ key: id, amountCents: Math.round(utilityPayments.get(id)! * 100) })),
+      ], parts);
+      const paidBy = new Map([...pieces].map(([charge, ways]) => [charge.key, ways]));
       const entriesByMonth = new Map(entries.map((entry) => [entry.month, entry]));
       for (const allocation of allocations) {
         const entry = entriesByMonth.get(allocation.month)!;
@@ -976,10 +983,10 @@ export async function recordOverdueRentPayment(formData: FormData) {
                 dueAmount: entry.dueAmount, paidAmount, status, paidAt: paidDate,
               },
             });
-        await tx.transaction.create({
+        for (const part of paidBy.get(allocation.month)!) await tx.transaction.create({
           data: {
             propertyId, type: "RENT_RECEIVED_FROM_TENANT", direction: "INCOMING",
-            amount: allocation.amount, method, tenantLeaseId, rentPaymentId: rentPayment.id,
+            amount: part.amountCents / 100, method: part.method, notes: part.reference, tenantLeaseId, rentPaymentId: rentPayment.id,
             date: paidDate, recordedByUserId: user.id, paymentReceiptId,
           },
         });
@@ -998,10 +1005,10 @@ export async function recordOverdueRentPayment(formData: FormData) {
                 dueAmount: dueCents / 100, paidAmount: amount, paidAt: paidDate, status,
               },
             });
-        await tx.transaction.create({
+        for (const part of paidBy.get(`advance:${month}`)!) await tx.transaction.create({
           data: {
             propertyId, type: "RENT_RECEIVED_FROM_TENANT", direction: "INCOMING",
-            amount, method, tenantLeaseId, rentPaymentId: rentPayment.id,
+            amount: part.amountCents / 100, method: part.method, notes: part.reference, tenantLeaseId, rentPaymentId: rentPayment.id,
             date: paidDate, recordedByUserId: user.id, paymentReceiptId,
           },
         });
@@ -1015,11 +1022,11 @@ export async function recordOverdueRentPayment(formData: FormData) {
           where: { id: bill.id },
           data: { paidAmount, status: paidAmount.eq(bill.amount) ? "PAID" : "PARTIAL" },
         });
-        await tx.transaction.create({
+        for (const part of paidBy.get(bill.id)!) await tx.transaction.create({
           data: {
             propertyId, unitId: lease.unitId, tenantLeaseId, utilityBillId: bill.id,
             type: "UTILITY_REIMBURSEMENT_FROM_TENANT", direction: "INCOMING",
-            amount, method, date: paidDate, recordedByUserId: user.id, paymentReceiptId,
+            amount: part.amountCents / 100, method: part.method, notes: part.reference, date: paidDate, recordedByUserId: user.id, paymentReceiptId,
           },
         });
       }
@@ -1115,11 +1122,6 @@ export async function recordMultiMonthRentPayment(formData: FormData, newBills: 
   const duplicate = { ok: false, reason: "utility", error: "utilityBillDuplicateMonth" } as const;
   if (!propertyId || !tenantLeaseId || !date || !isValidTransactionDate(date) || date > today) return invalid;
 
-  const methodRaw = str(formData, "method");
-  const method =
-    methodRaw === "CASH" || methodRaw === "BKASH" || methodRaw === "NAGAD" ||
-    methodRaw === "BANK" || methodRaw === "BANK_CHECK" || methodRaw === "OTHER" ? methodRaw : null;
-
   const requested = readCollectionPayments(str(formData, "multiMonthPayments"), "month");
   const utilities = readCollectionPayments(str(formData, "multiMonthUtilities") ?? "[]", "id");
   const billingMonth = str(formData, "billingMonth");
@@ -1133,6 +1135,12 @@ export async function recordMultiMonthRentPayment(formData: FormData, newBills: 
   });
   if (newUtilityPayments.some((cents) => !Number.isSafeInteger(cents)) ||
       (!requested.size && !utilities.size && !newUtilityPayments.some((cents) => cents > 0))) return invalid;
+
+  // How the money came: one way or several, shared out over the charges in the order written below.
+  const totalCents = [...requested.values(), ...utilities.values()].reduce((sum, row) => sum + row.amountCents, 0)
+    + newUtilityPayments.reduce((sum, cents) => sum + cents, 0);
+  const parts = readPaymentParts(str(formData, "payments"), totalCents);
+  if (!parts) return invalid;
 
   const paidDate = new Date(date);
   const requestId = str(formData, "receiptRequestId");
@@ -1174,7 +1182,11 @@ export async function recordMultiMonthRentPayment(formData: FormData, newBills: 
           utilityBills.some((bill) =>
             Math.round(Number(bill.amount.minus(bill.paidAmount)) * 100) !== utilities.get(bill.id)?.remainingCents
           )) return false;
-      for (const { month, payment, amountCents, remainingCents, dueCents } of selected) {
+      const newCharges = newUtilityPayments.map((amountCents) => ({ amountCents }));
+      const billCharges = utilityBills.map((bill) => ({ bill, amountCents: utilities.get(bill.id)!.amountCents }));
+      const pieces: Map<object, PaymentPart[]> = splitByPart<{ amountCents: number }>([...selected, ...billCharges, ...newCharges], parts);
+      for (const charge of selected) {
+        const { month, payment, amountCents, remainingCents, dueCents } = charge;
         const amount = amountCents / 100;
         const status = amountCents === remainingCents ? "PAID" : "PARTIAL";
         const rentPayment = payment
@@ -1188,14 +1200,15 @@ export async function recordMultiMonthRentPayment(formData: FormData, newBills: 
                 dueAmount: dueCents / 100, paidAmount: amount, paidAt: paidDate, status,
               },
             });
-        await tx.transaction.create({
+        for (const part of pieces.get(charge)!) await tx.transaction.create({
           data: {
-            propertyId, tenantLeaseId, rentPaymentId: rentPayment.id, amount, method,
+            propertyId, tenantLeaseId, rentPaymentId: rentPayment.id, amount: part.amountCents / 100, method: part.method, notes: part.reference,
             type: "RENT_RECEIVED_FROM_TENANT", direction: "INCOMING", date: paidDate, recordedByUserId: user.id, paymentReceiptId,
           },
         });
       }
-      for (const bill of utilityBills) {
+      for (const charge of billCharges) {
+        const { bill } = charge;
         const { amountCents, remainingCents } = utilities.get(bill.id)!;
         const amount = amountCents / 100;
         const settled = amountCents === remainingCents;
@@ -1206,9 +1219,9 @@ export async function recordMultiMonthRentPayment(formData: FormData, newBills: 
             status: settled ? "PAID" : "PARTIAL",
           },
         });
-        await tx.transaction.create({
+        for (const part of pieces.get(charge)!) await tx.transaction.create({
           data: {
-            propertyId, unitId: lease.unitId, tenantLeaseId, utilityBillId: bill.id, amount, method,
+            propertyId, unitId: lease.unitId, tenantLeaseId, utilityBillId: bill.id, amount: part.amountCents / 100, method: part.method, notes: part.reference,
             type: "UTILITY_REIMBURSEMENT_FROM_TENANT", direction: "INCOMING", date: paidDate, recordedByUserId: user.id, paymentReceiptId,
           },
         });
@@ -1223,15 +1236,14 @@ export async function recordMultiMonthRentPayment(formData: FormData, newBills: 
             status: !paidCents ? "UNPAID" : paidAmount === Number(row.amount) ? "PAID" : "PARTIAL",
           },
         });
-        if (paidCents) {
-          await tx.transaction.create({
-            data: {
-              propertyId, unitId: lease.unitId, tenantLeaseId, utilityBillId: bill.id, amount: paidAmount, method,
-              type: "UTILITY_REIMBURSEMENT_FROM_TENANT", direction: "INCOMING", date: paidDate,
-              recordedByUserId: user.id, paymentReceiptId,
-            },
-          });
-        }
+        for (const part of pieces.get(newCharges[index])!) await tx.transaction.create({
+          data: {
+            propertyId, unitId: lease.unitId, tenantLeaseId, utilityBillId: bill.id,
+            amount: part.amountCents / 100, method: part.method, notes: part.reference,
+            type: "UTILITY_REIMBURSEMENT_FROM_TENANT", direction: "INCOMING", date: paidDate,
+            recordedByUserId: user.id, paymentReceiptId,
+          },
+        });
       }
       return true;
     }, { isolationLevel: "Serializable" });
@@ -1261,8 +1273,6 @@ export async function recordMultiMonthRentPayment(formData: FormData, newBills: 
       locale,
     });
   }
-  const totalCents = [...requested.values(), ...utilities.values()].reduce((sum, row) => sum + row.amountCents, 0)
-    + newUtilityPayments.reduce((sum, cents) => sum + cents, 0);
   const feedback = utilities.size || newBills.length || str(formData, "collectionMode") === "single" ? "invoicePaid" : "multiMonth";
   redirect({ href: withRentActionFeedback(returnTo, feedback, { count: requested.size, amount: totalCents / 100 }), locale });
 }
@@ -1278,7 +1288,7 @@ export async function recordMultiMonthRentPayment(formData: FormData, newBills: 
 // already decoupled from this — lump-sum-in, monthly-out (or vice versa)
 // just falls out naturally with no extra code.
 export async function recordAdvanceRentPayment(formData: FormData) {
-  await requireCurrentUser();
+  const user = await requireCurrentUser();
   const locale = await getLocale();
   const propertyId = formData.get("propertyId") as string;
   const tenantLeaseId = formData.get("tenantLeaseId") as string;
@@ -1296,16 +1306,8 @@ export async function recordAdvanceRentPayment(formData: FormData) {
   if (!isPastOrTodayDate(dateStr)) throw new Error("Invalid payment date");
   const paidDate = new Date(dateStr);
 
-  const methodRaw = formData.get("method");
-  const method =
-    methodRaw === "CASH" ||
-    methodRaw === "BKASH" ||
-    methodRaw === "NAGAD" ||
-    methodRaw === "BANK" ||
-    methodRaw === "BANK_CHECK" ||
-    methodRaw === "OTHER"
-      ? methodRaw
-      : null;
+  const requestId = str(formData, "receiptRequestId");
+  if (!validReceiptRequestId(requestId)) return { ok: false as const, reason: "changed" as const };
 
   const lease = await prisma.tenantLease.findUnique({
     where: { id: tenantLeaseId },
@@ -1320,61 +1322,52 @@ export async function recordAdvanceRentPayment(formData: FormData) {
   const advanceRates = numericRentRates(lease.rentRates);
   const months = Array.from({ length: monthsCount }, (_, i) => addMonthsToMonthStr(startMonth, i));
 
-  const recordedAmount = await prisma.$transaction(async (tx) => {
-    let totalRecorded = 0;
-    for (const month of months) {
-      const configuredDueAmount = rentTermsDueAmount(
-        resolveRentTermsForMonth(leaseFallbackTerms(lease), advanceRates, month)
-      );
-      const [year, monthIndex] = month.split("-").map(Number);
-      const monthDueDate = new Date(year, monthIndex - 1, RENT_DUE_DAY);
-
-      // Months that are already (partly) paid only take the remaining gap —
-      // re-collecting the full amount would double-count the income.
-      const existing = await tx.rentPayment.findUnique({
-        where: { tenantLeaseId_month: { tenantLeaseId, month } },
-        select: { paidAmount: true, dueAmount: true },
-      });
-      const dueAmount = existing ? Number(existing.dueAmount) : configuredDueAmount;
-      const payNow = dueAmount - (existing ? Number(existing.paidAmount) : 0);
-      if (payNow <= 0) continue;
-
+  let recordedCents = 0;
+  let mismatch = false;
+  await saveOnce(requestId, user.id, async (tx, entry) => {
+    const recorded = new Map((await tx.rentPayment.findMany({
+      where: { tenantLeaseId, month: { in: months } }, select: { month: true, dueAmount: true, paidAmount: true },
+    })).map((payment) => [payment.month, payment]));
+    // Months that are already (partly) paid only take the remaining gap —
+    // re-collecting the full amount would double-count the income.
+    const charges = months.flatMap((month) => {
+      const existing = recorded.get(month);
+      const dueAmount = existing ? Number(existing.dueAmount)
+        : rentTermsDueAmount(resolveRentTermsForMonth(leaseFallbackTerms(lease), advanceRates, month));
+      const amountCents = Math.round((dueAmount - Number(existing?.paidAmount ?? 0)) * 100);
+      return amountCents > 0 ? [{ month, dueAmount, amountCents }] : [];
+    });
+    recordedCents = charges.reduce((sum, charge) => sum + charge.amountCents, 0);
+    // The ways of paying must make up exactly what these months still owe.
+    const parts = readPaymentParts(str(formData, "payments"), recordedCents);
+    mismatch = !parts;
+    if (!parts) return;
+    const pieces = splitByPart(charges, parts);
+    for (const charge of charges) {
+      const { month, dueAmount } = charge;
       const rentPayment = await tx.rentPayment.upsert({
         where: { tenantLeaseId_month: { tenantLeaseId, month } },
         update: { dueAmount, paidAmount: dueAmount, status: "PAID", paidAt: paidDate },
         create: {
-          tenantLeaseId,
-          month,
-          dueDate: monthDueDate,
-          dueAmount,
-          paidAmount: dueAmount,
-          status: "PAID",
-          paidAt: paidDate,
+          tenantLeaseId, month, dueDate: paymentMonthDueDate(month, RENT_DUE_DAY),
+          dueAmount, paidAmount: dueAmount, status: "PAID", paidAt: paidDate,
         },
       });
-
-      await tx.transaction.create({
+      for (const part of pieces.get(charge)!) await tx.transaction.create({
         data: {
-          propertyId,
-          type: "RENT_RECEIVED_FROM_TENANT",
-          direction: "INCOMING",
-          amount: payNow,
-          method,
-          tenantLeaseId,
-          rentPaymentId: rentPayment.id,
-          date: paidDate,
-          notes: str(formData, "notes"),
+          ...entry, propertyId, type: "RENT_RECEIVED_FROM_TENANT", direction: "INCOMING",
+          amount: part.amountCents / 100, method: part.method, tenantLeaseId, rentPaymentId: rentPayment.id, date: paidDate,
+          notes: [str(formData, "notes"), part.reference].filter(Boolean).join(" · ") || null,
         },
       });
-      totalRecorded += payNow;
     }
-    return totalRecorded;
-  }, { isolationLevel: "Serializable" });
+  });
+  if (mismatch) return { ok: false as const, reason: "changed" as const };
 
   const returnTo = str(formData, "returnTo") ?? `/properties/${propertyId}`;
   revalidateLocalizedPath(locale, returnTo);
   redirect({
-    href: withRentActionFeedback(returnTo, "advance", { amount: recordedAmount, count: monthsCount }),
+    href: withRentActionFeedback(returnTo, "advance", { amount: recordedCents / 100, count: monthsCount }),
     locale,
   });
 }

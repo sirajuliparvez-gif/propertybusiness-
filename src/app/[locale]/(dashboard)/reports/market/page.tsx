@@ -8,7 +8,7 @@ import { ReportPrintMetadata } from "@/components/properties/report-print-metada
 import styles from "@/components/properties/financial-report.module.css";
 import { getMonthlyMarketReport } from "@/lib/monthly-market-report-data";
 import { formatDate, formatTaka, monthLabel } from "@/lib/format";
-import { transactionTypeLabels } from "@/lib/transaction-type-labels";
+import { transactionLabel } from "@/lib/transaction-type-labels";
 
 const money = (amount: number) => formatTaka(amount, 2);
 const utilityTypes = [
@@ -47,8 +47,9 @@ export default async function MonthlyMarketReportPage({
   ) ?? [];
   const utilityCosts = { ELECTRICITY: 0, WATER: 0, GAS: 0, WASTE: 0, SECURITY: 0, OTHER: 0 };
   for (const entry of utilities) {
-    const type = entry.utilityBill?.type ?? "OTHER";
-    utilityCosts[type === "SERVICE_TAX" ? "OTHER" : type] += Math.round(entry.outgoing * 100);
+    // A bill paid straight to the utility office has no bill of its own, only its kind.
+    const type = entry.utilityBill?.type ?? entry.expenseCategory ?? "OTHER";
+    utilityCosts[type in utilityCosts ? type as keyof typeof utilityCosts : "OTHER"] += Math.round(entry.outgoing * 100);
   }
   const utilityCents = Object.values(utilityCosts).reduce((sum, amount) => sum + amount, 0);
   const salaryCents = salaries.reduce((sum, entry) => sum + Math.round(entry.outgoing * 100), 0);
@@ -275,7 +276,7 @@ export default async function MonthlyMarketReportPage({
                     <tr key={entry.id} className={styles.tenant}>
                       <td className="whitespace-nowrap">{formatDate(entry.date, locale)}</td>
                       <th scope="row" className={`${styles.name} break-words text-left`}>
-                        {t(entry.utilityBill?.type === "SERVICE_TAX" ? "utilityTypeServiceTax" : transactionTypeLabels[entry.type] ?? "expenseTypeOther")}
+                        {transactionLabel(t, { ...entry, billType: entry.utilityBill?.type })}
                         {entry.detail && <span className={styles.billDetail}>{entry.detail}</span>}
                       </th>
                       <td className={`${styles.number} ${styles.collected}`}>{entry.direction === "INCOMING" ? money(entry.incoming) : "—"}</td>

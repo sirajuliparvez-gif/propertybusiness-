@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
-import { PROPERTY_TYPE_KEYS, TYPE_ICONS } from "@/lib/property-types";
+import { PROPERTY_TYPE_KEYS, TYPE_ICONS, propertyTypeKey } from "@/lib/property-types";
 
 export function PropertyTypePicker({
   value,
@@ -18,7 +18,7 @@ export function PropertyTypePicker({
       {PROPERTY_TYPE_KEYS.map((key) => {
         const Icon = TYPE_ICONS[key];
         const label = t(`typeOption_${key}`);
-        const active = value === label;
+        const active = propertyTypeKey(value) === key;
         return (
           <button
             key={key}

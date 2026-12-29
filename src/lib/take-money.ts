@@ -28,6 +28,7 @@ export function placeExtra(extraCents: number, unticked: TakeLine[], advance: Ta
 // Money that came in more than one way (part bank, part cash, part bKash) on one receipt.
 export const INCOMING_METHODS = ["CASH", "BKASH", "NAGAD", "BANK", "BANK_CHECK", "OTHER"] as const;
 export type IncomingMethod = (typeof INCOMING_METHODS)[number];
+export const isPaymentMethod = (value: unknown): value is IncomingMethod => (INCOMING_METHODS as readonly unknown[]).includes(value);
 // `reference`: a bKash TrxID, a cheque or a bank slip number.
 export type PaymentPart = { method: IncomingMethod; reference: string | null; amountCents: number };
 export const REFERENCE_MAX = 60;

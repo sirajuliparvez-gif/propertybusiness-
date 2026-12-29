@@ -6,11 +6,15 @@ import { prisma } from "@/lib/prisma";
 import { isPastOrTodayDate } from "@/lib/money-input";
 import { localizedMutationPaths } from "@/lib/localized-revalidation";
 import {
+  isDeletableByHand,
   isDirectlyEditableTransactionType,
 } from "@/lib/transaction-edit";
 
+import { readExpenseCategory } from "@/lib/expense-category";
 import { requireCurrentUser, requireAdmin } from "@/lib/auth/session";
 import { recordAudit } from "@/lib/audit";
+// What the form posts as the place of an expense that belongs to no market.
+const OFFICE = "COMPANY";
 const PAYMENT_METHODS = ["CASH", "BKASH", "NAGAD", "BANK", "BANK_CHECK", "OTHER"] as const;
 
 export type TransactionEditErrorCode =
@@ -62,12 +66,14 @@ export async function updateManualTransaction(
     where: { id: transactionId },
     select: {
       type: true,
+      expenseCategory: true,
       direction: true,
       amount: true,
       date: true,
       notes: true,
       method: true,
       propertyId: true,
+      unitId: true,
       rentPaymentId: true,
       payrollRecordId: true,
       utilityBillId: true,
@@ -94,6 +100,24 @@ export async function updateManualTransaction(
   const methodRaw = str(formData, "method");
   const method = PAYMENT_METHODS.find((candidate) => candidate === methodRaw) ?? null;
 
+  // What kind of expense it was. Nothing chosen leaves an older entry as it is.
+  const categoryRaw = str(formData, "expenseCategory");
+  const kind = categoryRaw ? readExpenseCategory(categoryRaw, str(formData, "ownCategory")) : null;
+  if (categoryRaw && !kind) return { ok: false, error: "missingFields" };
+
+  // The market it belongs to, or none (office). Moved to another place, it leaves its shop behind.
+  const place = formData.has("place") ? str(formData, "place") : existing.propertyId ?? OFFICE;
+  const propertyId = place === OFFICE ? null : place;
+  if (!place || (propertyId && propertyId !== existing.propertyId &&
+      !await prisma.property.findFirst({ where: { id: propertyId, deletedAt: null }, select: { id: true } }))) {
+    return { ok: false, error: "missingFields" };
+  }
+  const change = {
+    amount: amountRaw, date: new Date(dateRaw), method, notes, propertyId,
+    unitId: propertyId === existing.propertyId ? existing.unitId : null,
+    ...(kind ? { type: kind.type, expenseCategory: kind.category } : {}),
+  };
+
   // The expense's bill must still add up. A one-line bill follows the new amount and note;
   // a bill of several lines cannot be split by guessing, so its amount stays as the lines say.
   const voucher = existing.expenseVoucher;
@@ -106,7 +130,7 @@ export async function updateManualTransaction(
   await prisma.$transaction(async (tx) => {
     await tx.transaction.update({
       where: { id: transactionId },
-      data: { amount: amountRaw, date: new Date(dateRaw), method, notes },
+      data: change,
     });
     if (singleLine && (amountChanged || singleLine.description === existing.notes)) {
       await tx.expenseVoucherItem.update({
@@ -124,15 +148,13 @@ export async function updateManualTransaction(
     entityId: transactionId,
     propertyId: existing.propertyId,
     summary: `${existing.type}: ৳${existing.amount} -> ৳${amountRaw}`,
-    details: { before: { ...existing, expenseVoucher: undefined }, after: { amount: amountRaw, date: dateRaw, method, notes } },
+    details: { before: { ...existing, expenseVoucher: undefined }, after: { ...change, date: dateRaw } },
   });
 
   for (const path of localizedMutationPaths(locale, "/transactions")) {
     revalidatePath(path);
   }
-  if (existing.propertyId) {
-    revalidatePath(`/${locale}/properties/${existing.propertyId}`);
-  }
+  for (const id of new Set([existing.propertyId, propertyId])) if (id) revalidatePath(`/${locale}/properties/${id}`);
 
   return { ok: true };
 }
@@ -154,6 +176,8 @@ export async function deleteManualTransaction(
       date: true,
       notes: true,
       method: true,
+      expenseCategory: true,
+      billMonth: true,
       propertyId: true,
       rentPaymentId: true,
       payrollRecordId: true,
@@ -173,7 +197,7 @@ export async function deleteManualTransaction(
       existing.tenantLeaseId ||
       existing.guestStayId
   );
-  if (!isDirectlyEditableTransactionType(existing.type) || hasSourceRecord) {
+  if (!isDeletableByHand(existing.type) || hasSourceRecord) {
     return { ok: false, error: "notEditable" };
   }
 
@@ -187,7 +211,7 @@ export async function deleteManualTransaction(
     details: existing,
   });
 
-  for (const path of localizedMutationPaths(locale, "/transactions")) {
+  for (const path of [...localizedMutationPaths(locale, "/transactions"), `/${locale}/utility-bills/office`]) {
     revalidatePath(path);
   }
   if (existing.propertyId) {

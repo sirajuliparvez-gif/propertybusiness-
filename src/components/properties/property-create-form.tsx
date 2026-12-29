@@ -36,7 +36,7 @@ export function PropertyCreateForm({ owners }: { owners: { id: string; name: str
   const [sizeValue, setSizeValue] = useState("");
   const [sizeUnit, setSizeUnit] = useState("sqft");
   const [rentMode, setRentMode] = useState<"perUnit" | "fixed">("perUnit");
-  const [downpaymentMethod, setDownpaymentMethod] = useState("NONE");
+  const [downpaymentMethod, setDownpaymentMethod] = useState("CASH");
   const [ownerRentAmount, setOwnerRentAmount] = useState("");
   const [ownerDownpaymentAmount, setOwnerDownpaymentAmount] = useState("");
   const [tenantDefaultRentAmount, setTenantDefaultRentAmount] = useState("");

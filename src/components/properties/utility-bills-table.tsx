@@ -1,6 +1,6 @@
 "use client";
 
-import { PaymentMethodPicker } from "@/components/properties/payment-method-picker";
+import { PaymentWays, usePaymentWays } from "@/components/properties/payment-ways";
 import type { UtilityType } from "@/generated/prisma/client";
 
 import { useMemo, useState } from "react";
@@ -17,6 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { LONG_PAGE, Pager, usePage } from "@/components/pager";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
@@ -39,8 +40,8 @@ import { MoreFilters } from "@/components/properties/more-filters";
 import { RowMenu } from "@/components/properties/row-menu";
 import { payUtilityBill } from "@/lib/actions/utility-bills";
 import { EditUtilityBillDialog } from "@/components/properties/edit-utility-bill-dialog";
+import { AdminOnly } from "@/components/admin-only";
 import { DeleteUtilityBillButton } from "@/components/properties/delete-utility-bill-button";
-import type { PaymentMethod } from "@/generated/prisma/enums";
 import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 type Filter = "all" | "unpaid" | "paid";
@@ -133,8 +134,7 @@ export function PayUtilityBillButton({
   const { isPending, onSubmit } = useSafeSubmit((formData) =>
     Number(formData.get("tenantAmount")) > 0
       ? t("utilityBillSavedToast", { amount: formatTaka(Number(formData.get("tenantAmount"))) })
-      : t("utilityBillPaidToast"));
-  const [method, setMethod] = useState<PaymentMethod>("CASH");
+      : t("utilityBillPaidToast"), true);
   const remaining = remainingAmount(amount, paidAmount);
   // Water is company policy: always the company's own cost, tenant never
   // pays — locked here too (not just the Add Bill form), same rule enforced
@@ -152,12 +152,14 @@ export function PayUtilityBillButton({
     companyCoversRest: isWater || companyCoversRest,
   });
   const remainingAfterPayment = remainingAmount(amount, newPaidAmount);
+  // Part in cash, part by bank or bKash: one bill, one receipt.
+  const payment = usePaymentWays(Math.round(tenantAmountNum * 100));
   // Water and the company's own bills are always its cost; only a tenant's bill is asked about.
   const needsCompanyConfirm = companyAmount > 0 && !isWater && !paidByCompany;
   const [askCompany, setAskCompany] = useState(false);
 
   return (
-    <Dialog>
+    <Dialog onOpenChange={(open) => { if (open) payment.reset(); }}>
       <DialogTrigger
         render={
           variant === "row" ? (
@@ -204,7 +206,7 @@ export function PayUtilityBillButton({
           <input type="hidden" name="billId" value={billId} />
           <input type="hidden" name="propertyId" value={propertyId} />
           <input type="hidden" name="returnTo" value={returnTo} />
-          <input type="hidden" name="method" value={tenantAmountNum > 0 ? method : "NONE"} />
+          {tenantAmountNum > 0 ? <input type="hidden" name="payments" value={payment.posted} /> : null}
           <input type="hidden" name="tenantAmount" value={tenantAmountNum} />
           <input
             type="hidden"
@@ -267,7 +269,7 @@ export function PayUtilityBillButton({
               </p>
             ) : null}
           </div>
-          {tenantAmountNum > 0 ? <PaymentMethodPicker value={method} onChange={setMethod} /> : null}
+          {tenantAmountNum > 0 ? <PaymentWays state={payment} onUseSum={(cents) => { setTenantAmount(String(cents / 100)); setAskCompany(false); }} /> : null}
           {askCompany ? (
             <p role="alert" className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
               {t("companyCoversRestConfirm", { amount: formatTaka(companyAmount) })}
@@ -277,7 +279,7 @@ export function PayUtilityBillButton({
             <DialogClose render={<Button type="button" variant="outline" />}>
               {t("cancel")}
             </DialogClose>
-            <Button type="submit" disabled={isPending || (tenantAmountNum <= 0 && companyAmount <= 0)}>
+            <Button type="submit" disabled={isPending || (tenantAmountNum > 0 ? !payment.ready : companyAmount <= 0)}>
               {isPending ? <Loader2 className="size-4 animate-spin" /> : null}
               {askCompany ? t("companyCoversRestYes") : t("payBill")}
             </Button>
@@ -361,6 +363,7 @@ export function UtilityBillsTable({
     if (filter === "paid") return byPropertyAndDate.filter((b) => b.status === "PAID");
     return byPropertyAndDate;
   }, [byPropertyAndDate, filter]);
+  const { visible, pager } = usePage(filtered, [filter, propertyFilter, query, dateFrom, dateTo].join("|"), LONG_PAGE);
 
   if (bills.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">{t(unpaidOnly ? "noUtilityArrears" : "noUtilityBills")}</p>;
@@ -377,7 +380,7 @@ export function UtilityBillsTable({
     .reduce((sum, b) => sum + Math.max(0, b.amount - b.paidAmount), 0);
 
   return (
-    <div className="flex flex-col gap-3">
+    <div data-paged className="flex scroll-mt-20 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {!unpaidOnly && <div className="flex flex-wrap gap-1.5">
           {filters.map((f) => (
@@ -435,7 +438,7 @@ export function UtilityBillsTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.map((b) => {
+            {visible.map((b) => {
               const rowReturnTo =
                 returnTo ?? (showPropertyColumn ? "/utility-bills" : `/properties/${b.propertyId}`);
               return (
@@ -520,14 +523,16 @@ export function UtilityBillsTable({
                     </Button>
                     {b.type === "SERVICE_TAX" ? null : <EditUtilityBillDialog bill={b} returnTo={rowReturnTo} labelled />}
                     {b.status !== "PAID" ? (
-                      <DeleteUtilityBillButton
-                        serviceTax={b.type === "SERVICE_TAX"}
-                        billId={b.id}
-                        propertyId={b.propertyId}
-                        paidAmount={b.paidAmount}
-                        returnTo={rowReturnTo}
-                        labelled
-                      />
+                      <AdminOnly>
+                        <DeleteUtilityBillButton
+                          serviceTax={b.type === "SERVICE_TAX"}
+                          billId={b.id}
+                          propertyId={b.propertyId}
+                          paidAmount={b.paidAmount}
+                          returnTo={rowReturnTo}
+                          labelled
+                        />
+                      </AdminOnly>
                     ) : null}
                     </RowMenu>
                   </div>
@@ -553,6 +558,7 @@ export function UtilityBillsTable({
           </TableFooter>
         </Table>
       )}
+      <Pager {...pager} />
     </div>
   );
 }

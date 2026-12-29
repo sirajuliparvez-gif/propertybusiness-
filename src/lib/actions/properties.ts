@@ -83,7 +83,7 @@ function parseUnitOverrides(
 }
 
 export async function createProperty(formData: FormData) {
-  await requireCurrentUser();
+  const user = await requireCurrentUser();
   const locale = await getLocale();
 
   const ownerMode = formData.get("ownerMode") as string;
@@ -212,6 +212,7 @@ export async function createProperty(formData: FormData) {
     if (rentMode === "fixed" && downpaymentAmount) {
       await tx.transaction.create({
         data: {
+          recordedByUserId: user.id,
           propertyId: created.id,
           type: "DOWNPAYMENT_PAID_TO_OWNER",
           direction: "OUTGOING",
@@ -320,8 +321,8 @@ export async function updateProperty(formData: FormData) {
   redirect({ href: `/properties/${propertyId}`, locale });
 }
 
-// Why a market could not be taken off the list: shops there still have tenants.
-export type DeletePropertyResult = { ok: false; tenants: number };
+// Why a market could not be taken off the list: shops there still have tenants, or rooms guests.
+export type DeletePropertyResult = { ok: false; tenants: number; guests: number };
 
 export async function deleteProperty(formData: FormData): Promise<DeletePropertyResult> {
   const user = await requireAdmin();
@@ -331,7 +332,8 @@ export async function deleteProperty(formData: FormData): Promise<DeleteProperty
 
   // A market with tenants would hide their rent, bills and dues with it: they move out first.
   const tenants = await prisma.tenantLease.count({ where: { status: "ACTIVE", unit: { unitType: { propertyId } } } });
-  if (tenants > 0) return { ok: false, tenants };
+  const guests = await prisma.guestStay.count({ where: { status: { in: ["RESERVED", "CHECKED_IN"] }, unit: { unitType: { propertyId } } } });
+  if (tenants > 0 || guests > 0) return { ok: false, tenants, guests };
 
   const before = await prisma.property.findUnique({ where: { id: propertyId }, select: { name: true, status: true, type: true } });
   await prisma.property.update({
