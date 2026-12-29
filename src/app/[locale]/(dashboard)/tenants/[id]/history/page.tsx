@@ -1,3 +1,4 @@
+import { adjustmentReason } from "@/lib/adjustment-reason";
 import type { ReactNode } from "react";
 import Image from "next/image";
 import { notFound } from "next/navigation";
@@ -206,7 +207,7 @@ export default async function TenantHistoryPage({ params }: { params: Promise<{ 
             }))} />
           {lease.adjustments.length ? <HistoryTable title={t("adjustmentHistory")} columns={[t("date"), h("billingMonth"), t("reason"), t("amount")]}
             numberFrom={3} empty={empty} rows={[...lease.adjustments].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).map((entry) => ({
-              id: entry.id, cells: [date(entry.createdAt), month(entry.rentPayment.month), entry.reason ?? "—", asMoney(entry.amountAdjusted)],
+              id: entry.id, cells: [date(entry.createdAt), month(entry.rentPayment.month), entry.reason ? adjustmentReason(t, entry.reason) : "—", asMoney(entry.amountAdjusted)],
             }))} /> : null}
           {documents.length ? <HistoryTable title={t("tenantDocuments")} columns={[t("date"), h("document"), h("activity")]} rows={documents} empty={empty} /> : null}
         </section>;

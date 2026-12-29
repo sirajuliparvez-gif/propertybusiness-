@@ -5,6 +5,7 @@ import { useTranslations, useLocale } from "next-intl";
 import { Printer, Search } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { Card } from "@/components/ui/card";
+import { LONG_PAGE, Pager, usePage } from "@/components/pager";
 import { Badge } from "@/components/ui/badge";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
@@ -47,6 +48,7 @@ export function MobileTenantsList({ tenants, directory = false }: { tenants: Pro
         : filter === "former"
           ? former
           : current;
+  const { visible, pager } = usePage(filtered, [filter, query].join("|"), LONG_PAGE);
 
   const filters: { key: Filter; label: string }[] = [
     { key: "current", label: t("tabCurrent", { count: current.length }) },
@@ -60,7 +62,7 @@ export function MobileTenantsList({ tenants, directory = false }: { tenants: Pro
   }
 
   return (
-    <div className="flex flex-col gap-3 md:hidden">
+    <div data-paged className="scroll-mt-20 flex flex-col gap-3 md:hidden">
       <InputGroup>
         <InputGroupAddon>
           <Search className="size-4 opacity-50" />
@@ -94,8 +96,8 @@ export function MobileTenantsList({ tenants, directory = false }: { tenants: Pro
         <p className="py-8 text-center text-sm text-muted-foreground">{t("noTenants")}</p>
       ) : (
         <Card className="overflow-hidden p-0">
-          <ul className="divide-y">
-            {filtered.map((tn) => {
+          <ul className="divide-y [&_[data-slot=button]]:min-h-9">
+            {visible.map((tn) => {
               const isFormer = tn.leaseStatus !== "ACTIVE";
               return (
                 <li key={tn.id} className="flex items-stretch">
@@ -147,6 +149,7 @@ export function MobileTenantsList({ tenants, directory = false }: { tenants: Pro
           </ul>
         </Card>
       )}
+      <Pager {...pager} />
     </div>
   );
 }

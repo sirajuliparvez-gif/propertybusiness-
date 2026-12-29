@@ -19,6 +19,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
+import { UnpaidBillsNotice } from "@/components/properties/unpaid-bills-notice";
 import { listMoveOutAllLeases, vacateAllTenantLeases, type VacateAllErrorCode } from "@/lib/actions/units";
 import { formatTaka, monthLabel } from "@/lib/format";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
@@ -198,6 +199,8 @@ export function MoveOutAllDialog({
                 {t("moveOutLastMonth", { month: monthLabel(lastMonth, locale) })}
               </p>
             ) : null}
+
+            {leases.length > 0 ? <UnpaidBillsNotice leaseIds={leases.map((lease) => lease.leaseId)} /> : null}
 
             {rows.map(({ lease, choice, owed, plan, refundValue, refundNumber, suggested }) => (
               <fieldset key={lease.leaseId} className="flex flex-col gap-2 rounded-lg border p-3">

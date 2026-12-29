@@ -121,7 +121,13 @@ function OwnerRentForm({ propertyId, owedMonths, startMonth, units, onDone }: {
 
   return (
     <form
-      onSubmit={onSubmit(recordOwnerRentPayment, () => {
+      onSubmit={onSubmit(recordOwnerRentPayment, ({ left }) => {
+        // Someone else paid part of it while this form was open: show what is owed now.
+        if (left != null) {
+          toast.error(t("ownerPaymentTooMuch", { month: monthLabel(picked.month, locale), amount: formatTaka(left, 2) }));
+          if (left > 0) setAmount(String(left));
+          return;
+        }
         onDone();
         toast.success(t("ownerPaymentRecordedToast"));
       })}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findClash, freeFrom, nextDay, type RoomStay } from "../src/lib/room-booking";
+import { findClash, freeFrom, nextDay, type RoomStay, nightsBetween } from "../src/lib/room-booking";
 
 const TODAY = "2026-12-28";
 const stay = (from: string, to: string | null, inRoom = false): RoomStay => ({ unitId: "r1", guestName: "রহিম", from, to, inRoom });
@@ -38,4 +38,9 @@ test("days roll over months and years", () => {
   assert.equal(nextDay("2026-12-31"), "2027-01-01");
   assert.equal(nextDay("2027-02-28"), "2027-03-01");
   assert.equal(nextDay("2027-01-10", -14), "2026-12-27");
+});
+
+test("nights are counted across a month end, and a same-day stay is one night", () => {
+  assert.equal(nightsBetween("2027-05-31", "2027-06-05"), 5);
+  assert.equal(nightsBetween("2027-05-31", "2027-05-31"), 1);
 });

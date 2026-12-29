@@ -3,6 +3,7 @@ import { dhakaISO, dhakaNow } from "@/lib/dhaka-time";
 import { isPaymentMonth, paymentMonthRange } from "@/lib/payment-month";
 import { utilityReportTenant } from "@/lib/monthly-utility-report";
 import { buildMonthlyTransactionReport, openingTransactionBalance, transactionReportRange } from "@/lib/monthly-transaction-report";
+import { OUR_BILL_SHARE } from "@/lib/utility-office";
 
 export async function getMonthlyTransactionReport(requestedMonth?: string) {
   const now = dhakaNow();
@@ -14,7 +15,7 @@ export async function getMonthlyTransactionReport(requestedMonth?: string) {
   // connection, which pg deprecates. These are independent reads, so each takes its own.
   const [transactions, previous, earliest] = await Promise.all([
     prisma.transaction.findMany({
-      where: { date: { gte: start, lt: end } },
+      where: { date: { gte: start, lt: end }, NOT: OUR_BILL_SHARE },
       select: {
         id: true, type: true, expenseCategory: true, direction: true, amount: true, method: true, notes: true, date: true, createdAt: true,
         property: { select: { name: true } }, unit: { select: { label: true } },
@@ -28,7 +29,7 @@ export async function getMonthlyTransactionReport(requestedMonth?: string) {
         } },
       },
     }),
-    prisma.transaction.groupBy({ by: ["direction"], orderBy: { direction: "asc" }, where: { date: { lt: start } }, _sum: { amount: true } }),
+    prisma.transaction.groupBy({ by: ["direction"], orderBy: { direction: "asc" }, where: { date: { lt: start }, NOT: OUR_BILL_SHARE }, _sum: { amount: true } }),
     prisma.transaction.findFirst({ orderBy: { date: "asc" }, select: { date: true } }),
   ]);
   const opening = openingTransactionBalance(previous.map((group) => ({ direction: group.direction, amount: Number(group._sum?.amount ?? 0) })));

@@ -47,10 +47,10 @@ export async function getMarketOwnerMonths(propertyId: string, db: Pick<Prisma.T
 
 // What is still to be paid to each market's owner in one month: that month's rent, or the month
 // before's where the owner is paid a month behind.
-export async function getOwnerRentLeft(month: string, runningOnly = false) {
+export async function getOwnerRentLeft(month: string) {
   const currentMonth = dhakaMonthKey(dhakaNow());
   const markets = await prisma.property.findMany({
-    where: { deletedAt: null, ...(runningOnly ? { status: "ACTIVE" as const } : {}) }, select: marketSelect,
+    where: { deletedAt: null }, select: marketSelect,
   });
   return markets.flatMap((market) => {
     const rentMonth = ownerRentMonthFor(month, market.ownerRentMonthsBehind);
@@ -59,9 +59,15 @@ export async function getOwnerRentLeft(month: string, runningOnly = false) {
   }).sort((a, b) => compareUnitLabels(a.propertyName, b.propertyName));
 }
 
-// The dashboard's figure: this month, all running markets together.
-export async function getOwnerRentLeftThisMonth() {
-  return (await getOwnerRentLeft(dhakaMonthKey(dhakaNow()), true)).reduce((sum, row) => sum + row.left, 0);
+// The dashboard's figure: everything the running markets still owe their owners up to this month,
+// older months too, like the rent and salary it is set against.
+export async function getOwnerRentOwedToDate() {
+  const currentMonth = dhakaMonthKey(dhakaNow());
+  const markets = await prisma.property.findMany({ where: { deletedAt: null, status: "ACTIVE" }, select: marketSelect });
+  return markets.reduce((total, market) => {
+    const lastMonth = ownerRentMonthFor(currentMonth, market.ownerRentMonthsBehind);
+    return total + monthsOf(market, currentMonth).reduce((sum, m) => sum + (m.month <= lastMonth ? m.left : 0), 0);
+  }, 0);
 }
 
 export async function getMarketOwnerRent(requestedMonth?: string) {

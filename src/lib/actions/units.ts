@@ -24,7 +24,16 @@ function str(formData: FormData, key: string) {
   return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
 }
 
-export async function updateUnitStatus(formData: FormData) {
+// The first guest with a booking not finished yet in this room: it cannot be closed or split under them.
+async function bookedGuest(tx: Prisma.TransactionClient, unitId: string) {
+  const stay = await tx.guestStay.findFirst({
+    where: { unitId, status: { in: ["RESERVED", "CHECKED_IN"] } }, orderBy: { checkInDate: "asc" }, select: { guestName: true },
+  });
+  return stay?.guestName ?? null;
+}
+
+// Answers with the guest's name when the room is still booked; otherwise it is saved.
+export async function updateUnitStatus(formData: FormData): Promise<{ guest: string }> {
   const user = await requireCurrentUser();
   const locale = await getLocale();
   const unitId = formData.get("unitId") as string;
@@ -36,6 +45,8 @@ export async function updateUnitStatus(formData: FormData) {
   if (status === "INACTIVE" && await prisma.tenantLease.findFirst({ where: { unitId, status: "ACTIVE" }, select: { id: true } })) {
     throw new Error("This unit still has a tenant");
   }
+  const guest = status === "INACTIVE" ? await bookedGuest(prisma, unitId) : null;
+  if (guest) return { guest };
   await prisma.unit.update({ where: { id: unitId }, data: { status } });
   await recordAudit(user, {
     action: "unit.status",
@@ -47,7 +58,7 @@ export async function updateUnitStatus(formData: FormData) {
   });
 
   revalidatePath(`/properties/${propertyId}`);
-  redirect({ href: `/properties/${propertyId}`, locale });
+  return redirect({ href: `/properties/${propertyId}`, locale });
 }
 
 // Vacating a tenant also settles their remaining downpayment/advance balance
@@ -222,6 +233,22 @@ export async function vacateTenantLease(formData: FormData): Promise<VacateLease
     revalidatePath(path);
   }
   return { ok: true, tenantId: done.tenantId, nextStart: nextMonthStartISO(input.moveOutISO) };
+}
+
+// What these tenants still owe on their own utility bills, for the "moved out" forms.
+export async function unpaidBillTotal(leaseIds: string[]): Promise<number> {
+  await requireCurrentUser();
+  const leases = await prisma.tenantLease.findMany({ where: { id: { in: leaseIds } }, select: { id: true, unitId: true, startDate: true } });
+  if (leases.length === 0) return 0;
+  const bills = await prisma.utilityBill.findMany({
+    where: {
+      status: { not: "PAID" }, paidByCompany: false,
+      // A bill without a tenant on it is this tenant's when it is for their shop and their time.
+      OR: leases.flatMap((lease) => [{ tenantLeaseId: lease.id }, { tenantLeaseId: null, unitId: lease.unitId, dueDate: { gte: lease.startDate } }]),
+    },
+    select: { amount: true, paidAmount: true },
+  });
+  return bills.reduce((sum, bill) => sum + Math.max(0, Math.round((Number(bill.amount) - Number(bill.paidAmount)) * 100)), 0) / 100;
 }
 
 // Every unit one tenant still rents in one market, with what each owes and holds, for the
@@ -966,7 +993,7 @@ export async function reactivateTenantLease(formData: FormData): Promise<Reactiv
   return { ok: true };
 }
 
-export type SplitUnitErrorCode = "notFound" | "occupied" | "tooFew" | "labelTooLong" | "duplicateLabel";
+export type SplitUnitErrorCode = "notFound" | "occupied" | "booked" | "tooFew" | "labelTooLong" | "duplicateLabel";
 export type SplitUnitResult = { ok: true; labels: string[] } | { ok: false; error: SplitUnitErrorCode; label?: string };
 
 // Splits one empty unit into several (e.g. "১-২" into "১" and "২"): the new units join the same
@@ -994,6 +1021,8 @@ export async function splitUnit(formData: FormData): Promise<SplitUnitResult> {
     if (await tx.tenantLease.findFirst({ where: { unitId, status: "ACTIVE" }, select: { id: true } })) {
       return { ok: false, error: "occupied" };
     }
+    const guest = await bookedGuest(tx, unitId);
+    if (guest) return { ok: false, error: "booked", label: guest };
     const taken = new Set(
       (await tx.unit.findMany({ where: { unitType: { propertyId }, id: { not: unitId } }, select: { label: true } })).map((u) => unitLabelKey(u.label))
     );

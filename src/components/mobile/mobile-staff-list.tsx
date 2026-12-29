@@ -80,7 +80,7 @@ export function MobileStaffList({
         <p className="py-8 text-center text-sm text-muted-foreground">{t("noStaff")}</p>
       ) : (
         <Card className="overflow-hidden p-0">
-          <ul className="divide-y">
+          <ul className="divide-y [&_[data-slot=button]]:min-h-9">
           {filtered.map((s) => {
             const isInactive = s.status === "INACTIVE";
             const isTerminated = s.status === "TERMINATED";
@@ -96,12 +96,7 @@ export function MobileStaffList({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{s.name}</p>
                     <p className="line-clamp-2 text-xs text-muted-foreground">
-                      {s.role}
-                      {propertyId
-                        ? ""
-                        : rowPropertyId
-                          ? ` · ${rowPropertyName}`
-                          : ` · ${t("companyStaffLabel")}`}
+                      {[s.role, propertyId ? null : rowPropertyId ? rowPropertyName : t("companyStaffLabel")].filter(Boolean).join(" · ")}
                     </p>
                     <SalaryAdvanceBadge amount={s.advanceTaken} left={isTerminated} />
                   </div>

@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { Printer } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { LONG_PAGE, Pager, usePage } from "@/components/pager";
 import { Link } from "@/i18n/navigation";
 import {
   Select,
@@ -100,6 +101,7 @@ export function TenantsTable({
         : filter === "former"
           ? former
           : current;
+  const { visible, pager } = usePage(filtered, [filter, propertyFilter, query, dateFrom, dateTo].join("|"), LONG_PAGE);
 
   if (tenants.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">{t("noTenants")}</p>;
@@ -113,7 +115,7 @@ export function TenantsTable({
   ];
 
   return (
-    <div className="flex flex-col gap-3">
+    <div data-paged className="flex scroll-mt-20 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
           {filters.filter(({ key }) => !showPropertyColumn || key === "current" || key === "former").map((f) => (
@@ -211,7 +213,7 @@ export function TenantsTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.map((tn) => {
+            {visible.map((tn) => {
               const isFormer = tn.leaseStatus !== "ACTIVE";
               return (
                 <TableRow key={tn.id}>
@@ -347,6 +349,7 @@ export function TenantsTable({
           </TableBody>
         </Table>
       )}
+      <Pager {...pager} />
     </div>
   );
 }

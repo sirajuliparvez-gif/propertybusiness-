@@ -8,6 +8,9 @@ import { Badge } from "@/components/ui/badge";
 import { InitialAvatar } from "@/components/properties/initial-avatar";
 import { GuestStayActions } from "@/components/properties/guest-stay-actions";
 import { CheckoutGuestStayDialog } from "@/components/properties/checkout-guest-stay-dialog";
+import { ChangeGuestStayDialog } from "@/components/properties/change-guest-stay-dialog";
+import { Button } from "@/components/ui/button";
+import { RowMenu } from "@/components/properties/row-menu";
 import { CollectGuestStayPaymentDialog } from "@/components/properties/collect-guest-stay-payment-dialog";
 import { formatTaka, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -29,6 +32,7 @@ type GuestStayRow = {
   unitLabel: string;
   checkInDate: Date;
   checkOutDate: Date | null;
+  ratePerNight: number;
   totalAmount: number;
   depositAmount: number | null;
   status: "RESERVED" | "CHECKED_IN" | "CHECKED_OUT" | "CANCELLED" | "NO_SHOW";
@@ -202,21 +206,20 @@ export function GuestStaysTable({
                         />
                       ) : null}
                       {b.status === "CHECKED_IN" ? (
-                        <CheckoutGuestStayDialog
-                          guestStayId={b.id}
-                          propertyId={b.propertyId}
-                          depositAmount={b.depositAmount}
-                          remaining={b.remaining}
-                          returnTo={showPropertyColumn ? "/guest-stays" : undefined}
-                        />
+                        <>
+                          <CheckoutGuestStayDialog
+                            guestStayId={b.id}
+                            propertyId={b.propertyId}
+                            depositAmount={b.depositAmount}
+                            remaining={b.remaining}
+                            returnTo={showPropertyColumn ? "/guest-stays" : undefined}
+                          />
+                          <RowMenu>
+                            <ChangeGuestStayDialog booking={b} returnTo={showPropertyColumn ? "/guest-stays" : undefined} trigger={<Button type="button" variant="ghost" />} />
+                          </RowMenu>
+                        </>
                       ) : (
-                        <GuestStayActions
-                          guestStayId={b.id}
-                          guestName={b.guestName}
-                          propertyId={b.propertyId}
-                          status={b.status}                          depositAmount={b.depositAmount}                          paidAmount={b.paidAmount}
-                          returnTo={showPropertyColumn ? "/guest-stays" : undefined}
-                        />
+                        <GuestStayActions booking={b} returnTo={showPropertyColumn ? "/guest-stays" : undefined} />
                       )}
                     </div>
                   </TableCell>

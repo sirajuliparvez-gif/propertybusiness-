@@ -24,6 +24,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
+import { UnpaidBillsNotice } from "@/components/properties/unpaid-bills-notice";
 import { vacateTenantLease, type VacateLeaseErrorCode } from "@/lib/actions/units";
 import { formatTaka, monthLabel } from "@/lib/format";
 import { dhakaISO, dhakaTodayISO } from "@/lib/dhaka-time";
@@ -229,6 +230,8 @@ export function VacateTenantDialog({
               </p>
             </fieldset>
           ) : null}
+
+          <UnpaidBillsNotice leaseIds={[leaseId]} />
 
           {plan.depositLeft > 0 ? (
             <FormField label={t("refundAmount")} htmlFor={`vacateRefundAmount-${leaseId}`}>

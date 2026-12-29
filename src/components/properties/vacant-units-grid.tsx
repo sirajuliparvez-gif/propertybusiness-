@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { AddTenantDialogGlobal } from "@/components/properties/add-tenant-dialog-global";
 import { formatTaka } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { PROPERTY_TYPE_KEYS, getTypeIcon } from "@/lib/property-types";
+import { PROPERTY_TYPE_KEYS, getTypeIcon, propertyTypeKey } from "@/lib/property-types";
 import type { AllVacantUnitsData } from "@/lib/vacant-units-data";
 import type { AllTenantsData } from "@/lib/tenants-data";
 
@@ -27,18 +27,18 @@ export function VacantUnitsGrid({
   const [typeFilter, setTypeFilter] = useState(ALL_TYPES);
 
   const typeFilters = useMemo(() => {
-    const present = new Set(properties.map((p) => p.type).filter(Boolean));
+    const present = new Set(properties.map((p) => propertyTypeKey(p.type)));
     return [
       { key: ALL_TYPES, label: t("filterAll") },
-      ...PROPERTY_TYPE_KEYS.filter((key) => present.has(t(`typeOption_${key}`))).map((key) => ({
-        key: t(`typeOption_${key}`),
+      ...PROPERTY_TYPE_KEYS.filter((key) => present.has(key)).map((key) => ({
+        key: key as string,
         label: t(`typeOption_${key}`),
       })),
     ];
   }, [properties, t]);
 
   const filtered = useMemo(
-    () => (typeFilter === ALL_TYPES ? properties : properties.filter((p) => p.type === typeFilter)),
+    () => (typeFilter === ALL_TYPES ? properties : properties.filter((p) => propertyTypeKey(p.type) === typeFilter)),
     [properties, typeFilter]
   );
 
@@ -71,7 +71,7 @@ export function VacantUnitsGrid({
       <p className="text-sm text-muted-foreground">{t("vacantUnitsPressToAdd")}</p>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {filtered.map((p) => {
-          const TypeIcon = getTypeIcon(t, p.type);
+          const TypeIcon = getTypeIcon(p.type);
           return (
             <Card key={p.id} className="gap-3 p-4">
               <div className="flex items-start gap-3">

@@ -33,7 +33,8 @@ import { formatTaka, formatDate, monthLabel } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payment-method";
 import { cn } from "@/lib/utils";
 import { getPropertyDetail, getAllTenants } from "@/lib/properties-data";
-import { isHotelType } from "@/lib/property-types";
+import { isHotelType, propertyTypeLabel } from "@/lib/property-types";
+import { AdminOnly } from "@/components/admin-only";
 import { DeletePropertyButton } from "@/components/properties/delete-property-button";
 import { AddUnitTypeDialog } from "@/components/properties/add-unit-type-dialog";
 import { AddUnitDialog } from "@/components/properties/add-unit-dialog";
@@ -77,7 +78,7 @@ export default async function PropertyDetailPage({
 
   const vacantUnits = property.totalUnits - property.occupiedUnits;
   const isFixedRent = property.activeAgreement?.fixedMonthlyRentAmount != null;
-  const typeIcon = getTypeIcon(t, property.type);
+  const typeIcon = getTypeIcon(property.type);
   // Takes guests: a hotel, or a property given a nightly rate.
   const isHotel = isHotelType(property.type) || property.allUnits.some((unit) => unit.tenantDefaultNightlyRateAmount != null);
   const bookableRooms = property.allUnits.filter((unit) => unit.bookable);
@@ -104,7 +105,7 @@ export default async function PropertyDetailPage({
           </span>
           <div>
             <p className="text-xs font-medium text-muted-foreground">
-              {property.displayId} · {property.type ?? t("title")}
+              {property.displayId} · {propertyTypeLabel(t, property.type) ?? t("title")}
             </p>
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-bold tracking-tight">{property.name}</h1>
@@ -125,7 +126,7 @@ export default async function PropertyDetailPage({
             <Pencil className="size-3.5" />
             {t("edit")}
           </Button>
-          <DeletePropertyButton propertyId={property.id} />
+          <AdminOnly><DeletePropertyButton propertyId={property.id} /></AdminOnly>
         </div>
       </div>
 
@@ -610,6 +611,7 @@ export default async function PropertyDetailPage({
                         propertyId={property.id}
                         oldAgreementId={property.activeAgreement?.id}
                         currentFixedMonthlyRentAmount={property.activeAgreement?.fixedMonthlyRentAmount}
+                        heldDownpaymentAmount={property.activeAgreement?.downpaymentAmount}
                       />
                     </div>
                   </CardHeader>
@@ -672,7 +674,7 @@ export default async function PropertyDetailPage({
                             </Link>
                           </div>
                           {property.activeAgreement.rentPayments.length === 0 ? (
-                            <p className="text-xs text-muted-foreground">{t("noRentPayments")}</p>
+                            <p className="text-xs text-muted-foreground">{t("noRentUnderAgreement")}</p>
                           ) : (
                             <div className="flex flex-col gap-1">
                               {property.activeAgreement.rentPayments.map((p) => (
@@ -697,7 +699,10 @@ export default async function PropertyDetailPage({
                       </>
                     ) : (
                       <p className="py-4 text-center text-muted-foreground">
-                        {t("noActiveLeaseAgreement")}
+                        {t("noActiveLeaseAgreement")}{" "}
+                        <Link href={`/market-owner-rent/${property.id}`} className="text-primary hover:underline">
+                          {t("rentPaymentHistory")}
+                        </Link>
                       </p>
                     )}
                   </CardContent>

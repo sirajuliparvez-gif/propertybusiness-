@@ -2,7 +2,7 @@
 
 import { dhakaTodayISO } from "@/lib/dhaka-time";
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "@/i18n/navigation";
 import { Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -35,11 +35,11 @@ const COMPANY_STAFF_VALUE = "COMPANY";
 // database — quick-fill only, `role` stays a plain free-text field on the
 // Employee model (not an enum), so anything typed here works too.
 const ROLE_PRESETS = [
-  { label: "কেয়ারটেকার", defaultSalary: 8000 },
-  { label: "নিরাপত্তা প্রহরী", defaultSalary: 12000 },
-  { label: "ক্লিনার", defaultSalary: 6500 },
-  { label: "ব্যবস্থাপক", defaultSalary: 18000 },
-  { label: "রিসেপশনিস্ট", defaultSalary: 14000 },
+  { bn: "কেয়ারটেকার", en: "Caretaker", defaultSalary: 8000 },
+  { bn: "নিরাপত্তা প্রহরী", en: "Security guard", defaultSalary: 12000 },
+  { bn: "ক্লিনার", en: "Cleaner", defaultSalary: 6500 },
+  { bn: "ব্যবস্থাপক", en: "Manager", defaultSalary: 18000 },
+  { bn: "রিসেপশনিস্ট", en: "Receptionist", defaultSalary: 14000 },
 ];
 
 export function AddEmployeeDialogGlobal({
@@ -54,6 +54,7 @@ export function AddEmployeeDialogGlobal({
   dismissTo?: string;
 }) {
   const t = useTranslations("Properties");
+  const locale = useLocale() === "bn" ? "bn" : "en";
   const router = useRouter();
   const { isPending, onSubmit } = useSafeSubmit(t("employeeAddedToast"));
   const [propertyId, setPropertyId] = useState(properties[0]?.id ?? COMPANY_STAFF_VALUE);
@@ -62,7 +63,7 @@ export function AddEmployeeDialogGlobal({
   const todayValue = dhakaTodayISO();
 
   function applyRolePreset(preset: (typeof ROLE_PRESETS)[number]) {
-    setRole(preset.label);
+    setRole(preset[locale]);
     if (!salaryAmount) setSalaryAmount(String(preset.defaultSalary));
   }
 
@@ -134,17 +135,17 @@ export function AddEmployeeDialogGlobal({
               <span className="self-center text-xs text-muted-foreground">{t("quickRoles")}:</span>
               {ROLE_PRESETS.map((preset) => (
                 <button
-                  key={preset.label}
+                  key={preset[locale]}
                   type="button"
                   onClick={() => applyRolePreset(preset)}
                   className={cn(
                     "rounded-full border px-2.5 py-0.5 text-xs transition-colors",
-                    role === preset.label
+                    role === preset[locale]
                       ? "border-primary bg-primary/10 text-primary"
                       : "border-input text-muted-foreground hover:bg-muted"
                   )}
                 >
-                  {preset.label}
+                  {preset[locale]}
                 </button>
               ))}
             </div>

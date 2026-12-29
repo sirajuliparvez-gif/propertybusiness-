@@ -417,7 +417,8 @@ export async function payUtilityBill(formData: FormData) {
     if (companyAmount > 0) {
       // Company absorbs this portion itself (e.g. a full water bill, or the
       // shortfall a tenant didn't cover) — a real cost, not a pass-through,
-      // so it counts toward netProfit.
+      // so it counts toward netProfit. No money moves yet: it leaves the cash box or the bank
+      // when the utility office is paid, so there is no method to write here.
       await tx.transaction.create({
         data: {
           ...written,
@@ -425,7 +426,7 @@ export async function payUtilityBill(formData: FormData) {
           type: "UTILITY_EXPENSE",
           direction: "OUTGOING",
           amount: companyAmount,
-          method: parts[0]?.method ?? null,
+          method: null,
           unitId: bill.unitId,
           utilityBillId: billId,
           date: paidDate,

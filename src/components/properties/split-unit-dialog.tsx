@@ -51,6 +51,7 @@ export function SplitUnitDialog({ unitId, propertyId, unitLabel }: { unitId: str
   const message = failure
     ? {
         occupied: t("splitUnitErrOccupied"),
+        booked: t("roomHasBooking", { guest: failure.label ?? "" }),
         tooFew: t("splitUnitErrTooFew"),
         duplicateLabel: t("splitUnitErrDuplicate", { label: failure.label ?? "" }),
         labelTooLong: t("splitUnitErrTooLong", { label: failure.label ?? "" }),

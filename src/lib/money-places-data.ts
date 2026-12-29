@@ -1,6 +1,7 @@
 import { dhakaISO } from "@/lib/dhaka-time";
 import { balanceOf, countGap, isMoneyPlace, MONEY_PLACES, PLACE_METHODS, sinceCount, withBalance, type Flow, type MoneyPlace } from "@/lib/money-places";
 import { prisma } from "@/lib/prisma";
+import { OUR_BILL_SHARE } from "@/lib/utility-office";
 import type { Prisma } from "@/generated/prisma/client";
 
 type Db = Prisma.TransactionClient;
@@ -24,7 +25,11 @@ export const latestCount = (db: Db, place: MoneyPlace) =>
   db.moneyCount.findFirst({ where: { place }, orderBy: { createdAt: "desc" } });
 
 // Entries that say "other" or nothing about how the money moved belong to no place.
-const unplacedWhere = (since: ReturnType<typeof sinceCount>) => ({ OR: [{ method: null }, { method: "OTHER" as const }], ...since });
+const unplacedWhere = (since: ReturnType<typeof sinceCount>) => ({
+  OR: [{ method: null }, { method: "OTHER" as const }],
+  NOT: OUR_BILL_SHARE,
+  ...since,
+});
 
 export async function getMoneyPlaces() {
   const places = await Promise.all(MONEY_PLACES.map(async (place) => {

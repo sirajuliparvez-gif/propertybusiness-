@@ -1,9 +1,11 @@
 "use client";
 
+import type { ComponentProps } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { LogIn, Ban, UserX, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ChangeGuestStayDialog } from "@/components/properties/change-guest-stay-dialog";
 import { EndBookingDialog } from "@/components/properties/end-booking-dialog";
 import { RowMenu } from "@/components/properties/row-menu";
 import { useSafeSubmit } from "@/hooks/use-safe-submit";
@@ -11,23 +13,11 @@ import { updateGuestStayStatus } from "@/lib/actions/guest-stays";
 
 // Check-in is one click and the next step, so it is the button in view. Cancel and no-show cannot be taken back, so they ask first.
 // Checkout (has a deposit-refund decision) is its own dialog component, not bundled in here.
-export function GuestStayActions({
-  guestStayId,
-  propertyId,
-  guestName,
-  status,
-  depositAmount,
-  paidAmount,
-  returnTo,
-}: {
-  guestStayId: string;
-  propertyId: string;
-  guestName: string;
-  status: "RESERVED" | "CHECKED_IN" | "CHECKED_OUT" | "CANCELLED" | "NO_SHOW";
-  depositAmount: number | null;
-  paidAmount: number;
+export function GuestStayActions({ booking, returnTo }: {
+  booking: ComponentProps<typeof ChangeGuestStayDialog>["booking"] & { guestName: string; depositAmount: number | null };
   returnTo?: string;
 }) {
+  const { id: guestStayId, propertyId, guestName, status, depositAmount, paidAmount } = booking;
   const t = useTranslations("Properties");
   const { isPending, run } = useSafeSubmit();
 
@@ -56,6 +46,7 @@ export function GuestStayActions({
         {t("checkInAction")}
       </Button>
       <RowMenu>
+      <ChangeGuestStayDialog booking={booking} returnTo={returnTo} trigger={<Button type="button" variant="ghost" disabled={isPending} />} />
       <EndBookingDialog
         trigger={<Button type="button" variant="ghost" disabled={isPending} />}
         title={t("confirmNoShowTitle", { guest: guestName })}

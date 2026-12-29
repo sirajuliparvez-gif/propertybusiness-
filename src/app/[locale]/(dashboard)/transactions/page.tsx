@@ -53,10 +53,12 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
         actions={
           <>
             <Button variant="outline" render={<Link href={`/transactions/report${selectedMonth ? `?month=${selectedMonth}` : ""}`} />} nativeButton={false}><FileText className="size-4" />{t("reportShort")}</Button>
-            <AddOwnerWithdrawalDialogGlobal
-              key={`withdrawal-${openWithdrawalForm}`}
-              dismissTo={openWithdrawalForm ? dismissAddFormTo : undefined}
-            />
+            {currentUser?.role === "ADMIN" ? (
+              <AddOwnerWithdrawalDialogGlobal
+                key={`withdrawal-${openWithdrawalForm}`}
+                dismissTo={openWithdrawalForm ? dismissAddFormTo : undefined}
+              />
+            ) : null}
             <AddExpenseDialogGlobal
               key={String(openAddForm)}
               properties={propertyUnitOptions}

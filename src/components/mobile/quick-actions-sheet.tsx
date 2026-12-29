@@ -2,7 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
-import { QUICK_ACTIONS } from "@/lib/quick-actions";
+import { useIsAdmin } from "@/components/admin-only";
+import { quickActions } from "@/lib/quick-actions";
 import { openTakeMoney } from "@/components/take-money-finder";
 import {
   Sheet,
@@ -21,6 +22,7 @@ export function QuickActionsSheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const nav = useTranslations("Nav");
+  const admin = useIsAdmin();
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -30,7 +32,7 @@ export function QuickActionsSheet({
           <SheetDescription>{nav("quickActionsHint")}</SheetDescription>
         </SheetHeader>
         <div className="grid grid-cols-2 gap-3 px-4 pb-4">
-          {QUICK_ACTIONS.map((action) => {
+          {quickActions(admin).map((action) => {
             const tile = "flex flex-col items-center gap-2 rounded-xl bg-muted/50 p-4 text-center transition-colors active:bg-muted";
             const inside = (
               <>

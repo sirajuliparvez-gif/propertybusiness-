@@ -43,12 +43,13 @@ test("only tenants' money for a market's bill stays out of the expenses", () => 
 test("bill money in hand is what tenants gave less what the office got, to the paisa", () => {
   const rows = officeBillSummary({
     collected: [{ propertyId: "m1", amount: 0.1 }, { propertyId: "m1", amount: 0.2 }],
+    share: [{ propertyId: "m2", amount: 200 }],
     paid: [{ propertyId: "m1", amount: 0.3 }, { propertyId: "m2", amount: 500 }],
     ownCost: [{ propertyId: null, amount: 70 }],
   });
   assert.deepEqual(rows, [
-    { propertyId: "m1", collected: 0.3, paid: 0.3, ownCost: 0, inHand: 0 },
-    { propertyId: "m2", collected: 0, paid: 500, ownCost: 0, inHand: -500 },
-    { propertyId: null, collected: 0, paid: 0, ownCost: 70, inHand: 0 },
+    { propertyId: "m1", collected: 0.3, share: 0, paid: 0.3, ownCost: 0, inHand: 0 },
+    { propertyId: "m2", collected: 0, share: 200, paid: 500, ownCost: 0, inHand: -300 },
+    { propertyId: null, collected: 0, share: 0, paid: 0, ownCost: 70, inHand: 0 },
   ]);
 });

@@ -17,6 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { LONG_PAGE, Pager, usePage } from "@/components/pager";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
@@ -39,6 +40,7 @@ import { MoreFilters } from "@/components/properties/more-filters";
 import { RowMenu } from "@/components/properties/row-menu";
 import { payUtilityBill } from "@/lib/actions/utility-bills";
 import { EditUtilityBillDialog } from "@/components/properties/edit-utility-bill-dialog";
+import { AdminOnly } from "@/components/admin-only";
 import { DeleteUtilityBillButton } from "@/components/properties/delete-utility-bill-button";
 import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
@@ -361,6 +363,7 @@ export function UtilityBillsTable({
     if (filter === "paid") return byPropertyAndDate.filter((b) => b.status === "PAID");
     return byPropertyAndDate;
   }, [byPropertyAndDate, filter]);
+  const { visible, pager } = usePage(filtered, [filter, propertyFilter, query, dateFrom, dateTo].join("|"), LONG_PAGE);
 
   if (bills.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">{t(unpaidOnly ? "noUtilityArrears" : "noUtilityBills")}</p>;
@@ -377,7 +380,7 @@ export function UtilityBillsTable({
     .reduce((sum, b) => sum + Math.max(0, b.amount - b.paidAmount), 0);
 
   return (
-    <div className="flex flex-col gap-3">
+    <div data-paged className="flex scroll-mt-20 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {!unpaidOnly && <div className="flex flex-wrap gap-1.5">
           {filters.map((f) => (
@@ -435,7 +438,7 @@ export function UtilityBillsTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {filtered.map((b) => {
+            {visible.map((b) => {
               const rowReturnTo =
                 returnTo ?? (showPropertyColumn ? "/utility-bills" : `/properties/${b.propertyId}`);
               return (
@@ -520,14 +523,16 @@ export function UtilityBillsTable({
                     </Button>
                     {b.type === "SERVICE_TAX" ? null : <EditUtilityBillDialog bill={b} returnTo={rowReturnTo} labelled />}
                     {b.status !== "PAID" ? (
-                      <DeleteUtilityBillButton
-                        serviceTax={b.type === "SERVICE_TAX"}
-                        billId={b.id}
-                        propertyId={b.propertyId}
-                        paidAmount={b.paidAmount}
-                        returnTo={rowReturnTo}
-                        labelled
-                      />
+                      <AdminOnly>
+                        <DeleteUtilityBillButton
+                          serviceTax={b.type === "SERVICE_TAX"}
+                          billId={b.id}
+                          propertyId={b.propertyId}
+                          paidAmount={b.paidAmount}
+                          returnTo={rowReturnTo}
+                          labelled
+                        />
+                      </AdminOnly>
                     ) : null}
                     </RowMenu>
                   </div>
@@ -553,6 +558,7 @@ export function UtilityBillsTable({
           </TableFooter>
         </Table>
       )}
+      <Pager {...pager} />
     </div>
   );
 }

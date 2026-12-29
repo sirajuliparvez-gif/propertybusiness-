@@ -30,7 +30,7 @@ import {
   getMultiMonthRentOptions,
   recordMultiMonthRentPayment,
 } from "@/lib/actions/tenant-rent";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { isPaymentMonth } from "@/lib/payment-month";
 import { allocateRentPayment, LEDGER_START_MONTH } from "@/lib/rent-ledger";
@@ -513,8 +513,10 @@ export function RecordTenantRentPaymentDialog({
                     : result.reason === "changed" ? "multiMonthChanged" : "multiMonthInvalid"));
                 }
                 } catch (error) {
-                  if (error && typeof error === "object" && "digest" in error) throw error;
-                  toast.error(t("receiptRetrySame"));
+                  unstable_rethrow(error);
+                  // Only an error the server sent has a digest; without one no answer came at all.
+                  const answered = typeof error === "object" && error !== null && "digest" in error;
+                  toast.error(t(answered ? "formSaveFailed" : "receiptRetrySame"));
                 }
               })
             }

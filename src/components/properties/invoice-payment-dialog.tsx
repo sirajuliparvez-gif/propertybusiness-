@@ -3,7 +3,7 @@
 import { PaymentWays, usePaymentWays } from "@/components/properties/payment-ways";
 import { useRef, useState, useTransition, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -131,8 +131,10 @@ export function InvoicePaymentDialog({
               }
             }
             } catch (error) {
-              if (error && typeof error === "object" && "digest" in error) throw error;
-              toast.error(t("receiptRetrySame"));
+              unstable_rethrow(error);
+              // Only an error the server sent has a digest; without one no answer came at all.
+              const answered = typeof error === "object" && error !== null && "digest" in error;
+              toast.error(t(answered ? "formSaveFailed" : "receiptRetrySame"));
             }
           });
         }}>

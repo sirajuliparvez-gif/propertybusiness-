@@ -9,19 +9,26 @@ import { recordAudit } from "@/lib/audit";
 // refused up front instead of exhausting the server.
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 
-export async function importDataAction(formData: FormData): Promise<ImportResult> {
+// Why a file was not read. An error thrown from here would reach the page as an English sentence
+// about "production builds", so it is answered instead.
+export type ImportRefusal = { problem: "noFile" | "tooBig" | "notExcel" | "noSheets" };
+
+export async function importDataAction(formData: FormData): Promise<ImportResult | ImportRefusal> {
   // Bulk import writes owners, properties, leases and money rows, so it is
   // admin-only and the batch records who ran it.
   const user = await requireAdmin();
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) {
-    throw new Error("একটি Excel ফাইল আপলোড করুন");
+    return { problem: "noFile" };
   }
   if (file.size > MAX_IMPORT_BYTES) {
-    throw new Error("ফাইলটি অনেক বড় (সর্বোচ্চ 10 MB)");
+    return { problem: "tooBig" };
   }
   const buffer = Buffer.from(await file.arrayBuffer());
+  // Every .xlsx is a zip file and starts with these two letters; an old .xls, a PDF or a photo does not.
+  if (buffer.subarray(0, 2).toString("latin1") !== "PK") return { problem: "notExcel" };
   const result = await importWorkbook(buffer, file.name, user.id);
+  if (!result) return { problem: "noSheets" };
   await recordAudit(user, {
     action: "import.run",
     entity: "ImportBatch",

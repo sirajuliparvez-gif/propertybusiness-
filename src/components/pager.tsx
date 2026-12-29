@@ -6,16 +6,18 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 const PAGE_SIZE = 20;
+// For lists read shop by shop: most markets still fit on one page.
+export const LONG_PAGE = 50;
 
 // One page of a long list. A new `resetKey` (the filters in use) starts again from the first page.
-export function usePage<T>(rows: T[], resetKey: string) {
+export function usePage<T>(rows: T[], resetKey: string, size = PAGE_SIZE) {
   const [state, setState] = useState({ key: resetKey, page: 0 });
-  const last = Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1);
+  const last = Math.max(0, Math.ceil(rows.length / size) - 1);
   const page = state.key === resetKey ? Math.min(state.page, last) : 0;
-  const start = page * PAGE_SIZE;
+  const start = page * size;
   return {
-    visible: rows.slice(start, start + PAGE_SIZE),
-    pager: { page, last, from: start + 1, to: Math.min(start + PAGE_SIZE, rows.length), total: rows.length, onPage: (next: number) => setState({ key: resetKey, page: next }) },
+    visible: rows.slice(start, start + size),
+    pager: { page, last, from: start + 1, to: Math.min(start + size, rows.length), total: rows.length, onPage: (next: number) => setState({ key: resetKey, page: next }) },
   };
 }
 

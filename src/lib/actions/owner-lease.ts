@@ -30,7 +30,8 @@ function str(formData: FormData, key: string) {
 // constraint's upsert shortcut, because Postgres treats every NULL unitId as distinct — a DB-level
 // upsert would never match an existing whole-property (null-unit) row and would just keep inserting
 // duplicates instead of correcting the entry.
-export async function recordOwnerRentPayment(formData: FormData) {
+// `left` comes back, with nothing saved, when the month owes less than that by now.
+export async function recordOwnerRentPayment(formData: FormData): Promise<{ left: number | null }> {
   const user = await requireCurrentUser();
   const locale = await getLocale();
   const propertyId = str(formData, "propertyId");
@@ -49,12 +50,18 @@ export async function recordOwnerRentPayment(formData: FormData) {
   const t = await getTranslations("Properties");
   const carrierNote = carrier ? t("ownerRentCarrierNote", { name: carrier }) : null;
 
+  // Set inside the transaction below; the cast stops TypeScript from narrowing it to null.
+  let left = null as number | null;
   // The same form sent twice (double click, retry) must not pay twice.
   await saveOnce(str(formData, "requestId"), user.id, async (tx, entry) => {
+    left = null;
     // Only months the market's agreement covers, from the start of the accounts up to now.
     const owed = (await getMarketOwnerMonths(propertyId, tx)).find((m) => m.month === month);
     if (!owed) throw new Error("No owner rent for this market and month");
-    if (amount > owed.left) throw new Error("Owner rent payment exceeds the outstanding amount for this month");
+    if (amount > owed.left) {
+      left = owed.left;
+      return;
+    }
 
     const unit = unitId
       ? await tx.unit.findFirst({
@@ -103,6 +110,7 @@ export async function recordOwnerRentPayment(formData: FormData) {
   for (const path of ["/market-owner-rent", `/market-owner-rent/${propertyId}`, `/properties/${propertyId}`, "/transactions"].flatMap((p) => localizedMutationPaths(locale, p))) {
     revalidatePath(path);
   }
+  return { left };
 }
 
 // Sets whether a market's owner is paid the running month's rent or the month before's. It only
@@ -135,7 +143,7 @@ export async function setOwnerRentMonthsBehind(propertyId: string, monthsBehind:
 // money. A partial refund is legitimate (owner may deduct damages/dues), so
 // the amount is editable rather than always assumed to be the full deposit.
 export async function endLeaseAgreement(formData: FormData) {
-  await requireCurrentUser();
+  const user = await requireCurrentUser();
   const locale = await getLocale();
   const agreementId = formData.get("agreementId") as string;
   const propertyId = formData.get("propertyId") as string;
@@ -172,6 +180,7 @@ export async function endLeaseAgreement(formData: FormData) {
     if (refundAmount > 0) {
       await tx.transaction.create({
         data: {
+          recordedByUserId: user.id,
           propertyId,
           type: "DOWNPAYMENT_REFUND_FROM_OWNER",
           direction: "INCOMING",
@@ -191,7 +200,7 @@ export async function endLeaseAgreement(formData: FormData) {
 // atomically — the "renew with new terms" flow. oldAgreementId is optional
 // since a property could in principle have no active agreement to end.
 export async function renewLeaseAgreement(formData: FormData) {
-  await requireCurrentUser();
+  const user = await requireCurrentUser();
   const locale = await getLocale();
   const propertyId = formData.get("propertyId") as string;
   if (!propertyId) throw new Error("Missing property id");
@@ -223,16 +232,26 @@ export async function renewLeaseAgreement(formData: FormData) {
   // agreement is renewed.
 
   await prisma.$transaction(async (tx) => {
-    if (oldAgreementId) {
-      await tx.ownerLeaseAgreement.updateMany({
-        where: { id: oldAgreementId, propertyId, status: "ACTIVE" },
+    // One market, one running agreement: a second press or a page left open must not start another.
+    const running = await tx.ownerLeaseAgreement.findFirst({
+      where: { propertyId, status: "ACTIVE" },
+      select: { id: true, downpaymentAmount: true },
+    });
+    if ((running?.id ?? null) !== oldAgreementId) throw new Error("The running agreement has changed");
+    if (running) {
+      const ended = await tx.ownerLeaseAgreement.updateMany({
+        where: { id: running.id, status: "ACTIVE" },
         data: { status: "ENDED", endDate: new Date(startDate) },
       });
+      if (ended.count !== 1) throw new Error("The running agreement has changed");
     }
+    // The advance the owner already holds stays with them under the new agreement, so it can still
+    // be taken back when that one ends. Only `downpaymentAmount`, money given now, is an entry.
+    const held = Math.round((Number(running?.downpaymentAmount ?? 0) + Number(downpaymentAmount ?? 0)) * 100) / 100;
     await tx.ownerLeaseAgreement.create({
       data: {
         propertyId,
-        downpaymentAmount,
+        downpaymentAmount: held > 0 ? held : null,
         fixedMonthlyRentAmount,
         startDate: new Date(startDate),
         endDate: endDate ? new Date(endDate) : undefined,
@@ -243,13 +262,14 @@ export async function renewLeaseAgreement(formData: FormData) {
 
     // New agreement, new deposit — not an operating expense, same reasoning
     // as createProperty's own DOWNPAYMENT_PAID_TO_OWNER entry.
-    if (downpaymentAmount) {
+    if (Number(downpaymentAmount ?? 0) > 0) {
       await tx.transaction.create({
         data: {
+          recordedByUserId: user.id,
           propertyId,
           type: "DOWNPAYMENT_PAID_TO_OWNER",
           direction: "OUTGOING",
-          amount: downpaymentAmount,
+          amount: downpaymentAmount!,
           method: downpaymentMethod,
           date: moneyDate(startDate),
         },

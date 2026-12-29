@@ -96,7 +96,7 @@ export default async function EmployeeSalarySlipPage({
             <p className="text-xs font-semibold text-muted-foreground">{t("invoiceEmployeeName")}</p>
             <p className="font-medium">{employee.name}</p>
             <p className="font-mono text-xs text-muted-foreground">
-              {employee.displayId} · {employee.role}
+              {[employee.displayId, employee.role].filter(Boolean).join(" · ")}
             </p>
             {employee.contactInfo ? (
               <p className="font-mono text-xs text-muted-foreground">{employee.contactInfo}</p>

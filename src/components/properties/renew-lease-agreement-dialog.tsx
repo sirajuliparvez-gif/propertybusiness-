@@ -25,6 +25,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
+import { formatTaka } from "@/lib/format";
 import { renewLeaseAgreement } from "@/lib/actions/owner-lease";
 import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
@@ -32,17 +33,21 @@ export function RenewLeaseAgreementDialog({
   propertyId,
   oldAgreementId,
   currentFixedMonthlyRentAmount,
+  heldDownpaymentAmount = null,
 }: {
   propertyId: string;
   oldAgreementId?: string;
   currentFixedMonthlyRentAmount?: number | null;
+  // The advance the owner holds under the running agreement; it carries over.
+  heldDownpaymentAmount?: number | null;
 }) {
   const t = useTranslations("Properties");
   const { isPending, onSubmit } = useSafeSubmit(t("leaseRenewedToast"));
   const [rentMode, setRentMode] = useState<"perUnit" | "fixed">(
     currentFixedMonthlyRentAmount != null ? "fixed" : "perUnit"
   );
-  const [downpaymentMethod, setDownpaymentMethod] = useState("NONE");
+  const [downpaymentMethod, setDownpaymentMethod] = useState("CASH");
+  const held = heldDownpaymentAmount ?? 0;
   const todayValue = dhakaTodayISO();
 
   return (
@@ -90,9 +95,12 @@ export function RenewLeaseAgreementDialog({
             </FormField>
           ) : null}
 
+          {held > 0 ? (
+            <p className="rounded-lg border bg-muted/40 px-3 py-2 text-xs">{t("renewHeldAdvance", { amount: formatTaka(held) })}</p>
+          ) : null}
           {rentMode === "fixed" ? (
             <div className="grid gap-3 sm:grid-cols-2">
-              <FormField label={t("downpaymentAmount")} htmlFor="renewDownpaymentAmount">
+              <FormField label={t(held > 0 ? "renewNewAdvance" : "downpaymentAmount")} htmlFor="renewDownpaymentAmount">
                 <Input
                   id="renewDownpaymentAmount"
                   name="downpaymentAmount"

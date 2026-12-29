@@ -82,6 +82,7 @@ export async function getCombinedRentDue(leaseId: string, requestedMonth?: strin
   const ticks = dueTicks(lines, billMonth, current, onBill);
 
   return {
+    tenantId: lease.tenantId,
     tenantName: lease.tenant.name,
     propertyId,
     propertyName: shops[0].unit.unitType.property.name,

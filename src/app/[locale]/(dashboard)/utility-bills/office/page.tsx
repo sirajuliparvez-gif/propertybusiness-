@@ -21,9 +21,9 @@ export default async function UtilityOfficePage({ searchParams }: { searchParams
   const [t, locale, user, data] = await Promise.all([getTranslations("Properties"), getLocale(), getCurrentUser(), getUtilityOffice(asked)]);
   const { month, markets, payments } = data;
   const admin = user?.role === "ADMIN";
-  const sum = (key: "collected" | "paid" | "ownCost") => markets.reduce((total, row) => total + Math.round(row[key] * 100), 0) / 100;
+  const sum = (key: "collected" | "paid" | "ownCost" | "inHand") => markets.reduce((total, row) => total + Math.round(row[key] * 100), 0) / 100;
   const [collected, paid, ownCost] = [sum("collected"), sum("paid"), sum("ownCost")];
-  const inHand = Math.round((collected - paid) * 100) / 100;
+  const inHand = sum("inHand");
   const path = `/utility-bills/office?month=${month}`;
   const inHandOf = new Map(markets.map((row) => [row.propertyId, row.inHand]));
 
@@ -37,7 +37,7 @@ export default async function UtilityOfficePage({ searchParams }: { searchParams
         subtitle={t("officePaySubtitle")}
         month={<ReportMonthSelect month={month} months={data.months} basePath="/utility-bills/office" label={t("officePayMonth")} />}
         actions={<OfficePaymentDialog key={`${month}-${add}`} month={month} currentMonth={data.currentMonth} dismissTo={add ? path : undefined}
-          places={data.properties.map((row) => ({ ...row, inHand: inHandOf.get(row.id) ?? 0 }))} />}
+          places={data.properties.map((row) => ({ ...row, inHand: inHandOf.get(row.id) ?? 0 }))} shares={data.shares} />}
       />
 
       <SummaryCard
@@ -60,7 +60,8 @@ export default async function UtilityOfficePage({ searchParams }: { searchParams
               <li key={row.propertyId ?? "office"} className="grid gap-x-4 gap-y-1 px-4 py-3 text-sm sm:grid-cols-[minmax(0,1.5fr)_repeat(3,minmax(0,1fr))] sm:items-baseline">
                 <span className="font-medium">
                   {row.name ?? t("officePayOwnOffice")}
-                  {row.ownCost > 0 ? <span className="block text-xs font-normal text-muted-foreground">{t("officePayOwnCostOf", { amount: formatTaka(row.ownCost, 2) })}</span> : null}
+                  {row.share > 0 ? <span className="block text-xs font-normal text-muted-foreground">{t("officePayShareOf", { amount: formatTaka(row.share, 2) })}</span> : null}
+                  {row.ownCost > row.share ? <span className="block text-xs font-normal text-muted-foreground">{t("officePayOwnCostOf", { amount: formatTaka(Math.round((row.ownCost - row.share) * 100) / 100, 2) })}</span> : null}
                 </span>
                 {row.propertyId ? ([
                   ["officePayCollected", row.collected, ""],

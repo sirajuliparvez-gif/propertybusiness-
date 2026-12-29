@@ -22,11 +22,13 @@ const ERRORS: Record<Extract<OfficePaymentResult, { ok: false }>["error"], strin
   missing: "officePayErrMissing", badAmount: "moneyError_badAmount", badWays: "officePayBadWays", badDate: "moneyError_badDate", notFound: "officePayErrMissing",
 };
 
-export function OfficePaymentDialog({ month, currentMonth, places, dismissTo }: {
+export function OfficePaymentDialog({ month, currentMonth, places, shares, dismissTo }: {
   month: string;
   currentMonth: string;
   // The markets, with what is still in hand of this month's tenants' bill money.
   places: { id: string; name: string; inHand: number }[];
+  // Our own part of this month's bills, already a cost, by "market:type".
+  shares: Record<string, number>;
   // Opened by the quick action: closing it cleans the address.
   dismissTo?: string;
 }) {
@@ -35,19 +37,24 @@ export function OfficePaymentDialog({ month, currentMonth, places, dismissTo }: 
   const router = useRouter();
   const [open, setOpen] = useState(dismissTo != null);
   const [place, setPlace] = useState("");
-  // Water is always the company's own cost here (as on the bills themselves), so it starts there.
-  const [whose, setWhose] = useState<"tenants" | "ours">("tenants");
+  const [type, setType] = useState("ELECTRICITY");
+  const [picked, setPicked] = useState<"tenants" | "ours" | null>(null);
   const [amount, setAmount] = useState("");
   const payment = usePaymentWays(Math.round(Number(amount) * 100) || 0);
   const [billMonth, setBillMonth] = useState(month);
   const { isPending, onSubmit } = useSafeSubmit(undefined, true);
+  const share = billMonth === month ? shares[`${place}:${type}`] ?? 0 : 0;
+  // Water is always the company's own cost here (as on the bills themselves), so it starts there,
+  // unless the bills already wrote that cost.
+  const whose = picked ?? (type === "WATER" && share === 0 ? "ours" : "tenants");
   const inHand = billMonth === month ? places.find((row) => row.id === place)?.inHand ?? 0 : 0;
 
   function change(next: boolean) {
     setOpen(next);
     if (next) {
       setPlace("");
-      setWhose("tenants");
+      setType("ELECTRICITY");
+      setPicked(null);
       setAmount("");
       payment.reset();
       setBillMonth(month);
@@ -69,15 +76,15 @@ export function OfficePaymentDialog({ month, currentMonth, places, dismissTo }: 
         })}>
           <input type="hidden" name="payments" value={payment.posted} />
           <FormField label={t("officePayPlace")} htmlFor="office-pay-place" required>
-            <select id="office-pay-place" name="place" required value={place} onChange={(event) => setPlace(event.target.value)} className={SELECT}>
+            <select id="office-pay-place" name="place" required value={place} onChange={(event) => { setPlace(event.target.value); setPicked(null); }} className={SELECT}>
               <option value="">{t("expenseChooseMarket")}</option>
               {places.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
               <option value="COMPANY">{t("officePayOwnOffice")}</option>
             </select>
           </FormField>
           <FormField label={t("utilityType")} htmlFor="office-pay-type" required>
-            <select id="office-pay-type" name="type" required defaultValue="ELECTRICITY" onChange={(event) => setWhose(event.target.value === "WATER" ? "ours" : "tenants")} className={SELECT}>
-              {OFFICE_BILL_TYPES.map((type) => <option key={type} value={type}>{t(utilityTypeLabels[type])}</option>)}
+            <select id="office-pay-type" name="type" required value={type} onChange={(event) => { setType(event.target.value); setPicked(null); }} className={SELECT}>
+              {OFFICE_BILL_TYPES.map((value) => <option key={value} value={value}>{t(utilityTypeLabels[value])}</option>)}
             </select>
           </FormField>
           <FormField label={t("officePayMonth")} htmlFor="office-pay-month" required>
@@ -96,12 +103,13 @@ export function OfficePaymentDialog({ month, currentMonth, places, dismissTo }: 
               <div className="grid gap-2 sm:grid-cols-2">
                 {(["tenants", "ours"] as const).map((value) => (
                   <label key={value} className="grid min-h-14 cursor-pointer content-center rounded-lg border bg-background px-3 py-2 transition-colors hover:bg-muted has-checked:border-primary has-checked:bg-primary/5 has-checked:ring-1 has-checked:ring-primary has-focus-visible:ring-2 has-focus-visible:ring-ring">
-                    <input type="radio" name="whose" value={value} checked={whose === value} onChange={() => setWhose(value)} className="sr-only" />
+                    <input type="radio" name="whose" value={value} checked={whose === value} onChange={() => setPicked(value)} className="sr-only" />
                     <span className="text-sm font-semibold">{t(`officePayWhose_${value}`)}</span>
                     <span className="text-xs text-muted-foreground">{t(`officePayWhose_${value}Hint`)}</span>
                   </label>
                 ))}
               </div>
+              {share > 0 ? <p className="text-xs text-muted-foreground">{t("officePayShareHint", { amount: formatTaka(share, 2) })}</p> : null}
             </fieldset>
           )}
           <div className="grid gap-4 sm:col-span-2">

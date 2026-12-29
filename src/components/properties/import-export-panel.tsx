@@ -1,8 +1,10 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Download, CalendarDays, Loader2, Upload, CheckCircle2, AlertTriangle } from "lucide-react";
+import { AdminOnly } from "@/components/admin-only";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -39,10 +41,15 @@ export function ImportExportPanel({ properties }: { properties: { id: string; na
     formData.set("file", file);
     startTransition(async () => {
       try {
-        const r = await importDataAction(formData);
-        setResult(r);
-      } catch (e) {
-        setErrorMsg(e instanceof Error ? e.message : t("importExportGenericError"));
+        setErrorMsg(null);
+        const answer = await importDataAction(formData);
+        if ("problem" in answer) {
+          setResult(null);
+          setErrorMsg(t({ noFile: "importNoFile", tooBig: "importTooBig", notExcel: "importNotExcel", noSheets: "importNoSheets" }[answer.problem]));
+        } else setResult(answer);
+      } catch (error) {
+        unstable_rethrow(error);
+        setErrorMsg(t("importExportGenericError"));
       }
     });
   }
@@ -91,6 +98,7 @@ export function ImportExportPanel({ properties }: { properties: { id: string; na
         </CardContent>
       </Card>
 
+      <AdminOnly otherwise={<p className="rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground">{t("importAdminOnly")}</p>}>
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
@@ -124,9 +132,10 @@ export function ImportExportPanel({ properties }: { properties: { id: string; na
           {result ? (
             <div className="flex flex-col gap-3 rounded-lg border p-3">
               <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                <CheckCircle2 className="size-4 text-success" />
+                {result.totalErrors > 0 ? <AlertTriangle className="size-4 text-warning" /> : <CheckCircle2 className="size-4 text-success" />}
                 {t("importResultSummary", { created: result.totalCreated, errors: result.totalErrors })}
               </div>
+              {result.totalErrors > 0 ? <p className="text-sm text-muted-foreground">{t("importFixAndSendAgain")}</p> : null}
               <div className="flex flex-col gap-2">
                 {result.results.map((r) => (
                   <div key={r.sheet} className="flex flex-col gap-1 border-t pt-2 first:border-t-0 first:pt-0">
@@ -157,6 +166,7 @@ export function ImportExportPanel({ properties }: { properties: { id: string; na
           ) : null}
         </CardContent>
       </Card>
+      </AdminOnly>
     </div>
   );
 }

@@ -13,24 +13,31 @@ export const OFFICE_PAYMENT_TYPES = ["UTILITY_BILL_PAID", "UTILITY_EXPENSE"] as 
 export const officePaymentType = (tenantsMoney: boolean, propertyId: string | null) =>
   tenantsMoney && propertyId ? "UTILITY_BILL_PAID" as const : "UTILITY_EXPENSE" as const;
 
+// Our part of a tenant's bill: a cost, but no money moves until the office's bill is paid, so
+// wherever money itself is added up these entries are left out.
+export const OUR_BILL_SHARE = { type: "UTILITY_EXPENSE" as const, method: null, utilityBillId: { not: null } };
+
 type Row = { propertyId: string | null; amount: number };
 
 // One month, market by market: what tenants gave for their bills, what of it went to the utility
 // office, and what is still in hand (below zero when the office was paid before tenants paid).
-export function officeBillSummary({ collected, paid, ownCost }: { collected: Row[]; paid: Row[]; ownCost: Row[] }) {
-  const markets = new Map<string | null, { collected: number; paid: number; ownCost: number }>();
-  const add = (rows: Row[], key: "collected" | "paid" | "ownCost") => {
+// `share` is the part of the bills the company took on itself: a cost since then, but its money
+// only goes out with the office's bill, so it is in hand until that is paid.
+export function officeBillSummary({ collected, share, paid, ownCost }: { collected: Row[]; share: Row[]; paid: Row[]; ownCost: Row[] }) {
+  const markets = new Map<string | null, { collected: number; share: number; paid: number; ownCost: number }>();
+  const add = (rows: Row[], key: "collected" | "share" | "paid" | "ownCost") => {
     for (const row of rows) {
-      const entry = markets.get(row.propertyId) ?? { collected: 0, paid: 0, ownCost: 0 };
+      const entry = markets.get(row.propertyId) ?? { collected: 0, share: 0, paid: 0, ownCost: 0 };
       entry[key] += Math.round(row.amount * 100);
       markets.set(row.propertyId, entry);
     }
   };
   add(collected, "collected");
+  add(share, "share");
   add(paid, "paid");
   add(ownCost, "ownCost");
   return [...markets].map(([propertyId, sums]) => ({
-    propertyId, collected: sums.collected / 100, paid: sums.paid / 100, ownCost: sums.ownCost / 100,
-    inHand: (sums.collected - sums.paid) / 100,
+    propertyId, collected: sums.collected / 100, share: sums.share / 100, paid: sums.paid / 100, ownCost: sums.ownCost / 100,
+    inHand: (sums.collected + sums.share - sums.paid) / 100,
   }));
 }

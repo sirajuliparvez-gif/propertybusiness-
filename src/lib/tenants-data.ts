@@ -411,7 +411,7 @@ export async function getPersonLeases(tenantId: string) {
     select: {
       id: true, status: true, startDate: true, movedOutAt: true, endDate: true,
       monthlyRentAmount: true, serviceChargeType: true, serviceChargeValue: true,
-      unit: { select: { label: true, unitType: { select: { property: { select: { name: true } } } } } },
+      unit: { select: { label: true, unitType: { select: { property: { select: { id: true, name: true } } } } } },
       rentRates: { orderBy: { effectiveMonth: "asc" } },
       rentPayments: { select: { id: true, month: true, dueDate: true, dueAmount: true, paidAmount: true, status: true, paidAt: true } },
     },
@@ -430,6 +430,7 @@ export async function getPersonLeases(tenantId: string) {
     );
     return {
       id: lease.id,
+      propertyId: lease.unit.unitType.property.id,
       propertyName: lease.unit.unitType.property.name,
       unitLabel: lease.unit.label,
       left,
@@ -583,6 +584,7 @@ export async function getTenantProfile(leaseId: string) {
       payment.id,
       {
         editable: payment._count.transactions === 1 && payment._count.downpaymentAdjustments === 0,
+        fromAdvance: payment._count.downpaymentAdjustments > 0,
         transaction: payment.transactions[0] ?? null,
       },
     ])
@@ -602,6 +604,7 @@ export async function getTenantProfile(leaseId: string) {
       createdAt: e.rentPaymentId ? (paymentCreatedAtById.get(e.rentPaymentId) ?? null) : null,
       installments: e.rentPaymentId ? installmentsOf(e.rentPaymentId) : [],
       method: e.method ?? null,
+      fromAdvance: editDetails?.fromAdvance ?? false,
       pastDue: e.pastDue,
       editable: editDetails?.editable ?? false,
       transactionAmount: editDetails?.transaction ? Number(editDetails.transaction.amount) : null,
@@ -639,7 +642,11 @@ export async function getTenantProfile(leaseId: string) {
   // the payment-history table's own display window.
   const tracked = payments.slice(0, 6);
   const settled = tracked.filter((p) => p.paidAt != null);
-  const { judged: judgedMonths, rate: onTimeRate } = onTimeSummary(tracked, dhakaISO);
+  const { judged: judgedMonths, rate: onTimeRate } = onTimeSummary(
+    // Someone who came after the due day could not have paid their first month any sooner.
+    tracked.map((p) => ({ ...p, dueDate: p.dueDate < lease.startDate ? lease.startDate : p.dueDate })),
+    dhakaISO,
+  );
   const avgPaymentDay =
     settled.length > 0
       ? Math.round(settled.reduce((sum, p) => sum + p.paidAt!.getDate(), 0) / settled.length)

@@ -2,6 +2,7 @@ import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SiteHeader } from "@/components/site-header";
 import { MobileTopBar } from "@/components/mobile/mobile-top-bar";
+import { AdminProvider } from "@/components/admin-only";
 import { MobileTabBar } from "@/components/mobile/mobile-tab-bar";
 import { Suspense } from "react";
 import { DashboardNotifications } from "@/components/dashboard/dashboard-notifications";
@@ -25,6 +26,7 @@ export default async function DashboardLayout({
   );
 
   return (
+    <AdminProvider admin={user.role === "ADMIN"}>
     <SidebarProvider>
       <RentActionFeedback />
       <TakeMoneyFinder />
@@ -47,5 +49,6 @@ export default async function DashboardLayout({
         </div>
       </SidebarInset>
     </SidebarProvider>
+    </AdminProvider>
   );
 }

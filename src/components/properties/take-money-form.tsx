@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { unstable_rethrow } from "next/navigation";
 import { useRouter } from "@/i18n/navigation";
 import { recordCombinedRentPayment } from "@/lib/actions/combined-rent";
 import type { CombinedDueLine } from "@/lib/combined-rent-data";
@@ -130,8 +131,10 @@ export function TakeMoneyForm({ leaseId, month, lines, advance, embedded = false
               toast.error(t("togetherInvalid"));
             }
           } catch (error) {
-            if (error && typeof error === "object" && "digest" in error) throw error;
-            toast.error(t("receiptRetrySame"));
+            unstable_rethrow(error);
+            // Only an error the server sent has a digest; without one no answer came at all.
+            const answered = typeof error === "object" && error !== null && "digest" in error;
+            toast.error(t(answered ? "formSaveFailed" : "receiptRetrySame"));
           }
         });
       }}

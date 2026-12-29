@@ -5,6 +5,7 @@ import { useTranslations, useLocale } from "next-intl";
 import { Printer, Search, Zap } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { LONG_PAGE, Pager, usePage } from "@/components/pager";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -14,6 +15,7 @@ import {
   type UtilityBillRow,
 } from "@/components/properties/utility-bills-table";
 import { EditUtilityBillDialog } from "@/components/properties/edit-utility-bill-dialog";
+import { AdminOnly } from "@/components/admin-only";
 import { DeleteUtilityBillButton } from "@/components/properties/delete-utility-bill-button";
 import { formatTaka, formatDate } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payment-method";
@@ -46,6 +48,7 @@ export function MobileUtilityBillsList({
     if (filter === "paid") return searched.filter((b) => b.status === "PAID");
     return searched;
   }, [bills, filter, query]);
+  const { visible, pager } = usePage(filtered, [filter, query].join("|"), LONG_PAGE);
 
   if (bills.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground md:hidden">{t(unpaidOnly ? "noUtilityArrears" : "noUtilityBills")}</p>;
@@ -58,7 +61,7 @@ export function MobileUtilityBillsList({
   ];
 
   return (
-    <div className="flex flex-col gap-3 md:hidden">
+    <div data-paged className="flex flex-col gap-3 md:hidden">
       <InputGroup className="h-9">
         <InputGroupAddon>
           <Search className="size-3.5 opacity-50" />
@@ -91,8 +94,8 @@ export function MobileUtilityBillsList({
         <p className="py-8 text-center text-sm text-muted-foreground">{t(unpaidOnly ? "noUtilityArrears" : "noUtilityBills")}</p>
       ) : (
         <Card className="overflow-hidden p-0">
-          <ul className="divide-y">
-            {filtered.map((b) => {
+          <ul className="divide-y [&_[data-slot=button]]:min-h-9">
+            {visible.map((b) => {
               const row = (
                 <>
                   <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
@@ -126,6 +129,12 @@ export function MobileUtilityBillsList({
                     >
                       {b.status === "PAID" ? t("paid") : b.status === "PARTIAL" ? t("pending") : t("billStatusUnpaid")}
                     </Badge>
+                    {/* The whole row takes the payment; this says so. */}
+                    {allowPayment && b.status !== "PAID" ? (
+                      <span className="mt-1.5 flex h-8 items-center justify-center rounded-lg border px-2.5 text-xs font-medium text-primary">
+                        {t("payBill")}
+                      </span>
+                    ) : null}
                   </div>
                 </>
               );
@@ -158,14 +167,16 @@ export function MobileUtilityBillsList({
                     </Link>
                     {b.type === "SERVICE_TAX" ? null : <EditUtilityBillDialog bill={b} returnTo={returnTo} labelled />}
                     {b.status !== "PAID" ? (
-                      <DeleteUtilityBillButton
-                        labelled
-                        serviceTax={b.type === "SERVICE_TAX"}
-                        billId={b.id}
-                        propertyId={b.propertyId}
-                        paidAmount={b.paidAmount}
-                        returnTo={returnTo}
-                      />
+                      <AdminOnly>
+                        <DeleteUtilityBillButton
+                          labelled
+                          serviceTax={b.type === "SERVICE_TAX"}
+                          billId={b.id}
+                          propertyId={b.propertyId}
+                          paidAmount={b.paidAmount}
+                          returnTo={returnTo}
+                        />
+                      </AdminOnly>
                     ) : null}
                   </div>
                 </li>
@@ -174,6 +185,7 @@ export function MobileUtilityBillsList({
           </ul>
         </Card>
       )}
+      <Pager {...pager} />
     </div>
   );
 }

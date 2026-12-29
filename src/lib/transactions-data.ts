@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import { resolveListMonth, listMonthOptions } from "@/lib/list-month";
 import { dhakaISO } from "@/lib/dhaka-time";
 import { prisma } from "@/lib/prisma";
@@ -7,6 +8,7 @@ import { isDirectlyEditableTransactionType } from "@/lib/transaction-edit";
 
 export async function getAllTransactionsData(requestedMonth?: string) {
   const scope = resolveListMonth(requestedMonth);
+  const office = (await getTranslations("Properties"))("officeShortLabel");
   const [transactions, filterRows] = await Promise.all([prisma.transaction.findMany({
     where: scope.selectedMonth ? { date: { gte: scope.start, lt: scope.end } } : undefined,
     orderBy: { date: "desc" },
@@ -56,7 +58,7 @@ export async function getAllTransactionsData(requestedMonth?: string) {
       date: t.date,
       propertyId: t.propertyId,
       // Office expenses and the salaries of company staff belong to no market.
-      propertyName: t.property?.name ?? "অফিস",
+      propertyName: t.property?.name ?? office,
       unitLabel: t.unit?.label ?? null,
       relatedName:
         t.tenantLease?.tenant.name ?? t.payrollRecord?.employee.name ?? t.guestStay?.guestName ?? null,
@@ -104,7 +106,7 @@ export async function getAllTransactionsData(requestedMonth?: string) {
 
   const properties = Array.from(
     new Map(filterRows
-      ? filterRows.map((row) => [row.propertyId, row.property?.name ?? "অফিস"] as const)
+      ? filterRows.map((row) => [row.propertyId, row.property?.name ?? office] as const)
       : rows.map((row) => [row.propertyId, row.propertyName] as const)),
     ([id, name]) => ({ id, name })
   );
