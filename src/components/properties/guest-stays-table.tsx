@@ -197,7 +197,7 @@ export function GuestStaysTable({
                         <CollectGuestStayPaymentDialog
                           propertyId={b.propertyId}
                           guestStayId={b.id}
-                          defaultAmount={b.remaining}
+                          remaining={b.remaining}
                           returnTo={showPropertyColumn ? "/guest-stays" : undefined}
                         />
                       ) : null}

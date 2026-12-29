@@ -1,6 +1,6 @@
 "use client";
 
-import { PaymentMethodPicker } from "@/components/properties/payment-method-picker";
+import { PaymentWays, usePaymentWays } from "@/components/properties/payment-ways";
 import { receiptAttempt, type ReceiptAttempt } from "@/lib/receipt-request";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -133,7 +133,7 @@ export function RecordTenantRentPaymentDialog({
   const billFields = useRef<{ read: (data: FormData) => FormData[] | null }>(null);
   const todayValue = dhakaTodayISO();
   const [mode, setMode] = useState<Mode>(deductFromAdvance ? "downpaymentAdjustment" : arrearsPeriod ? "overdue" : monthSettled && !initialBillingMonth ? "advance" : "cash");
-  const [method, setMethod] = useState("CASH");
+  const [newBillCents, setNewBillCents] = useState(0);
   const [paymentDate, setPaymentDate] = useState(todayValue);
   // A lease that starts later has no rent before its first month, so that is the month to begin with.
   const latestMonth = leaseStartMonth && leaseStartMonth > todayValue.slice(0, 7) ? leaseStartMonth : todayValue.slice(0, 7);
@@ -271,6 +271,12 @@ export function RecordTenantRentPaymentDialog({
   }).reduce((sum, value) => sum + value, 0);
   const billMonth = fixedBillingMonth ?? billingMonth;
   const showUtilityBills = (mode === "cash" || mode === "multiMonth") && isPaymentMonth(billMonth);
+  // Everything this press takes, so it can be shared over cash, bank and bKash.
+  const typedTotal = mode === "multiMonth" ? multiMonthTotal
+    : mode === "overdue" ? overdueValue + utilityTotal
+    : mode === "advance" ? advanceTotal
+    : (simpleCollection && !validCashPayment ? 0 : cashPayment) + (simpleCollection ? utilityTotal : 0);
+  const payment = usePaymentWays((Math.round(typedTotal * 100) || 0) + (addingBill && showUtilityBills ? newBillCents : 0));
   const actionMonth = mode === "advance" ? startMonth : billingMonth;
   const actionAmount =
     mode === "advance" ? advanceTotal : mode === "overdue" ? (Number.isFinite(overdueValue) ? overdueValue : 0) + utilityTotal : Number(amount);
@@ -377,6 +383,7 @@ export function RecordTenantRentPaymentDialog({
     <Dialog open={open} onOpenChange={(next) => {
       if (isPending) return;
       setOpen(next);
+      if (next) payment.reset();
       if (!next) {
         setHasUtilityDraft(false);
         setAddingBill(false);
@@ -498,12 +505,12 @@ export function RecordTenantRentPaymentDialog({
                   } else if (result?.reason === "invalid") {
                     toast.error(t("overdueInvalidPayment"));
                   }
-                } else if (mode === "advance") {
-                  const result = await recordAdvanceRentPayment(formData);
-                  if (result?.reason === "beforeLeaseStart") toast.error(t("rentBeforeLeaseStart"));
                 } else {
-                  const result = await recordTenantRentPayment(formData);
-                  if (result?.reason === "beforeLeaseStart") toast.error(t("rentBeforeLeaseStart"));
+                  receiptRequest.current = receiptAttempt(formData, receiptRequest.current);
+                  formData.set("receiptRequestId", receiptRequest.current.id);
+                  const result = await (mode === "advance" ? recordAdvanceRentPayment : recordTenantRentPayment)(formData);
+                  if (result) toast.error(t(result.reason === "beforeLeaseStart" ? "rentBeforeLeaseStart"
+                    : result.reason === "changed" ? "multiMonthChanged" : "multiMonthInvalid"));
                 }
                 } catch (error) {
                   if (error && typeof error === "object" && "digest" in error) throw error;
@@ -516,7 +523,7 @@ export function RecordTenantRentPaymentDialog({
             <input type="hidden" name="propertyId" value={propertyId} />
             <input type="hidden" name="tenantLeaseId" value={tenantLeaseId} />
             <input type="hidden" name="mode" value={mode} />
-            <input type="hidden" name="method" value={mode !== "downpaymentAdjustment" ? method : ""} />
+            {mode !== "downpaymentAdjustment" ? <input type="hidden" name="payments" value={payment.posted} /> : null}
             {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
 
             {mode === "multiMonth" ? <input type="hidden" name="multiMonthPayments" value={JSON.stringify(monthPayments)} /> : null}
@@ -867,7 +874,7 @@ export function RecordTenantRentPaymentDialog({
                   value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} required />
               </FormField>
               {mode !== "downpaymentAdjustment" ? (
-                <PaymentMethodPicker value={method} onChange={setMethod} />
+                <PaymentWays state={payment} />
               ) : (
                 <FormField label={t("notes")} htmlFor="rentPaymentNotes">
                   <Input id="rentPaymentNotes" name="notes" />
@@ -894,7 +901,7 @@ export function RecordTenantRentPaymentDialog({
                       </Button>
                     </div>
                     <AddUtilityBillForm key={billMonth} tenantBilling={{ leaseId: tenantLeaseId, month: billMonth }}
-                      collectionRef={billFields} onDraftChange={setHasUtilityDraft} />
+                      collectionRef={billFields} onDraftChange={setHasUtilityDraft} onReceivedChange={setNewBillCents} />
                   </>
                 ) : (
                   <Button type="button" variant="outline" size="sm" className="justify-self-start" disabled={isPending}
@@ -908,7 +915,7 @@ export function RecordTenantRentPaymentDialog({
                   <DialogClose render={<Button type="button" variant="outline" />}>
                     {t("cancel")}
                   </DialogClose>
-                  <Button type="submit" disabled={isPending || (!addingBill && simpleCollection && mode === "cash" &&
+                  <Button type="submit" disabled={isPending || (mode !== "downpaymentAdjustment" && payment.split && !payment.ready) || (!addingBill && simpleCollection && mode === "cash" &&
                     !validCashPayment && !(noRentPayment && utilityPayments.length)) ||
                     (mode === "overdue" && !canSubmitOverdue) || (!addingBill && mode === "multiMonth" && !canSubmitMultiMonth)}>
                     {isPending ? <Loader2 className="size-4 animate-spin" /> : null}

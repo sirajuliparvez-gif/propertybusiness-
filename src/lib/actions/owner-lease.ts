@@ -2,15 +2,18 @@
 
 import { dhakaToday } from "@/lib/dhaka-time";
 import { revalidatePath } from "next/cache";
-import { getLocale } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "@/i18n/navigation";
 
 import { requireCurrentUser } from "@/lib/auth/session";
 import { assertAmounts, moneyDate, parseMoneyAmount, isPastOrTodayDate } from "@/lib/money-input";
-import { validReceiptRequestId } from "@/lib/receipt-request";
+import { saveOnce } from "@/lib/save-once";
 import { isPaymentMonth } from "@/lib/payment-month";
 import { remainingAmount } from "@/lib/payment-progress";
+import { readPaymentParts, REFERENCE_MAX } from "@/lib/take-money";
+import { recordAudit } from "@/lib/audit";
+import { OWNER_RENT_MONTHS_BEHIND } from "@/lib/market-owner-rent";
 import { getMarketOwnerMonths } from "@/lib/market-owner-rent-data";
 import { localizedMutationPaths } from "@/lib/localized-revalidation";
 function str(formData: FormData, key: string) {
@@ -21,7 +24,8 @@ function str(formData: FormData, key: string) {
 // Records rent handed to a market's owner for one chosen month (`billingMonth`), whatever day the
 // money was paid: the month decides which rent is settled, the date decides which month's cost it is.
 // Either a whole-property sum (unitId omitted) or one shop's share; both count toward the month,
-// and together they can never pass what the month comes to.
+// and together they can never pass what the month comes to. Money handed over in more than one way
+// at once (part cash, part bank) is one entry per way, all under the form's one request id.
 // Finds-then-writes manually rather than relying on the (agreementId, month, unitId) unique
 // constraint's upsert shortcut, because Postgres treats every NULL unitId as distinct — a DB-level
 // upsert would never match an existing whole-property (null-unit) row and would just keep inserting
@@ -34,30 +38,19 @@ export async function recordOwnerRentPayment(formData: FormData) {
   const dateStr = str(formData, "date");
   const amountRaw = parseMoneyAmount(str(formData, "amount"));
   const unitId = str(formData, "unitId");
-  const requestId = str(formData, "paymentRequestId");
   if (!propertyId || !isPaymentMonth(month)) throw new Error("Missing property or month");
   if (!amountRaw) throw new Error("Invalid owner rent amount");
   if (!dateStr || !isPastOrTodayDate(dateStr)) throw new Error("Invalid owner rent date");
-  if (!validReceiptRequestId(requestId)) throw new Error("Invalid owner rent request");
   const amount = Number(amountRaw);
   const paidDate = new Date(dateStr);
+  const parts = readPaymentParts(str(formData, "payments"), Math.round(amount * 100));
+  if (!parts) throw new Error("Invalid owner rent payment methods");
+  const carrier = str(formData, "carrier")?.slice(0, REFERENCE_MAX);
+  const t = await getTranslations("Properties");
+  const carrierNote = carrier ? t("ownerRentCarrierNote", { name: carrier }) : null;
 
-  const methodRaw = formData.get("method");
-  const method =
-    methodRaw === "CASH" ||
-    methodRaw === "BKASH" ||
-    methodRaw === "NAGAD" ||
-    methodRaw === "BANK" ||
-    methodRaw === "OTHER"
-      ? methodRaw
-      : null;
-
-  await prisma.$transaction(async (tx) => {
-    // The same form sent twice (double click, retry) must not pay twice.
-    if (requestId && await tx.transaction.findFirst({
-      where: { paymentReceiptId: requestId, type: "RENT_PAID_TO_OWNER" }, select: { id: true },
-    })) return;
-
+  // The same form sent twice (double click, retry) must not pay twice.
+  await saveOnce(str(formData, "requestId"), user.id, async (tx, entry) => {
     // Only months the market's agreement covers, from the start of the accounts up to now.
     const owed = (await getMarketOwnerMonths(propertyId, tx)).find((m) => m.month === month);
     if (!owed) throw new Error("No owner rent for this market and month");
@@ -88,24 +81,50 @@ export async function recordOwnerRentPayment(formData: FormData) {
           data: { ...data, ownerLeaseAgreementId: owed.agreementId, unitId, month, dueDate: new Date(`${month}-01`) },
         });
 
-    await tx.transaction.create({
-      data: {
-        recordedByUserId: user.id,
-        propertyId,
-        type: "RENT_PAID_TO_OWNER",
-        direction: "OUTGOING",
-        amount: amountRaw,
-        method,
-        unitId,
-        ownerRentPaymentId: payment.id,
-        paymentReceiptId: requestId,
-        date: paidDate,
-      },
-    });
-  }, { isolationLevel: "Serializable" });
+    for (const part of parts) {
+      await tx.transaction.create({
+        data: {
+          ...entry,
+          propertyId,
+          type: "RENT_PAID_TO_OWNER",
+          direction: "OUTGOING",
+          amount: part.amountCents / 100,
+          method: part.method,
+          notes: [part.reference, carrierNote].filter(Boolean).join(" · ") || null,
+          unitId,
+          ownerRentPaymentId: payment.id,
+          date: paidDate,
+        },
+      });
+    }
+  });
 
   // No redirect: the form is opened from more than one page and simply closes.
-  for (const path of ["/market-owner-rent", `/properties/${propertyId}`, "/transactions"].flatMap((p) => localizedMutationPaths(locale, p))) {
+  for (const path of ["/market-owner-rent", `/market-owner-rent/${propertyId}`, `/properties/${propertyId}`, "/transactions"].flatMap((p) => localizedMutationPaths(locale, p))) {
+    revalidatePath(path);
+  }
+}
+
+// Sets whether a market's owner is paid the running month's rent or the month before's. It only
+// decides which month the pages show as due; money already recorded stays where it is.
+export async function setOwnerRentMonthsBehind(propertyId: string, monthsBehind: number) {
+  const user = await requireCurrentUser();
+  if (typeof propertyId !== "string" || !(OWNER_RENT_MONTHS_BEHIND as readonly number[]).includes(monthsBehind)) {
+    throw new Error("Invalid owner rent month");
+  }
+  const market = await prisma.property.findFirst({
+    where: { id: propertyId, deletedAt: null }, select: { name: true, ownerRentMonthsBehind: true },
+  });
+  if (!market) throw new Error("Market not found");
+  if (market.ownerRentMonthsBehind !== monthsBehind) {
+    await prisma.property.update({ where: { id: propertyId }, data: { ownerRentMonthsBehind: monthsBehind } });
+    await recordAudit(user, {
+      action: "property.ownerRentMonth", entity: "Property", entityId: propertyId, propertyId,
+      summary: `${market.name}: owner rent months behind ${market.ownerRentMonthsBehind} -> ${monthsBehind}`,
+    });
+  }
+  const locale = await getLocale();
+  for (const path of ["/market-owner-rent", `/market-owner-rent/${propertyId}`, `/properties/${propertyId}`, "/owner-report"].flatMap((p) => localizedMutationPaths(locale, p))) {
     revalidatePath(path);
   }
 }

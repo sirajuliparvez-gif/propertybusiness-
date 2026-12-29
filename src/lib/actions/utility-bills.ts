@@ -1,6 +1,5 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
 import { dhakaISO, dhakaToday, dhakaTodayISO } from "@/lib/dhaka-time";
 import { isPaymentMonth } from "@/lib/payment-month";
 import { revalidatePath } from "next/cache";
@@ -11,6 +10,8 @@ import { prisma } from "@/lib/prisma";
 import { MAX_MONEY_AMOUNT } from "@/lib/money-input";
 import { redirect } from "@/i18n/navigation";
 import { applyUtilityBillInstallment } from "@/lib/payment-progress";
+import { saveOnce } from "@/lib/save-once";
+import { readPaymentParts, splitByPart } from "@/lib/take-money";
 import { requireCurrentUser, requireAdmin } from "@/lib/auth/session";
 import { recordAudit } from "@/lib/audit";
 import { isValidTransactionDate } from "@/lib/transaction-edit";
@@ -303,25 +304,16 @@ export async function payUtilityBill(formData: FormData) {
   const propertyId = formData.get("propertyId") as string;
   if (!billId || !propertyId) throw new Error("Missing bill or property id");
 
-  const methodRaw = formData.get("method");
-  const method =
-    methodRaw === "CASH" ||
-    methodRaw === "BKASH" ||
-    methodRaw === "NAGAD" ||
-    methodRaw === "BANK" ||
-    methodRaw === "BANK_CHECK" ||
-    methodRaw === "OTHER"
-      ? methodRaw
-      : null;
   const tenantAmountStr = str(formData, "tenantAmount");
   const companyCoversRest = formData.get("companyCoversRest") === "true";
   const typedAmount = tenantAmountStr == null ? 0 : Number(tenantAmountStr);
   if (!Number.isFinite(typedAmount) || typedAmount > MAX_MONEY_AMOUNT) throw new Error("Invalid payment amount");
+  // How the tenant's money came: one way, or part cash and part bank, adding up to the amount.
+  const parts = typedAmount > 0 ? readPaymentParts(str(formData, "payments"), Math.round(typedAmount * 100)) : [];
+  if (!parts) throw new Error("Invalid payment methods");
 
   // A payment the tenant makes toward this bill also gets a money receipt.
-  const paymentReceiptId = randomUUID();
-  let receiptLeaseId: string | null = null;
-  await prisma.$transaction(async (tx) => {
+  const { paymentReceiptId } = await saveOnce(str(formData, "requestId"), user.id, async (tx, written) => {
     const bill = await tx.utilityBill.findUnique({
       where: { id: billId },
       select: {
@@ -368,6 +360,14 @@ export async function payUtilityBill(formData: FormData) {
       });
     if (billPortion <= 0 && companyAmount <= 0 && profitAmount <= 0) return;
     const paidDate = dhakaToday();
+    // The bill's part first, anything over it after, each split by the way the money came.
+    const billCharge = { amountCents: Math.round(billPortion * 100) };
+    const profitCharge = { amountCents: Math.round((billPortion + profitAmount) * 100) - billCharge.amountCents };
+    const pieces = splitByPart([billCharge, profitCharge], parts);
+    // Money that came one way keeps its exact amount.
+    const entries = (charge: typeof billCharge, amount: number) => parts.length === 1
+      ? [{ amount, method: parts[0].method, notes: parts[0].reference }]
+      : pieces.get(charge)!.map((piece) => ({ amount: piece.amountCents / 100, method: piece.method, notes: piece.reference }));
 
     const updated = await tx.utilityBill.updateMany({
       where: { id: billId, paidAmount: bill.paidAmount, status: bill.status },
@@ -383,38 +383,33 @@ export async function payUtilityBill(formData: FormData) {
       // company's own outgoing expense — and is excluded from netProfit the
       // same way DOWNPAYMENT_REFUND_TO_TENANT already is (pass-through, not
       // real income). Older bills without an explicit lease use the unit’s active lease.
-      await tx.transaction.create({
+      for (const entry of entries(billCharge, billPortion)) await tx.transaction.create({
         data: {
-          recordedByUserId: user.id,
+          ...entry,
+          ...written,
           propertyId,
           type: "UTILITY_REIMBURSEMENT_FROM_TENANT",
           direction: "INCOMING",
-          amount: billPortion,
-          method,
           unitId: bill.unitId,
           tenantLeaseId: bill.tenantLeaseId ?? bill.unit?.tenantLeases[0]?.id ?? null,
           utilityBillId: billId,
-          paymentReceiptId,
           date: paidDate,
         },
       });
-      receiptLeaseId = bill.tenantLeaseId ?? bill.unit?.tenantLeases[0]?.id ?? null;
     }
     if (profitAmount > 0) {
       // Tenant paid more than the actual bill — a real gain for the company,
       // unlike the reimbursement above, so it counts toward netProfit.
-      await tx.transaction.create({
+      for (const entry of entries(profitCharge, profitAmount)) await tx.transaction.create({
         data: {
-          recordedByUserId: user.id,
+          ...entry,
+          ...written,
           propertyId,
           type: "UTILITY_PROFIT_FROM_TENANT",
           direction: "INCOMING",
-          amount: profitAmount,
-          method,
           unitId: bill.unitId,
           tenantLeaseId: bill.tenantLeaseId ?? bill.unit?.tenantLeases[0]?.id ?? null,
           utilityBillId: billId,
-          paymentReceiptId,
           date: paidDate,
         },
       });
@@ -425,12 +420,12 @@ export async function payUtilityBill(formData: FormData) {
       // so it counts toward netProfit.
       await tx.transaction.create({
         data: {
-          recordedByUserId: user.id,
+          ...written,
           propertyId,
           type: "UTILITY_EXPENSE",
           direction: "OUTGOING",
           amount: companyAmount,
-          method,
+          method: parts[0]?.method ?? null,
           unitId: bill.unitId,
           utilityBillId: billId,
           date: paidDate,
@@ -441,6 +436,9 @@ export async function payUtilityBill(formData: FormData) {
 
   const returnTo = str(formData, "returnTo") ?? `/properties/${propertyId}`;
   revalidatePath(returnTo);
+  const receiptLeaseId = (await prisma.transaction.findFirst({
+    where: { paymentReceiptId, direction: "INCOMING", tenantLeaseId: { not: null } }, select: { tenantLeaseId: true },
+  }))?.tenantLeaseId;
   if (receiptLeaseId) {
     revalidatePath(`/${locale}/tenants/${receiptLeaseId}`);
     redirect({ href: `/tenants/${receiptLeaseId}/receipts/${paymentReceiptId}?from=overdue&back=${encodeURIComponent(returnTo)}`, locale });

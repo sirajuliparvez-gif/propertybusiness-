@@ -25,6 +25,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
+import { PaymentWays, usePaymentWays } from "@/components/properties/payment-ways";
 import { formatTaka, formatDate, monthLabel } from "@/lib/format";
 import { recordPayrollPayment, recordOverduePayrollPayment } from "@/lib/actions/payroll";
 
@@ -75,9 +76,8 @@ export function RecordPayrollPaymentDialog({
   const locale = useLocale();
   const { isPending, onSubmit } = useSafeSubmit((formData) => t("salarySavedToast", {
     name: employeeName ?? t("salary"), amount: formatTaka(Number(formData.get("amount"))),
-  }));
+  }), true);
   const [mode, setMode] = useState<Mode>(initialMode);
-  const [method, setMethod] = useState("CASH");
   // Any month still owed can be paid on its own, without paying the older ones first.
   const owedMonths = billingMonth || !canPickMonth ? [] : owed;
   const aheadMonths = billingMonth || !canPickMonth ? [] : advanceMonths;
@@ -95,12 +95,14 @@ export function RecordPayrollPaymentDialog({
   const overdueMonths = owed.filter((m) => m.pastDue !== false);
   const totalOverdueAmount = overdueMonths.reduce((sum, m) => sum + m.gap, 0);
   const [overdueAmount, setOverdueAmount] = useState(String(totalOverdueAmount || ""));
+  const changeAmount = mode === "overdue" ? setOverdueAmount : setAmount;
+  const payment = usePaymentWays(Math.round(Number(mode === "overdue" ? overdueAmount : amount) * 100) || 0);
   const todayValue = dhakaTodayISO();
 
   if (settled) return null;
 
   return (
-    <Dialog>
+    <Dialog onOpenChange={(open) => { if (open) payment.reset(); }}>
       <DialogTrigger
         render={
           rowContent ? (
@@ -120,17 +122,17 @@ export function RecordPayrollPaymentDialog({
           </>
         )}
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{employeeName ? `${t("paySalary")} · ${employeeName}` : t("paySalary")}</DialogTitle>
         </DialogHeader>
         <form
           onSubmit={onSubmit(mode === "overdue" ? recordOverduePayrollPayment : recordPayrollPayment)}
-          className="flex flex-col gap-3"
+          className="grid gap-3"
         >
           <input type="hidden" name="propertyId" value={propertyId ?? ""} />
           <input type="hidden" name="employeeId" value={employeeId} />
-          <input type="hidden" name="method" value={method} />
+          <input type="hidden" name="payments" value={payment.posted} />
           {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
 
           {billingMonth ? (
@@ -216,8 +218,9 @@ export function RecordPayrollPaymentDialog({
                 id="payrollOverdueAmount"
                 name="amount"
                 type="number"
-                step="any"
-                min={0}
+                inputMode="decimal"
+                step="0.01"
+                min="0.01"
                 max={totalOverdueAmount}
                 required
                 value={overdueAmount}
@@ -230,8 +233,9 @@ export function RecordPayrollPaymentDialog({
                 id="payrollAmount"
                 name="amount"
                 type="number"
-                step="any"
-                min={0}
+                inputMode="decimal"
+                step="0.01"
+                min="0.01"
                 max={picked ? picked.gap : billingMonth ? defaultAmount : undefined}
                 required
                 value={amount}
@@ -244,38 +248,13 @@ export function RecordPayrollPaymentDialog({
             <Input id="payrollDate" name="date" type="date" max={dhakaTodayISO()} defaultValue={todayValue} required />
           </FormField>
 
-          <FormField label={t("paymentMethod")} htmlFor="payrollMethod">
-            <Select
-              value={method}
-              onValueChange={(v) => setMethod(v ?? "NONE")}
-              items={[
-                { value: "NONE", label: t("noPaymentRecord") },
-                { value: "CASH", label: t("paymentMethodCash") },
-                { value: "BKASH", label: t("paymentMethodBkash") },
-                { value: "NAGAD", label: t("paymentMethodNagad") },
-                { value: "BANK", label: t("paymentMethodBank") },
-                { value: "OTHER", label: t("paymentMethodOther") },
-              ]}
-            >
-              <SelectTrigger id="payrollMethod" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="NONE">{t("noPaymentRecord")}</SelectItem>
-                <SelectItem value="CASH">{t("paymentMethodCash")}</SelectItem>
-                <SelectItem value="BKASH">{t("paymentMethodBkash")}</SelectItem>
-                <SelectItem value="NAGAD">{t("paymentMethodNagad")}</SelectItem>
-                <SelectItem value="BANK">{t("paymentMethodBank")}</SelectItem>
-                <SelectItem value="OTHER">{t("paymentMethodOther")}</SelectItem>
-              </SelectContent>
-            </Select>
-          </FormField>
+          <PaymentWays state={payment} onUseSum={(cents) => changeAmount(String(cents / 100))} />
 
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" />}>
               {t("cancel")}
             </DialogClose>
-            <Button type="submit" disabled={isPending}>
+            <Button type="submit" disabled={isPending || !payment.ready}>
               {isPending ? <Loader2 className="size-4 animate-spin" /> : null}
               {t("save")}
             </Button>

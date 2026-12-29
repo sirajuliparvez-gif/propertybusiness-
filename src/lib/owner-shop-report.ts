@@ -1,7 +1,7 @@
 import { isExpenseType, isIncome } from "@/lib/finance-types";
 import { ownerExpenseKey, type OwnerExpenseKey } from "@/lib/owner-report";
 import { reportingMonthKey } from "@/lib/reporting-period";
-import { sortByUnitLabel } from "@/lib/unit-label-key";
+import { compareUnitLabels, sortByUnitLabel } from "@/lib/unit-label-key";
 
 // One month, market by market and shop by shop: what each shop's rent was, how much of it is
 // settled, what it still owes, and the money that actually came from it during the month.
@@ -21,9 +21,13 @@ export type OwnerShopTransaction = {
   amount: number;
   date: Date;
   propertyId: string | null;
+  // Names a market that has no shop in the app yet, so it is not taken for the office.
+  propertyName?: string | null;
   unitId: string | null;
   leaseId: string | null;
   billType: string | null;
+  // The expense's own kind, shown instead of the group it is counted in.
+  category?: string | null;
   detail: string;
   // The month a salary, landlord rent or bill payment was for (it still counts in the month paid).
   forMonth?: string | null;
@@ -45,7 +49,7 @@ export type OwnerShop = {
   received: number;
 };
 
-export type OwnerExpenseLine = { date: Date; key: OwnerExpenseKey; detail: string; amount: number; forMonth: string | null };
+export type OwnerExpenseLine = { date: Date; key: OwnerExpenseKey; type: string; category: string | null; detail: string; amount: number; forMonth: string | null };
 
 export type OwnerMarketDetail = {
   id: string | null;
@@ -117,10 +121,10 @@ export function buildOwnerShopReport({ month, units, rentRows, olderDue, bills, 
     const earned = isIncome(entry.type, entry.billType);
     if (!earned && !isExpenseType(entry.type)) continue;
     const unit = entry.unitId ? unitById.get(entry.unitId) : undefined;
-    const name = markets.get(entry.propertyId)?.name ?? units.find((u) => u.propertyId === entry.propertyId)?.propertyName ?? unit?.propertyName ?? null;
+    const name = markets.get(entry.propertyId)?.name ?? units.find((u) => u.propertyId === entry.propertyId)?.propertyName ?? unit?.propertyName ?? entry.propertyName ?? null;
     const home = market(entry.propertyId, name);
     if (!earned) {
-      home.expenses.push({ date: entry.date, key: ownerExpenseKey(entry.type), detail: entry.detail, amount: entry.amount, forMonth: entry.forMonth ?? null });
+      home.expenses.push({ date: entry.date, key: ownerExpenseKey(entry.type), type: entry.type, category: entry.category ?? null, detail: entry.detail, amount: entry.amount, forMonth: entry.forMonth ?? null });
       continue;
     }
     const shop = (entry.leaseId ? shopOfLease(entry.leaseId) : null) ?? (entry.unitId ? shopOfUnit(entry.unitId) : null);
@@ -155,6 +159,6 @@ export function buildOwnerShopReport({ month, units, rentRows, olderDue, bills, 
         income, expense, profit: add(income, -expense),
       };
     })
-    // Same order as the market summary: biggest profit first, money of no property (office) last.
-    .sort((a, b) => Number(a.id == null) - Number(b.id == null) || b.profit - a.profit || (a.name ?? "").localeCompare(b.name ?? "", undefined, { numeric: true }));
+    // Same order as the market summary: by name, money of no property (office) last.
+    .sort((a, b) => Number(a.id == null) - Number(b.id == null) || compareUnitLabels(a.name ?? "", b.name ?? ""));
 }

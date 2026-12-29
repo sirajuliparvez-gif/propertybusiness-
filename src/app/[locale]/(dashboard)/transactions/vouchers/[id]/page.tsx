@@ -10,6 +10,7 @@ import { paymentMethodLabel } from "@/lib/payment-method";
 import { prisma } from "@/lib/prisma";
 import { requireCurrentUser } from "@/lib/auth/session";
 import { lineCents, voucherNumber } from "@/lib/expense-voucher";
+import { transactionLabel } from "@/lib/transaction-type-labels";
 import { takaInWords } from "@/lib/amount-in-words";
 import { ExpenseVoucherSheet, VoucherPaperPicker } from "@/components/properties/expense-voucher-sheet";
 import { dhakaISO } from "@/lib/dhaka-time";
@@ -29,7 +30,7 @@ export default async function ExpenseVoucherPage({ params, searchParams }: {
       items: { orderBy: { position: "asc" } },
       transaction: {
         select: {
-          amount: true, date: true, notes: true, method: true, type: true,
+          amount: true, date: true, notes: true, method: true, type: true, expenseCategory: true,
           property: { select: { name: true } },
           unit: { select: { label: true } },
           recordedBy: { select: { name: true } },
@@ -43,7 +44,7 @@ export default async function ExpenseVoucherPage({ params, searchParams }: {
   const number = voucherNumber(t("expenseVoucherPrefix"), voucher.year, voucher.serial);
   // Only a path inside the app, never another site.
   const backHref = back?.startsWith("/") && !back.startsWith("//") ? back : `/transactions?month=${dhakaISO(tx.date).slice(0, 7)}`;
-  const place = [tx.property?.name ?? t("companyOfficeExpenseOption"), tx.unit ? `${t("unit")} ${tx.unit.label}` : null].filter(Boolean).join(" · ");
+  const place = [tx.property?.name ?? t("companyOfficeLabel"), tx.unit ? `${t("unit")} ${tx.unit.label}` : null].filter(Boolean).join(" · ");
   const isImage = voucher.receiptFileType?.startsWith("image/") ?? /\.(jpe?g|png|webp|gif)$/i.test(voucher.receiptUrl ?? "");
 
   const totalCents = Math.round(Number(tx.amount) * 100);
@@ -65,7 +66,7 @@ export default async function ExpenseVoucherPage({ params, searchParams }: {
       </InvoiceHeader>
       <dl className="expense-voucher-fields grid gap-x-5 gap-y-2 sm:grid-cols-3">
         {field(t("cashMemoDate"), formatDate(tx.date, locale))}
-        {field(t("expenseVoucherHead"), t(tx.type === "OTHER" ? "expenseTypeOther" : "expenseTypeMaintenance"))}
+        {field(t("expenseVoucherHead"), transactionLabel(t, tx))}
         {field(t("expenseVoucherPlace"), place)}
         {field(t("expensePayeeName"), <>
           <span className="font-semibold">{voucher.payeeName ?? "—"}</span>

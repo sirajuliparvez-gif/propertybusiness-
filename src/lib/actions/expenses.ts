@@ -7,8 +7,10 @@ import { redirect } from "@/i18n/navigation";
 
 import { requireCurrentUser } from "@/lib/auth/session";
 import { parseMoneyAmount, isPastOrTodayDate } from "@/lib/money-input";
+import { readExpenseCategory } from "@/lib/expense-category";
 import { parseVoucherItems } from "@/lib/expense-voucher";
-import { Prisma } from "@/generated/prisma/client";
+import { saveOnce } from "@/lib/save-once";
+
 const PAYMENT_METHODS = ["CASH", "BKASH", "NAGAD", "BANK", "BANK_CHECK", "OTHER"] as const;
 const isPaymentMethod = (value: unknown): value is (typeof PAYMENT_METHODS)[number] =>
   typeof value === "string" && (PAYMENT_METHODS as readonly string[]).includes(value);
@@ -31,7 +33,8 @@ export async function addExpense(formData: FormData) {
   const locale = await getLocale();
   const propertyId = str(formData, "propertyId");
 
-  const type = formData.get("type") === "OTHER" ? "OTHER" : "MAINTENANCE_EXPENSE";
+  const kind = readExpenseCategory(str(formData, "expenseCategory"), str(formData, "ownCategory"));
+  if (!kind) throw new Error("Missing expense category");
   const date = str(formData, "date");
   const notes = str(formData, "notes");
   const unitId = propertyId ? str(formData, "unitId") : null;
@@ -44,10 +47,8 @@ export async function addExpense(formData: FormData) {
   const receiptUrl = receiptUrlRaw?.startsWith("https://") ? receiptUrlRaw : null;
   const receiptFileType = receiptUrl ? str(formData, "receiptFileType") : null;
 
-  // notes is required here (enforced client-side too) — with only two broad
-  // categories (repair/other), it's the one place a specific reason for the
-  // expense actually gets recorded, so an expense with no reason at all
-  // isn't useful to anyone reviewing the ledger later.
+  // notes is required here (enforced client-side too): the category says what kind of expense it
+  // was, the note what exactly, for anyone reviewing the ledger later.
   if (!date || !notes) throw new Error("Missing required expense fields");
   if (!isPastOrTodayDate(date)) throw new Error("Invalid expense date");
 
@@ -70,47 +71,40 @@ export async function addExpense(formData: FormData) {
   }
 
   const year = Number(date.slice(0, 4));
-  let voucherId: string | null = null;
   // Two people saving at once can reach for the same number; the second simply takes the next.
-  for (let attempt = 0; attempt < 3 && !voucherId; attempt++) {
-    try {
-      voucherId = await prisma.$transaction(async (tx) => {
-        const last = await tx.expenseVoucher.aggregate({ where: { year }, _max: { serial: true } });
-        const transaction = await tx.transaction.create({
-          data: {
-            recordedByUserId: user.id,
-            propertyId,
-            type,
-            direction: "OUTGOING",
-            amount: validAmount,
-            date: new Date(date),
-            notes,
-            unitId,
-            method,
-          },
-        });
-        const voucher = await tx.expenseVoucher.create({
-          data: {
-            year,
-            serial: (last._max.serial ?? 0) + 1,
-            transactionId: transaction.id,
-            payeeName,
-            payeeContact,
-            receiptUrl,
-            receiptFileType,
-            items: {
-              create: items.map((item, position) => ({
-                position, description: item.description, quantity: item.quantity, unitPrice: item.unitPrice,
-              })),
-            },
-          },
-        });
-        return voucher.id;
-      });
-    } catch (error) {
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") || attempt === 2) throw error;
-    }
-  }
+  const { paymentReceiptId } = await saveOnce(str(formData, "requestId"), user.id, async (tx, entry) => {
+    const last = await tx.expenseVoucher.aggregate({ where: { year }, _max: { serial: true } });
+    const transaction = await tx.transaction.create({
+      data: {
+        ...entry,
+        propertyId,
+        type: kind.type,
+        expenseCategory: kind.category,
+        direction: "OUTGOING",
+        amount: validAmount,
+        date: new Date(date),
+        notes,
+        unitId,
+        method,
+      },
+    });
+    await tx.expenseVoucher.create({
+      data: {
+        year,
+        serial: (last._max.serial ?? 0) + 1,
+        transactionId: transaction.id,
+        payeeName,
+        payeeContact,
+        receiptUrl,
+        receiptFileType,
+        items: {
+          create: items.map((item, position) => ({
+            position, description: item.description, quantity: item.quantity, unitPrice: item.unitPrice,
+          })),
+        },
+      },
+    });
+  });
 
   // Only a path inside the app, never another site.
   const askedReturn = str(formData, "returnTo");
@@ -118,8 +112,11 @@ export async function addExpense(formData: FormData) {
     ? askedReturn : (propertyId ? `/properties/${propertyId}` : "/transactions");
   revalidatePath(returnTo);
   revalidatePath("/transactions");
-  if (formData.get("after") === "print" && voucherId) {
-    redirect({ href: `/transactions/vouchers/${voucherId}?back=${encodeURIComponent(returnTo)}&print=1`, locale });
+  // Also after a repeat, when the bill was saved the first time.
+  const voucher = formData.get("after") === "print"
+    ? await prisma.expenseVoucher.findFirst({ where: { transaction: { paymentReceiptId } }, select: { id: true } }) : null;
+  if (voucher) {
+    redirect({ href: `/transactions/vouchers/${voucher.id}?back=${encodeURIComponent(returnTo)}&print=1`, locale });
   }
   redirect({ href: returnTo, locale });
 }

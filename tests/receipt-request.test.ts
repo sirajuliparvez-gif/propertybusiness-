@@ -9,6 +9,7 @@ function form(amount = "9000") {
 test("retrying the same payment keeps its original request id", () => {
   const data = form(); const first = receiptAttempt(data, null);
   data.set("receiptRequestId", first.id);
+  data.set("requestId", first.id);
   data.set("$ACTION_REF_1", "framework metadata");
   assert.equal(receiptAttempt(data, first).id, first.id);
 });

@@ -95,6 +95,10 @@ enum TransactionType {
   GUEST_DEPOSIT_REFUND
   // The guest's own money held for them: not income, given back at check-out.
   GUEST_DEPOSIT_RECEIVED
+  // A utility bill paid to the utility office out of the money tenants pay for their bills: the
+  // other half of UTILITY_REIMBURSEMENT_FROM_TENANT, so not a cost either. A bill the company
+  // bears itself is UTILITY_EXPENSE.
+  UTILITY_BILL_PAID
   PAYROLL_EXPENSE
   UTILITY_EXPENSE
   MAINTENANCE_EXPENSE
@@ -230,6 +234,9 @@ model Property {
   deletedAt     DateTime?
   importBatchId String?
   importBatch   ImportBatch?   @relation(fields: [importBatchId], references: [id])
+
+  // Which month's rent the owner is paid: 0 the month itself, 1 the month before.
+  ownerRentMonthsBehind Int @default(0)
 
   rentBillNumbers      RentBillNumber[]
   rentBillCounters     RentBillCounter[]
@@ -776,6 +783,11 @@ model Transaction {
   recordedBy         User?                @relation(fields: [recordedByUserId], references: [id])
   date               DateTime             @default(now())
   notes              String?
+  // What kind of expense: a key of EXPENSE_CATEGORIES or a name the user typed. For a payment to
+  // the utility office, the UtilityType. Null on everything else and on older expenses.
+  expenseCategory    String?
+  // The month (YYYY-MM) a payment to the utility office is for.
+  billMonth          String?
   paymentReceiptId   String?
   createdAt          DateTime             @default(now())
   // Only ever set for bulk-imported ad-hoc expenses (ImportEntityType.EXPENSE)

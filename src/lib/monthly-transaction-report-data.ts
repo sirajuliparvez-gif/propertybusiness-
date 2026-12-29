@@ -16,7 +16,7 @@ export async function getMonthlyTransactionReport(requestedMonth?: string) {
     prisma.transaction.findMany({
       where: { date: { gte: start, lt: end } },
       select: {
-        id: true, type: true, direction: true, amount: true, method: true, notes: true, date: true, createdAt: true,
+        id: true, type: true, expenseCategory: true, direction: true, amount: true, method: true, notes: true, date: true, createdAt: true,
         property: { select: { name: true } }, unit: { select: { label: true } },
         tenantLease: { select: { tenant: { select: { name: true } }, unit: { select: { label: true } } } },
         rentPayment: { select: { tenantLease: { select: { tenant: { select: { name: true } }, unit: { select: { label: true } } } } } },

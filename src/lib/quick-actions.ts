@@ -1,4 +1,4 @@
-import { Building2, HandCoins, HardHat, Landmark, Printer, Receipt, Users, Wallet, Zap, type LucideIcon } from "lucide-react";
+import { Building2, HandCoins, HardHat, Landmark, PiggyBank, Plug, Printer, Receipt, Users, Wallet, Zap, type LucideIcon } from "lucide-react";
 
 // The app's "new task" list: the computer's "+ New task" button and the phone's "+" sheet both
 // show exactly this, so a task added here appears on both. Pages to look at belong in the menu
@@ -16,6 +16,8 @@ export const QUICK_ACTIONS: QuickAction[] = [
   { href: "/tenants?add=tenant", label: "quickNewTenant", icon: Users, tone: PLAIN },
   { href: "/utility-bills?add=bill", label: "quickUtilityBill", icon: Zap, tone: PLAIN },
   { href: "/transactions/vouchers?add=expense", label: "quickExpense", icon: Receipt, tone: PLAIN },
+  { href: "/utility-bills/office?add=1", label: "quickOfficeBill", icon: Plug, tone: PLAIN },
+  { href: "/money?move=bank", label: "quickBankDeposit", icon: PiggyBank, tone: PLAIN },
   { href: "/market-owner-rent", label: "quickMarketOwnerRent", icon: Landmark, tone: PLAIN },
   { href: "/transactions?add=withdrawal", label: "quickOwnerWithdrawal", icon: HandCoins, tone: PLAIN },
   { href: "/rent/ready-bills", label: "quickPrintBills", icon: Printer, tone: PLAIN },

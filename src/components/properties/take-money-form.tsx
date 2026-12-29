@@ -2,9 +2,9 @@
 
 import { useRef, useState, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Plus, Printer, X } from "lucide-react";
+import { Plus, Printer } from "lucide-react";
 import { toast } from "sonner";
-import { PAYMENT_METHOD_LABELS, PAYMENT_METHODS, PaymentMethodPicker, type PaymentMethod } from "@/components/properties/payment-method-picker";
+import { PaymentWays, usePaymentWays } from "@/components/properties/payment-ways";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -15,15 +15,11 @@ import type { CombinedDueLine } from "@/lib/combined-rent-data";
 import { dhakaTodayISO } from "@/lib/dhaka-time";
 import { formatTaka, monthLabel } from "@/lib/format";
 import { receiptAttempt, type ReceiptAttempt } from "@/lib/receipt-request";
-import { fillParts, placeExtra, REFERENCE_MAX, spreadReceived } from "@/lib/take-money";
+import { placeExtra, spreadReceived } from "@/lib/take-money";
 import { cn } from "@/lib/utils";
 
 const keyOf = (line: CombinedDueLine) => line.billId ?? `${line.leaseId}|${line.month}`;
 const readCents = (value: string) => (/^\d+(\.\d{1,2})?$/.test(value) ? Math.round(Number(value) * 100) : NaN);
-// Which way is offered next when money comes in more than one way.
-const LIKELY_WAYS: PaymentMethod[] = ["CASH", "BKASH", "BANK", "NAGAD", "BANK_CHECK"];
-const referenceHint = (method: PaymentMethod) =>
-  method === "BKASH" || method === "NAGAD" ? "takeFormTrxId" : method === "BANK_CHECK" ? "takeFormChequeNo" : method === "BANK" ? "takeFormSlipNo" : "takeFormOtherNo";
 const sumOf = (lines: { remainingCents: number }[]) => lines.reduce((sum, line) => sum + line.remainingCents, 0);
 
 // The one form for taking money: every month and bill still owed in one list, one amount, one
@@ -42,11 +38,6 @@ export function TakeMoneyForm({ leaseId, month, lines, advance, embedded = false
   const thisMonth = today.slice(0, 7);
   const money = (cents: number) => formatTaka(cents / 100, 2);
   const [date, setDate] = useState(today);
-  // How the money came. One way as a rule; with more, each has its own amount and the one left
-  // empty takes the rest.
-  const [ways, setWays] = useState<{ id: number; method: PaymentMethod; amount: string; reference: string }[]>(
-    [{ id: 0, method: "CASH", amount: "", reference: "" }]);
-  const nextWay = useRef(1);
   const [advanceCount, setAdvanceCount] = useState(0);
   const [skipped, setSkipped] = useState<string[]>([]);
   // What was typed as the amount received; null means "all that is ticked".
@@ -76,20 +67,8 @@ export function TakeMoneyForm({ leaseId, month, lines, advance, embedded = false
     return Number.isFinite(cents) && cents <= line.remainingCents;
   });
   const extraPlan = extraCents > 0 ? placeExtra(extraCents, unticked, later) : [];
-  const split = ways.length > 1;
-  const parts = fillParts(split ? ways.map((way) => way.amount) : [""], Number.isFinite(receivedCents) ? receivedCents : 0);
-  const setWay = (id: number, change: Partial<(typeof ways)[number]>) =>
-    setWays((list) => list.map((way) => way.id === id ? { ...way, ...change } : way));
-  const addWay = () => setWays((list) => [...list, {
-    id: nextWay.current++, amount: "", reference: "",
-    method: LIKELY_WAYS.find((method) => !list.some((way) => way.method === method)) ?? "OTHER",
-  }]);
-  // Taking one away while two are left goes back to the plain form.
-  const removeWay = (id: number) => setWays((list) => {
-    const rest = list.filter((way) => way.id !== id);
-    return rest.length === 1 ? [{ ...rest[0], amount: "" }] : rest;
-  });
-  const ready = parts.ready && receivedCents > 0 && extraCents === 0 && handValid && Boolean(date) && date <= today;
+  const payment = usePaymentWays(Number.isFinite(receivedCents) ? receivedCents : 0);
+  const ready = payment.ready && receivedCents > 0 && extraCents === 0 && handValid && Boolean(date) && date <= today;
   const stillOwedCents = Math.max(0, sumOf(lines) - lines.reduce((sum, line) => sum + (paid.get(keyOf(line)) || 0), 0));
 
   // Shortcuts, shown only when there is a real choice: everything owed, or just this month's bill.
@@ -134,10 +113,7 @@ export function TakeMoneyForm({ leaseId, month, lines, advance, embedded = false
         if (embedded) data.set("embed", "1");
         data.set("month", month);
         data.set("date", date);
-        data.set("payments", JSON.stringify(ways.map((way, index) => ({
-          method: way.method, amount: (parts.cents[index]! / 100).toFixed(2),
-          reference: way.method === "CASH" ? undefined : way.reference.trim() || undefined,
-        }))));
+        data.set("payments", payment.posted);
         data.set("selection", JSON.stringify(chosen.filter((line) => paid.get(line.key)! > 0).map((line) => ({
           leaseId: line.leaseId, month: line.month, billId: line.billId,
           amount: (paid.get(line.key)! / 100).toFixed(2), remainingCents: line.remainingCents,
@@ -254,56 +230,7 @@ export function TakeMoneyForm({ leaseId, month, lines, advance, embedded = false
         </div>
       ) : null}
 
-      {split ? (
-        <section className="grid gap-2" aria-labelledby="take-money-ways">
-          <h2 id="take-money-ways" className="text-sm font-semibold">{t("takeFormWays")}</h2>
-          <ul className="divide-y rounded-xl border bg-card">
-            {ways.map((way, index) => {
-              const auto = index === parts.autoIndex;
-              const name = t(PAYMENT_METHOD_LABELS[way.method]);
-              return (
-                <li key={way.id} className="flex flex-wrap items-center gap-2 px-3 py-2.5">
-                  <select aria-label={t("paymentMethod")} value={way.method} onChange={(event) => setWay(way.id, { method: event.target.value as PaymentMethod })}
-                    className="h-10 min-w-0 flex-1 rounded-lg border bg-background px-2 text-sm font-medium">
-                    {PAYMENT_METHODS.map((method) => <option key={method} value={method}>{t(PAYMENT_METHOD_LABELS[method])}</option>)}
-                  </select>
-                  <Input type="number" inputMode="decimal" step="0.01" min="0.01" value={way.amount} aria-label={t("takeFormWayAmount", { method: name })}
-                    placeholder={auto ? String(parts.cents[index]! / 100) : "0"} onChange={(event) => setWay(way.id, { amount: event.target.value })}
-                    className={cn("h-10 w-32 text-right text-base font-semibold tabular-nums", auto && "border-primary/50 bg-primary/5 placeholder:text-foreground")} />
-                  <Button type="button" variant="ghost" size="icon" aria-label={t("takeFormWayRemove", { method: name })} onClick={() => removeWay(way.id)}><X className="size-4" /></Button>
-                  {way.method === "CASH" ? null : (
-                    <Input value={way.reference} maxLength={REFERENCE_MAX} onChange={(event) => setWay(way.id, { reference: event.target.value })}
-                      aria-label={t("takeFormReferenceOf", { method: name })} placeholder={t(referenceHint(way.method))} className="h-9 basis-full" />
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          {parts.differenceCents !== 0 && ways.every((way) => way.amount !== "") || parts.differenceCents > 0 ? (
-            <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">
-              <span>{t(parts.differenceCents > 0 ? "takeFormWaysOver" : "takeFormWaysUnder", { amount: money(Math.abs(parts.differenceCents)), total: money(receivedCents) })}</span>
-              {!byHand && ways.every((way) => way.amount !== "") ? (
-                <Button type="button" size="sm" variant="outline" onClick={() => setTyped(String((receivedCents + parts.differenceCents) / 100))}>
-                  {t("takeFormWaysUse", { amount: money(receivedCents + parts.differenceCents) })}
-                </Button>
-              ) : null}
-            </div>
-          ) : <p className="text-xs text-muted-foreground">{t("takeFormWaysHint")}</p>}
-        </section>
-      ) : (
-        <div className="grid gap-2">
-          <PaymentMethodPicker value={ways[0].method} onChange={(method) => setWay(ways[0].id, { method })} />
-          {ways[0].method === "CASH" ? null : (
-            <Input value={ways[0].reference} maxLength={REFERENCE_MAX} onChange={(event) => setWay(ways[0].id, { reference: event.target.value })}
-              aria-label={t("takeFormReferenceOf", { method: t(PAYMENT_METHOD_LABELS[ways[0].method]) })} placeholder={t(referenceHint(ways[0].method))} />
-          )}
-        </div>
-      )}
-      {ways.length < 10 ? (
-        <Button type="button" variant="outline" size="sm" className="-mt-2 justify-self-start self-start" onClick={addWay}>
-          <Plus className="size-4" />{t("takeFormAddWay")}
-        </Button>
-      ) : null}
+      <PaymentWays state={payment} onUseSum={byHand ? undefined : (cents) => setTyped(String(cents / 100))} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <label className="flex flex-col gap-1 text-sm font-medium">
           {t("paymentDate")}

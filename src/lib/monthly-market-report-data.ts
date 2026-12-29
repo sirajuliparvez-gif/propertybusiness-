@@ -32,7 +32,7 @@ export async function getMonthlyMarketReport(requestedMonth?: string, propertyId
         ],
       },
       select: {
-        id: true, propertyId: true, type: true, direction: true, amount: true, date: true, createdAt: true, notes: true,
+        id: true, propertyId: true, type: true, direction: true, amount: true, date: true, createdAt: true, notes: true, expenseCategory: true,
         unit: { select: { label: true } },
         tenantLease: { select: { id: true, tenant: { select: { name: true } }, unit: { select: { label: true } } } },
         rentPayment: { select: { month: true, tenantLease: { select: { id: true, tenant: { select: { name: true } }, unit: { select: { label: true } } } } } },

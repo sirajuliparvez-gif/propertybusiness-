@@ -1,3 +1,5 @@
+import { OFFICE_PAYMENT_TYPES } from "@/lib/utility-office";
+
 export const DIRECTLY_EDITABLE_TRANSACTION_TYPES = [
   "MAINTENANCE_EXPENSE",
   "OTHER",
@@ -10,6 +12,11 @@ export function isDirectlyEditableTransactionType(
   type: string
 ): type is DirectlyEditableTransactionType {
   return (DIRECTLY_EDITABLE_TRANSACTION_TYPES as readonly string[]).includes(type);
+}
+
+// Written by hand and tied to no other record, so an admin may take it out again.
+export function isDeletableByHand(type: string) {
+  return isDirectlyEditableTransactionType(type) || (OFFICE_PAYMENT_TYPES as readonly string[]).includes(type);
 }
 
 export function isValidTransactionDate(value: string) {

@@ -1,5 +1,5 @@
 import { resolveListMonth } from "@/lib/list-month";
-import { transactionTypeLabels } from "@/lib/transaction-type-labels";
+import { transactionLabel } from "@/lib/transaction-type-labels";
 import { dashboardYears } from "@/lib/dashboard-period";
 import { DashboardMonthPicker } from "@/components/dashboard/dashboard-month-picker";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -278,11 +278,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                         </div>
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium">
-                            {tenantName ?? tx.property?.name ?? tp("companyStaffLabel")}
+                            {tenantName ?? tx.property?.name ?? tp("companyOfficeLabel")}
                           </p>
                           <p className="truncate text-xs text-muted-foreground">
                             {tenantName ? `${tx.property?.name ?? ""}${lease?.unit.label ? ` · ${lease.unit.label}` : ""} · ` : ""}
-                            {tp(transactionTypeLabels[tx.type] ?? "expenseTypeOther")}
+                            {transactionLabel(tp, tx)}
                             {tx.recordedBy ? ` · ${t("recordedBy")} ${tx.recordedBy.name}` : ""}
                           </p>
                         </div>

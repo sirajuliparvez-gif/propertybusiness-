@@ -3,7 +3,7 @@ import { Link } from "@/i18n/navigation";
 import { Button } from "@/components/ui/button";
 import { getTranslations } from "next-intl/server";
 import { FileText } from "lucide-react";
-import { getAllTransactionsData, getPropertyUnitOptions } from "@/lib/transactions-data";
+import { getAllTransactionsData, getOwnExpenseCategories, getPropertyUnitOptions } from "@/lib/transactions-data";
 import { TransactionsTable } from "@/components/properties/transactions-table";
 import { getCurrentUser } from "@/lib/auth/session";
 import { MobileTransactionsList } from "@/components/mobile/mobile-transactions-list";
@@ -24,8 +24,8 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
   const openWithdrawalForm = add === "withdrawal";
   const t = await getTranslations("Properties");
   const currentUser = await getCurrentUser();
-  const [{ transactions, totalIncome, totalExpense, net, entryCount, selectedMonth, availableMonths }, propertyUnitOptions] =
-    await Promise.all([getAllTransactionsData(month), getPropertyUnitOptions()]);
+  const [{ transactions, totalIncome, totalExpense, net, entryCount, selectedMonth, availableMonths }, propertyUnitOptions, ownCategories] =
+    await Promise.all([getAllTransactionsData(month), getPropertyUnitOptions(), getOwnExpenseCategories()]);
 
   // Money in, by the way it came: to check the cash box, bKash and the bank against the day's work.
   const today = dhakaTodayISO();
@@ -41,6 +41,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
     { label: t("methodTotalsMonth"), rows: byMethod(incoming) },
   ].filter(({ rows }) => rows.length > 0);
 
+  const places = propertyUnitOptions.map(({ id, name }) => ({ id, name }));
   const dismissAddFormTo = selectedMonth ? `/transactions?month=${selectedMonth}` : "/transactions";
 
   return (
@@ -59,6 +60,7 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
             <AddExpenseDialogGlobal
               key={String(openAddForm)}
               properties={propertyUnitOptions}
+              ownCategories={ownCategories}
               dismissTo={openAddForm ? dismissAddFormTo : undefined}
             />
           </>
@@ -94,9 +96,9 @@ export default async function TransactionsPage({ searchParams }: { searchParams:
               <Link href="/money" className="justify-self-start font-medium text-primary hover:underline">{t("moneySeeBalances")} →</Link>
             </dl>
           ) : null}
-          <MobileTransactionsList key={selectedMonth} transactions={transactions} canReverse={currentUser?.role === "ADMIN"} />
+          <MobileTransactionsList key={selectedMonth} transactions={transactions} canReverse={currentUser?.role === "ADMIN"} places={places} ownCategories={ownCategories} />
           <div className="hidden md:block">
-            <TransactionsTable key={selectedMonth} transactions={transactions} canReverse={currentUser?.role === "ADMIN"} />
+            <TransactionsTable key={selectedMonth} transactions={transactions} canReverse={currentUser?.role === "ADMIN"} places={places} ownCategories={ownCategories} />
           </div>
         </>
       ) : (

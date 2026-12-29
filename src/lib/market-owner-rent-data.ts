@@ -1,13 +1,15 @@
 import { dhakaISO, dhakaMonthKey, dhakaNow } from "@/lib/dhaka-time";
-import { ownerRentMonths, type OwnerAgreement, type OwnerRentRow } from "@/lib/market-owner-rent";
+import { ownerRentMonthFor, ownerRentMonths, ownerRentSteps, timesPaid, type OwnerAgreement, type OwnerRentRow } from "@/lib/market-owner-rent";
 import { isPaymentMonth, paymentMonthRange } from "@/lib/payment-month";
 import { prisma } from "@/lib/prisma";
 import { LEDGER_START_MONTH } from "@/lib/rent-ledger";
+import { compareUnitLabels } from "@/lib/unit-label-key";
 import type { Prisma } from "@/generated/prisma/client";
 
 const marketSelect = {
   id: true,
   name: true,
+  ownerRentMonthsBehind: true,
   owner: { select: { name: true } },
   unitTypes: { select: { ownerRentAmount: true, units: { select: { ownerRentAmount: true } } } },
   ownerLeaseAgreements: {
@@ -43,11 +45,23 @@ export async function getMarketOwnerMonths(propertyId: string, db: Pick<Prisma.T
   return market ? monthsOf(market, dhakaMonthKey(dhakaNow())) : [];
 }
 
-// Rent still to be paid to market owners for the current month, all running markets together.
-export async function getOwnerRentLeftThisMonth() {
+// What is still to be paid to each market's owner in one month: that month's rent, or the month
+// before's where the owner is paid a month behind.
+export async function getOwnerRentLeft(month: string, runningOnly = false) {
   const currentMonth = dhakaMonthKey(dhakaNow());
-  const markets = await prisma.property.findMany({ where: { status: "ACTIVE", deletedAt: null }, select: marketSelect });
-  return markets.reduce((sum, market) => sum + (monthsOf(market, currentMonth).find((m) => m.month === currentMonth)?.left ?? 0), 0);
+  const markets = await prisma.property.findMany({
+    where: { deletedAt: null, ...(runningOnly ? { status: "ACTIVE" as const } : {}) }, select: marketSelect,
+  });
+  return markets.flatMap((market) => {
+    const rentMonth = ownerRentMonthFor(month, market.ownerRentMonthsBehind);
+    const left = monthsOf(market, currentMonth).find((m) => m.month === rentMonth)?.left ?? 0;
+    return left > 0 ? [{ propertyName: market.name, rentMonth, left }] : [];
+  }).sort((a, b) => compareUnitLabels(a.propertyName, b.propertyName));
+}
+
+// The dashboard's figure: this month, all running markets together.
+export async function getOwnerRentLeftThisMonth() {
+  return (await getOwnerRentLeft(dhakaMonthKey(dhakaNow()), true)).reduce((sum, row) => sum + row.left, 0);
 }
 
 export async function getMarketOwnerRent(requestedMonth?: string) {
@@ -56,22 +70,29 @@ export async function getMarketOwnerRent(requestedMonth?: string) {
     ? requestedMonth
     : currentMonth;
   const [markets, paidEntries] = await Promise.all([
-    prisma.property.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" }, select: marketSelect }),
+    prisma.property.findMany({ where: { deletedAt: null }, select: marketSelect }),
     // The payments behind the month's "paid", whatever day they were made on.
     prisma.transaction.findMany({
-      where: { type: "RENT_PAID_TO_OWNER", ownerRentPayment: { month } },
-      orderBy: [{ date: "asc" }, { createdAt: "asc" }],
-      select: { id: true, amount: true, date: true, method: true, propertyId: true, unit: { select: { label: true } } },
+      where: { type: "RENT_PAID_TO_OWNER", ownerRentPayment: { month: { in: [month, ownerRentMonthFor(month, 1)] } } },
+      orderBy: [{ date: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true, amount: true, date: true, method: true, notes: true, paymentReceiptId: true, propertyId: true, unit: { select: { label: true } },
+        ownerRentPayment: { select: { month: true } },
+      },
     }),
   ]);
 
-  const rows = markets.map((market) => {
+  const rows = markets.sort((a, b) => compareUnitLabels(a.name, b.name)).map((market) => {
     const months = monthsOf(market, currentMonth);
-    const now = months.find((m) => m.month === month) ?? null;
-    const older = months.filter((m) => m.month < month && m.left > 0);
+    const rentMonth = ownerRentMonthFor(month, market.ownerRentMonthsBehind);
+    const now = months.find((m) => m.month === rentMonth) ?? null;
+    const older = months.filter((m) => m.month < rentMonth && m.left > 0);
     return {
       propertyId: market.id,
       marketName: market.name,
+      monthsBehind: market.ownerRentMonthsBehind,
+      // The month whose rent this row is about.
+      rentMonth,
       // Often the owner was entered under the market's own name; saying it twice helps nobody.
       ownerName: market.owner.name.trim() === market.name.trim() ? null : market.owner.name,
       due: now?.due ?? 0,
@@ -80,8 +101,9 @@ export async function getMarketOwnerRent(requestedMonth?: string) {
       olderLeft: older.reduce((sum, m) => sum + m.left, 0),
       olderCount: older.length,
       oldestMonth: older[0]?.month ?? null,
-      payments: paidEntries.filter((entry) => entry.propertyId === market.id).map((entry) => ({
+      payments: paidEntries.filter((entry) => entry.propertyId === market.id && entry.ownerRentPayment?.month === rentMonth).map((entry) => ({
         id: entry.id, amount: Number(entry.amount), date: entry.date, method: entry.method, unitLabel: entry.unit?.label ?? null,
+        notes: entry.notes, time: entry.paymentReceiptId ?? entry.id,
       })),
       owedMonths: months.filter((m) => m.left > 0).map(({ month: key, left }) => ({ month: key, left })),
     };
@@ -96,3 +118,53 @@ export async function getMarketOwnerRent(requestedMonth?: string) {
 }
 
 export type MarketOwnerRentRow = Awaited<ReturnType<typeof getMarketOwnerRent>>["rows"][number];
+
+// Everything paid to one market's owner, month by month, newest month first.
+export async function getMarketOwnerHistory(propertyId: string) {
+  const currentMonth = dhakaMonthKey(dhakaNow());
+  const [market, entries] = await Promise.all([
+    prisma.property.findFirst({ where: { id: propertyId, deletedAt: null }, select: marketSelect }),
+    prisma.transaction.findMany({
+      where: { propertyId, type: "RENT_PAID_TO_OWNER" },
+      orderBy: [{ date: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true, amount: true, date: true, method: true, notes: true, ownerRentPaymentId: true, paymentReceiptId: true,
+        unit: { select: { label: true } }, recordedBy: { select: { name: true } }, ownerRentPayment: { select: { month: true } },
+      },
+    }),
+  ]);
+  if (!market) return null;
+  const rentMonth = ownerRentMonthFor(currentMonth, market.ownerRentMonthsBehind);
+  const months = monthsOf(market, currentMonth);
+  const payments = entries.map((entry) => ({
+    id: entry.id, amount: Number(entry.amount), date: entry.date, method: entry.method, notes: entry.notes,
+    // What was handed over together, in more than one way, is one time of paying.
+    time: entry.paymentReceiptId ?? entry.id,
+    unitLabel: entry.unit?.label ?? null, by: entry.recordedBy?.name ?? null,
+    month: entry.ownerRentPayment?.month ?? dhakaISO(entry.date).slice(0, 7), canReverse: Boolean(entry.ownerRentPaymentId),
+  }));
+  // Rent of a month before the accounts begin has no "left": only what was paid is known.
+  const early = [...new Set(payments.map((p) => p.month))].filter((key) => !months.some((m) => m.month === key));
+  const rows = [...months.map((m) => ({ ...m, tracked: true })), ...early.map((key) => {
+    const paid = payments.filter((p) => p.month === key).reduce((sum, p) => sum + Math.round(p.amount * 100), 0) / 100;
+    return { month: key, agreementId: "", due: paid, paid, left: 0, tracked: false };
+  })]
+    .sort((a, b) => b.month.localeCompare(a.month))
+    .map((m) => ({ ...m, notDueYet: m.month > rentMonth, ...ownerRentSteps(m, payments.filter((p) => p.month === m.month)) }));
+  const sum = (values: number[]) => values.reduce((total, value) => total + Math.round(value * 100), 0) / 100;
+  return {
+    propertyId: market.id,
+    marketName: market.name,
+    ownerName: market.owner.name.trim() === market.name.trim() ? null : market.owner.name,
+    monthsBehind: market.ownerRentMonthsBehind,
+    rentMonth,
+    months: rows,
+    paidTotal: sum(rows.map((m) => m.paid)),
+    paidTimes: timesPaid(payments),
+    lastPaid: payments.at(-1) ?? null,
+    leftTotal: sum(rows.filter((m) => !m.notDueYet).map((m) => m.left)),
+    owedMonths: months.filter((m) => m.left > 0).map(({ month, left }) => ({ month, left })),
+  };
+}
+
+export type MarketOwnerHistory = NonNullable<Awaited<ReturnType<typeof getMarketOwnerHistory>>>;

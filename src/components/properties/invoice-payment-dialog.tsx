@@ -1,6 +1,6 @@
 "use client";
 
-import { PaymentMethodPicker, type PaymentMethod } from "@/components/properties/payment-method-picker";
+import { PaymentWays, usePaymentWays } from "@/components/properties/payment-ways";
 import { useRef, useState, useTransition, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -76,7 +76,16 @@ export function InvoicePaymentDialog({
   const labels = new Map(lines.map((line) => [line.id, line.label]));
   const today = dhakaTodayISO();
   const [date, setDate] = useBillDraft("paymentDate", today);
-  const [method, setMethod] = useBillDraft<PaymentMethod>("paymentMethod", "CASH");
+  // Part cash, part bank or bKash: one bill, one receipt.
+  const payment = usePaymentWays(Number.isSafeInteger(amount) ? amount : 0, "paymentWays");
+
+  function changeReceived(value: string) {
+    setReceived(value);
+    setSplit({});
+    setOnlyRent(false);
+    setAdvance(null);
+    setAdvanceState("idle");
+  }
 
   async function planAdvance() {
     setAdvanceState("loading");
@@ -105,7 +114,7 @@ export function InvoicePaymentDialog({
         </div>
         {extra}
         <form className="grid gap-4" action={(formData) => {
-          if (!valid || !validSplit || pending || session?.blocked) return;
+          if (!valid || !validSplit || !payment.ready || pending || session?.blocked) return;
           startTransition(async () => {
             try {
             attempt.current = receiptAttempt(formData, attempt.current);
@@ -135,6 +144,7 @@ export function InvoicePaymentDialog({
           {showSplit && validSplit ? <input type="hidden" name="receiptAllocation" value={JSON.stringify(manual)} /> : null}
           <input type="hidden" name="invoiceSnapshot" value={invoicePaymentSnapshot(lines)} />
           <input type="hidden" name="amount" value={(amount / 100).toFixed(2)} />
+          <input type="hidden" name="payments" value={payment.posted} />
           <input type="hidden" name="returnTo" value={returnTo} />
           {advancePlan ? <>
             <input type="hidden" name="extraAdvance" value="1" />
@@ -161,13 +171,7 @@ export function InvoicePaymentDialog({
               value={received}
               inputMode="decimal"
               disabled={pending}
-              onChange={(event) => {
-                setReceived(event.target.value);
-                setSplit({});
-                setOnlyRent(false);
-                setAdvance(null);
-                setAdvanceState("idle");
-              }}
+              onChange={(event) => changeReceived(event.target.value)}
               required
             />
             {received && !valid && extraCents === 0 ? <p className="text-xs text-destructive">{t("invoicePaymentInvalid")}</p> : null}
@@ -277,12 +281,12 @@ export function InvoicePaymentDialog({
             <FormField label={t("paymentDate")} htmlFor="invoice-payment-date" required>
               <Input id="invoice-payment-date" name="date" type="date" value={date} onInput={(event) => setDate(event.currentTarget.value)} onChange={(event) => setDate(event.target.value)} max={today} required className="sm:max-w-48" />
             </FormField>
-            <PaymentMethodPicker name="method" label={t("invoiceMoneyMethod")} value={method} onChange={setMethod} />
+            <PaymentWays state={payment} onUseSum={reconciliation && matches ? undefined : (cents) => changeReceived((cents / 100).toFixed(2))} />
           </div>
           {date ? <p className="text-sm text-muted-foreground" role="status">
             {t("collectionCashMonthHint", { month: monthLabel(date.slice(0, 7), locale) })}
           </p> : null}
-          <Button type="submit" disabled={!valid || !validSplit || !date || date > today || pending || session?.blocked}>
+          <Button type="submit" disabled={!valid || !validSplit || !payment.ready || !date || date > today || pending || session?.blocked}>
             {valid ? t("invoicePaymentSaveAmount", { amount: money(amount) }) : t("invoicePaymentSave")}
           </Button>
         </form>
@@ -303,7 +307,7 @@ export function InvoicePaymentDialog({
         setAdvance(null);
         setAdvanceState("idle");
         setDate(today);
-        setMethod("CASH");
+        payment.reset();
       }
     }}>
       <DialogTrigger render={<Button />}>{actionLabel}</DialogTrigger>

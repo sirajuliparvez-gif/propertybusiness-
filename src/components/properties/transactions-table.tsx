@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { formatTaka, formatDate } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payment-method";
+import { transactionLabel } from "@/lib/transaction-type-labels";
 import { cn } from "@/lib/utils";
 import { Pager, usePage } from "@/components/pager";
 import type { AllTransactionsData } from "@/lib/transactions-data";
@@ -31,27 +32,13 @@ const ALL_TYPES = "ALL";
 // its own filterable "property" so it's not lumped invisibly into "all".
 const COMPANY_WIDE = "__company__";
 
-const TYPE_LABEL_KEYS: Record<string, string> = {
-  RENT_RECEIVED_FROM_TENANT: "transactionTypeRentReceived",
-  RENT_PAID_TO_OWNER: "transactionTypeRentPaidToOwner",
-  DOWNPAYMENT_PAID_TO_OWNER: "transactionTypeDownpaymentPaidToOwner",
-  DOWNPAYMENT_RECEIVED_FROM_TENANT: "transactionTypeDownpaymentReceivedFromTenant",
-  DOWNPAYMENT_REFUND_TO_TENANT: "transactionTypeDownpaymentRefundToTenant",
-  DOWNPAYMENT_REFUND_FROM_OWNER: "transactionTypeDownpaymentRefundFromOwner",
-  UTILITY_REIMBURSEMENT_FROM_TENANT: "transactionTypeUtilityReimbursement",
-  UTILITY_PROFIT_FROM_TENANT: "transactionTypeUtilityProfit",
-  SERVICE_CHARGE_RECEIVED_FROM_TENANT: "transactionTypeServiceCharge",
-  GUEST_STAY_PAYMENT_RECEIVED: "transactionTypeGuestStayPayment",
-  GUEST_DEPOSIT_REFUND: "transactionTypeGuestDepositRefund",
-  GUEST_DEPOSIT_RECEIVED: "transactionTypeGuestDepositReceived",
-  PAYROLL_EXPENSE: "transactionTypePayrollExpense",
-  UTILITY_EXPENSE: "transactionTypeUtilityExpense",
-  MAINTENANCE_EXPENSE: "expenseTypeMaintenance",
-  OTHER: "expenseTypeOther",
-  OWNER_WITHDRAWAL: "transactionTypeOwnerWithdrawal",
-};
-
-export function TransactionsTable({ transactions, canReverse = false }: { transactions: AllTransactionsData["transactions"]; canReverse?: boolean }) {
+export function TransactionsTable({ transactions, canReverse = false, places, ownCategories }: {
+  transactions: AllTransactionsData["transactions"];
+  canReverse?: boolean;
+  // For correcting an expense: the markets it can be moved to and the kinds written before.
+  places: { id: string; name: string }[];
+  ownCategories: string[];
+}) {
   const t = useTranslations("Properties");
   const locale = useLocale();
   const [direction, setDirection] = useState<Direction>("ALL");
@@ -70,14 +57,13 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
   }, [transactions]);
 
   const typesPresent = useMemo(() => {
-    const set = new Set(transactions.map((tx) => tx.type));
-    return Array.from(set);
-  }, [transactions]);
+    return Array.from(new Set(transactions.map((tx) => transactionLabel(t, tx))));
+  }, [transactions, t]);
 
   const filtered = useMemo(() => {
     let rows = transactions;
     if (direction !== "ALL") rows = rows.filter((tx) => tx.direction === direction);
-    if (typeFilter !== ALL_TYPES) rows = rows.filter((tx) => tx.type === typeFilter);
+    if (typeFilter !== ALL_TYPES) rows = rows.filter((tx) => transactionLabel(t, tx) === typeFilter);
     if (propertyFilter !== ALL_PROPERTIES) {
       rows = rows.filter((tx) => (tx.propertyId ?? COMPANY_WIDE) === propertyFilter);
     }
@@ -88,7 +74,7 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
       const day = dhakaISO(tx.date);
       return (!dateFrom || day >= dateFrom) && (!dateTo || day <= dateTo);
     });
-  }, [transactions, direction, typeFilter, propertyFilter, dateFrom, dateTo]);
+  }, [transactions, direction, typeFilter, propertyFilter, dateFrom, dateTo, t]);
   const { visible, pager } = usePage(filtered, [direction, typeFilter, propertyFilter, dateFrom, dateTo].join("|"));
 
   if (transactions.length === 0) {
@@ -158,7 +144,7 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
             onValueChange={(v) => setTypeFilter(v ?? ALL_TYPES)}
             items={[
               { value: ALL_TYPES, label: t("filterAll") },
-              ...typesPresent.map((type) => ({ value: type, label: t(TYPE_LABEL_KEYS[type] ?? type) })),
+              ...typesPresent.map((label) => ({ value: label, label })),
             ]}
           >
             <SelectTrigger className="h-8 w-44 text-xs">
@@ -168,7 +154,7 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
               <SelectItem value={ALL_TYPES}>{t("filterAll")}</SelectItem>
               {typesPresent.map((type) => (
                 <SelectItem key={type} value={type}>
-                  {t(TYPE_LABEL_KEYS[type] ?? type)}
+                  {type}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -233,7 +219,7 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
                 </TableCell>
                 <TableCell>
                   <div className="flex flex-col">
-                    <span>{t(tx.isServiceTax ? "utilityTypeServiceTax" : TYPE_LABEL_KEYS[tx.type] ?? tx.type)}</span>
+                    <span>{transactionLabel(t, tx)}</span>
                     {!tx.isProfitAffecting ? (
                       <span className="text-xs text-muted-foreground">{t("notCountedInProfit")}</span>
                     ) : null}
@@ -274,7 +260,7 @@ export function TransactionsTable({ transactions, canReverse = false }: { transa
                           {t("expenseVoucherButton")}
                         </Button>
                       ) : null}
-                      <EditTransactionDialog transaction={tx} compact />
+                      <EditTransactionDialog transaction={tx} places={places} ownCategories={ownCategories} compact />
                       <DeleteTransactionButton transactionId={tx.id} />
                     </div>
                   ) : tx.sourceHref ? (

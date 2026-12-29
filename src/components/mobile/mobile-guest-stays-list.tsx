@@ -126,7 +126,7 @@ export function MobileGuestStaysList({ bookings }: { bookings: GuestStayRow[] })
                     <CollectGuestStayPaymentDialog
                       propertyId={b.propertyId}
                       guestStayId={b.id}
-                      defaultAmount={b.remaining}
+                      remaining={b.remaining}
                       returnTo="/guest-stays"
                     />
                   ) : null}

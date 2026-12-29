@@ -31,20 +31,25 @@ test("money is counted in the Bangladesh month it moved in", () => {
   assert.deepEqual(report.trend.map((p) => p.income), [0, 10]);
 });
 
+test("markets come in the order of their numbers, not of their profit; the office is last", () => {
+  const report = summarizeOwnerReport([
+    row("OTHER", 1, "2026-11-01", { propertyId: null, propertyName: null }),
+    row("RENT_RECEIVED_FROM_TENANT", 900, "2026-11-01", { propertyId: "m10", propertyName: "মার্কেট-১০" }),
+    row("RENT_RECEIVED_FROM_TENANT", 5, "2026-11-01", { propertyId: "m2", propertyName: "মার্কেট-২" }),
+    row("RENT_RECEIVED_FROM_TENANT", 50, "2026-11-01", { propertyId: "m1", propertyName: "মার্কেট-১" }),
+  ], ["2026-11"]);
+  assert.deepEqual(report.markets.map((m) => m.id), ["m1", "m2", "m10", null]);
+});
+
 test("costs of the month still to pay: landlord rent left per market, salary and company bills", () => {
   const costs = unpaidMonthCosts([
-    // Fixed rent, half paid for this month.
-    { propertyName: "মার্কেট খ", fixedRent: 50000, shopRents: [9999], paidForMonth: 25000 },
-    // Paid shop by shop; one shop's rent paid.
-    { propertyName: "মার্কেট ক", fixedRent: null, shopRents: [5000, 5000, 2500.5], paidForMonth: 5000 },
-    // Fully paid: no line.
-    { propertyName: "মার্কেট গ", fixedRent: 10000, shopRents: [], paidForMonth: 10000 },
-    // Paid more than due: never negative.
-    { propertyName: "মার্কেট ঘ", fixedRent: 1000, shopRents: [], paidForMonth: 1500 },
+    { propertyName: "মার্কেট-১০", amount: 25000, forMonth: null },
+    { propertyName: "মার্কেট-২", amount: 7500.5, forMonth: "2026-10" },
+    { propertyName: "মার্কেট-১", amount: 0, forMonth: null },
   ], 3000, 0);
   assert.deepEqual(costs.landlordRent, [
-    { propertyName: "মার্কেট ক", amount: 7500.5 },
-    { propertyName: "মার্কেট খ", amount: 25000 },
+    { propertyName: "মার্কেট-২", amount: 7500.5, forMonth: "2026-10" },
+    { propertyName: "মার্কেট-১০", amount: 25000, forMonth: null },
   ]);
   assert.deepEqual([costs.salary, costs.bills, costs.total], [3000, 0, 35500.5]);
 });

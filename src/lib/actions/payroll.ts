@@ -3,7 +3,7 @@
 import { dhakaISO, dhakaNow, dhakaMonthKey } from "@/lib/dhaka-time";
 import { revalidatePath } from "next/cache";
 import { getLocale } from "next-intl/server";
-import type { PaymentMethod, Prisma } from "@/generated/prisma/client";
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "@/i18n/navigation";
 import { buildRentLedger, overdueEntries, totalOverdue, LEDGER_START_MONTH, SALARY_DUE_DAY } from "@/lib/rent-ledger";
@@ -12,8 +12,10 @@ import { salaryAdvanceMonths } from "@/lib/salary-advance";
 
 import { requireCurrentUser } from "@/lib/auth/session";
 import { parseMoneyAmount, isPastOrTodayDate } from "@/lib/money-input";
-import { INCOMING_METHODS } from "@/lib/take-money";
+import { saveOnce } from "@/lib/save-once";
+import { INCOMING_METHODS, readPaymentParts, splitByPart, type PaymentPart } from "@/lib/take-money";
 import { isRentPaymentSettled, remainingAmount } from "@/lib/payment-progress";
+
 function str(formData: FormData, key: string) {
   const v = formData.get(key);
   return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
@@ -21,15 +23,17 @@ function str(formData: FormData, key: string) {
 
 // One month's salary to one person, in the caller's transaction. Every way of paying a chosen
 // month goes through here, so the same limits hold for one person and for everyone at once.
-async function payMonthSalary(tx: Prisma.TransactionClient, { employeeId, month, monthPicked, amount, method, paidDate, userId }: {
+async function payMonthSalary(tx: Prisma.TransactionClient, { employeeId, month, monthPicked, amount, parts, paidDate, entry }: {
   employeeId: string;
   month: string;
   // The month was chosen on screen, not read from the payment date.
   monthPicked: boolean;
   amount: number;
-  method: PaymentMethod | null;
+  // How it was paid; together they make `amount`.
+  parts: PaymentPart[];
   paidDate: Date;
-  userId: string;
+  // Who wrote it, and the form it came from.
+  entry: { recordedByUserId: string; paymentReceiptId?: string };
 }) {
   const employee = await tx.employee.findUnique({ where: { id: employeeId }, select: { salaryAmount: true, joinedAt: true, status: true, terminatedAt: true, propertyId: true } });
   if (!employee) throw new Error("Employee not found");
@@ -84,14 +88,15 @@ async function payMonthSalary(tx: Prisma.TransactionClient, { employeeId, month,
     },
   });
 
-  await tx.transaction.create({
+  for (const part of parts) await tx.transaction.create({
     data: {
-      recordedByUserId: userId,
+      ...entry,
       propertyId: employee.propertyId,
       type: "PAYROLL_EXPENSE",
       direction: "OUTGOING",
-      amount,
-      method,
+      amount: part.amountCents / 100,
+      method: part.method,
+      notes: part.reference,
       payrollRecordId: payrollRecord.id,
       date: paidDate,
     },
@@ -124,19 +129,12 @@ export async function recordPayrollPayment(formData: FormData) {
   const month = resolvePaymentMonth(billingMonth, dateStr);
   const paidDate = new Date(dateStr);
 
-  const methodRaw = formData.get("method");
-  const method =
-    methodRaw === "CASH" ||
-    methodRaw === "BKASH" ||
-    methodRaw === "NAGAD" ||
-    methodRaw === "BANK" ||
-    methodRaw === "OTHER"
-      ? methodRaw
-      : null;
+  const parts = readPaymentParts(str(formData, "payments"), Math.round(Number(validAmount) * 100));
+  if (!parts) throw new Error("Invalid salary payment methods");
 
-  await prisma.$transaction((tx) => payMonthSalary(tx, {
-    employeeId, month, monthPicked: !!billingMonth, amount, method, paidDate, userId: user.id,
-  }), { isolationLevel: "Serializable" });
+  await saveOnce(str(formData, "requestId"), user.id, (tx, entry) => payMonthSalary(tx, {
+    employeeId, month, monthPicked: !!billingMonth, amount, parts, paidDate, entry,
+  }));
 
   const returnTo = str(formData, "returnTo") ?? (propertyId ? `/properties/${propertyId}` : "/employees");
   revalidatePath(returnTo.split("?")[0]);
@@ -161,20 +159,13 @@ export async function recordOverduePayrollPayment(formData: FormData) {
   const validAmount = parseMoneyAmount(amountStr);
   if (!validAmount) throw new Error("Invalid salary payment amount");
   if (!isPastOrTodayDate(dateStr)) throw new Error("Invalid salary payment date");
-  let remaining = Number(validAmount);
   const paidDate = new Date(dateStr);
 
-  const methodRaw = formData.get("method");
-  const method =
-    methodRaw === "CASH" ||
-    methodRaw === "BKASH" ||
-    methodRaw === "NAGAD" ||
-    methodRaw === "BANK" ||
-    methodRaw === "OTHER"
-      ? methodRaw
-      : null;
+  const parts = readPaymentParts(str(formData, "payments"), Math.round(Number(validAmount) * 100));
+  if (!parts) throw new Error("Invalid salary payment methods");
 
-  await prisma.$transaction(async (tx) => {
+  await saveOnce(str(formData, "requestId"), user.id, async (tx, written) => {
+    let remaining = Number(validAmount);
     const employee = await tx.employee.findUnique({ where: { id: employeeId } });
     if (!employee) throw new Error("Employee not found");
 
@@ -204,9 +195,17 @@ export async function recordOverduePayrollPayment(formData: FormData) {
       throw new Error("Amount exceeds total overdue salary");
     }
 
+    // Oldest month first, and the ways of paying shared out in the same order.
+    const plan: { entry: (typeof overdue)[number]; payThisMonth: number; amountCents: number }[] = [];
     for (const entry of overdue) {
       if (remaining <= 0) break;
       const payThisMonth = Math.min(remaining, remainingAmount(entry.dueAmount, entry.paidAmount));
+      plan.push({ entry, payThisMonth, amountCents: Math.round(payThisMonth * 100) });
+      remaining = remainingAmount(remaining, payThisMonth);
+    }
+    const pieces = splitByPart(plan, parts);
+    for (const planned of plan) {
+      const { entry, payThisMonth } = planned;
       const newPaidAmount = Math.round((entry.paidAmount + payThisMonth) * 100) / 100;
       const newStatus = isRentPaymentSettled(entry.dueAmount, newPaidAmount) ? "PAID" : "PARTIAL";
 
@@ -227,22 +226,21 @@ export async function recordOverduePayrollPayment(formData: FormData) {
             },
           });
 
-      await tx.transaction.create({
+      for (const part of pieces.get(planned)!) await tx.transaction.create({
         data: {
-          recordedByUserId: user.id,
+          ...written,
           propertyId: employee.propertyId,
           type: "PAYROLL_EXPENSE",
           direction: "OUTGOING",
-          amount: payThisMonth,
-          method,
+          amount: part.amountCents / 100,
+          method: part.method,
+          notes: part.reference,
           payrollRecordId: payrollRecord.id,
           date: paidDate,
         },
       });
-
-      remaining = remainingAmount(remaining, payThisMonth);
     }
-  }, { isolationLevel: "Serializable" });
+  });
 
   const returnTo = str(formData, "returnTo") ?? (propertyId ? `/properties/${propertyId}` : "/employees");
   revalidatePath(returnTo);
@@ -272,7 +270,8 @@ export async function payManySalaries({ month, date, method: methodRaw, people }
     try {
       if (!amount) throw new Error("Invalid salary payment");
       await prisma.$transaction((tx) => payMonthSalary(tx, {
-        employeeId: person.id, month, monthPicked: true, amount, method, paidDate, userId: user.id,
+        employeeId: person.id, month, monthPicked: true, amount, paidDate, entry: { recordedByUserId: user.id },
+        parts: [{ method, reference: null, amountCents: Math.round(amount * 100) }],
       }), { isolationLevel: "Serializable" });
       paid += 1;
       total = Math.round((total + amount) * 100) / 100;

@@ -10,6 +10,10 @@ import { redirect } from "@/i18n/navigation";
 import { requireCurrentUser } from "@/lib/auth/session";
 import { findClash, stayDays, type RoomStay } from "@/lib/room-booking";
 import { assertAmounts, parseMoneyAmount, isPastOrTodayDate } from "@/lib/money-input";
+import { remainingAmount } from "@/lib/payment-progress";
+import { saveOnce } from "@/lib/save-once";
+import { readPaymentParts } from "@/lib/take-money";
+
 function str(formData: FormData, key: string) {
   const v = formData.get(key);
   return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
@@ -276,8 +280,9 @@ export async function checkOutGuestStay(formData: FormData) {
 
 // Records money actually received for the stay — separate, repeatable action
 // (booking → collect now or later, same "add then pay" shape as utility
-// bills), rather than bundled into createGuestStay.
-export async function recordGuestStayPayment(formData: FormData) {
+// bills), rather than bundled into createGuestStay. Never more than the booking still owes: `left`
+// comes back when someone else took money meanwhile.
+export async function recordGuestStayPayment(formData: FormData): Promise<{ left: number }> {
   const user = await requireCurrentUser();
   const locale = await getLocale();
   const guestStayId = formData.get("guestStayId") as string;
@@ -288,27 +293,42 @@ export async function recordGuestStayPayment(formData: FormData) {
   if (!amountRaw) throw new Error("Missing amount");
   const amount = parseMoneyAmount(amountRaw);
   if (!amount) throw new Error("Invalid guest payment amount");
-  const method = parseMethod(formData, "method");
+  const parts = readPaymentParts(str(formData, "payments"), Math.round(Number(amount) * 100));
+  if (!parts) throw new Error("Invalid guest payment methods");
   const dateStr = str(formData, "date");
   if (dateStr && !isPastOrTodayDate(dateStr)) throw new Error("Invalid guest payment date");
-  if (!await prisma.guestStay.findFirst({ where: { id: guestStayId, unit: { unitType: { propertyId } } }, select: { id: true } })) {
-    throw new Error("Booking does not belong to this property");
-  }
 
-  await prisma.transaction.create({
-    data: {
-      recordedByUserId: user.id,
-      propertyId,
-      type: "GUEST_STAY_PAYMENT_RECEIVED",
-      direction: "INCOMING",
-      amount,
-      method,
-      guestStayId,
-      date: dateStr ? new Date(dateStr) : dhakaToday(),
-    },
+  // Set inside the transaction below; the cast stops TypeScript from narrowing it to null.
+  let left = null as number | null;
+  await saveOnce(str(formData, "requestId"), user.id, async (tx, entry) => {
+    left = null;
+    const stay = await tx.guestStay.findFirst({
+      where: { id: guestStayId, unit: { unitType: { propertyId } } },
+      select: { totalAmount: true, transactions: { where: { type: "GUEST_STAY_PAYMENT_RECEIVED" }, select: { amount: true } } },
+    });
+    if (!stay) throw new Error("Booking does not belong to this property");
+    const owed = remainingAmount(Number(stay.totalAmount), stay.transactions.reduce((sum, row) => sum + Number(row.amount), 0));
+    if (Number(amount) > owed) {
+      left = owed;
+      return;
+    }
+    for (const part of parts) await tx.transaction.create({
+      data: {
+        ...entry,
+        propertyId,
+        type: "GUEST_STAY_PAYMENT_RECEIVED",
+        direction: "INCOMING",
+        amount: part.amountCents / 100,
+        method: part.method,
+        notes: part.reference,
+        guestStayId,
+        date: dateStr ? new Date(dateStr) : dhakaToday(),
+      },
+    });
   });
+  if (left != null) return { left };
 
   const returnTo = str(formData, "returnTo") ?? "/guest-stays";
   revalidatePath(returnTo);
-  redirect({ href: returnTo, locale });
+  return redirect({ href: returnTo, locale });
 }

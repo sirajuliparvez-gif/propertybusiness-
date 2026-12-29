@@ -1,6 +1,6 @@
 "use client";
 
-import { PaymentMethodPicker } from "@/components/properties/payment-method-picker";
+import { PaymentWays, usePaymentWays } from "@/components/properties/payment-ways";
 import type { UtilityType } from "@/generated/prisma/client";
 
 import { useMemo, useState } from "react";
@@ -40,7 +40,6 @@ import { RowMenu } from "@/components/properties/row-menu";
 import { payUtilityBill } from "@/lib/actions/utility-bills";
 import { EditUtilityBillDialog } from "@/components/properties/edit-utility-bill-dialog";
 import { DeleteUtilityBillButton } from "@/components/properties/delete-utility-bill-button";
-import type { PaymentMethod } from "@/generated/prisma/enums";
 import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
 type Filter = "all" | "unpaid" | "paid";
@@ -133,8 +132,7 @@ export function PayUtilityBillButton({
   const { isPending, onSubmit } = useSafeSubmit((formData) =>
     Number(formData.get("tenantAmount")) > 0
       ? t("utilityBillSavedToast", { amount: formatTaka(Number(formData.get("tenantAmount"))) })
-      : t("utilityBillPaidToast"));
-  const [method, setMethod] = useState<PaymentMethod>("CASH");
+      : t("utilityBillPaidToast"), true);
   const remaining = remainingAmount(amount, paidAmount);
   // Water is company policy: always the company's own cost, tenant never
   // pays — locked here too (not just the Add Bill form), same rule enforced
@@ -152,12 +150,14 @@ export function PayUtilityBillButton({
     companyCoversRest: isWater || companyCoversRest,
   });
   const remainingAfterPayment = remainingAmount(amount, newPaidAmount);
+  // Part in cash, part by bank or bKash: one bill, one receipt.
+  const payment = usePaymentWays(Math.round(tenantAmountNum * 100));
   // Water and the company's own bills are always its cost; only a tenant's bill is asked about.
   const needsCompanyConfirm = companyAmount > 0 && !isWater && !paidByCompany;
   const [askCompany, setAskCompany] = useState(false);
 
   return (
-    <Dialog>
+    <Dialog onOpenChange={(open) => { if (open) payment.reset(); }}>
       <DialogTrigger
         render={
           variant === "row" ? (
@@ -204,7 +204,7 @@ export function PayUtilityBillButton({
           <input type="hidden" name="billId" value={billId} />
           <input type="hidden" name="propertyId" value={propertyId} />
           <input type="hidden" name="returnTo" value={returnTo} />
-          <input type="hidden" name="method" value={tenantAmountNum > 0 ? method : "NONE"} />
+          {tenantAmountNum > 0 ? <input type="hidden" name="payments" value={payment.posted} /> : null}
           <input type="hidden" name="tenantAmount" value={tenantAmountNum} />
           <input
             type="hidden"
@@ -267,7 +267,7 @@ export function PayUtilityBillButton({
               </p>
             ) : null}
           </div>
-          {tenantAmountNum > 0 ? <PaymentMethodPicker value={method} onChange={setMethod} /> : null}
+          {tenantAmountNum > 0 ? <PaymentWays state={payment} onUseSum={(cents) => { setTenantAmount(String(cents / 100)); setAskCompany(false); }} /> : null}
           {askCompany ? (
             <p role="alert" className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
               {t("companyCoversRestConfirm", { amount: formatTaka(companyAmount) })}
@@ -277,7 +277,7 @@ export function PayUtilityBillButton({
             <DialogClose render={<Button type="button" variant="outline" />}>
               {t("cancel")}
             </DialogClose>
-            <Button type="submit" disabled={isPending || (tenantAmountNum <= 0 && companyAmount <= 0)}>
+            <Button type="submit" disabled={isPending || (tenantAmountNum > 0 ? !payment.ready : companyAmount <= 0)}>
               {isPending ? <Loader2 className="size-4 animate-spin" /> : null}
               {askCompany ? t("companyCoversRestYes") : t("payBill")}
             </Button>

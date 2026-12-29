@@ -7,7 +7,8 @@ import { ReportMonthSelect } from "@/components/properties/report-month-select";
 import { AddExpenseDialogGlobal } from "@/components/properties/add-expense-dialog-global";
 import { prisma } from "@/lib/prisma";
 import { requireCurrentUser } from "@/lib/auth/session";
-import { getPropertyUnitOptions } from "@/lib/transactions-data";
+import { getOwnExpenseCategories, getPropertyUnitOptions } from "@/lib/transactions-data";
+import { transactionLabel } from "@/lib/transaction-type-labels";
 import { formatDate, formatTaka } from "@/lib/format";
 import { dhakaISO } from "@/lib/dhaka-time";
 import { voucherNumber } from "@/lib/expense-voucher";
@@ -34,7 +35,7 @@ export default async function ExpenseVouchersPage({ searchParams }: {
   const monthStart = month ? new Date(`${month}-01T00:00:00.000Z`) : undefined;
   const monthEnd = monthStart ? new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 1)) : undefined;
 
-  const [vouchers, properties] = await Promise.all([
+  const [vouchers, properties, ownCategories] = await Promise.all([
     prisma.expenseVoucher.findMany({
       where: {
         ...(monthStart && monthEnd ? { transaction: { date: { gte: monthStart, lt: monthEnd } } } : {}),
@@ -53,10 +54,11 @@ export default async function ExpenseVouchersPage({ searchParams }: {
       select: {
         id: true, year: true, serial: true, payeeName: true,
         _count: { select: { items: true } },
-        transaction: { select: { date: true, amount: true, notes: true, property: { select: { name: true } } } },
+        transaction: { select: { type: true, expenseCategory: true, date: true, amount: true, notes: true, property: { select: { name: true } } } },
       },
     }),
     getPropertyUnitOptions(),
+    getOwnExpenseCategories(),
   ]);
   const total = vouchers.reduce((sum, voucher) => sum + Number(voucher.transaction.amount), 0);
   const listHref = `/transactions/vouchers${month ? `?month=${month}` : ""}`;
@@ -74,6 +76,7 @@ export default async function ExpenseVouchersPage({ searchParams }: {
           <AddExpenseDialogGlobal
             key={String(add === "expense")}
             properties={properties}
+            ownCategories={ownCategories}
             returnTo="/transactions/vouchers"
             label={t("expenseVouchersNew")}
             dismissTo={add === "expense" ? listHref : undefined}
@@ -107,7 +110,7 @@ export default async function ExpenseVouchersPage({ searchParams }: {
                     </p>
                     <p className="truncate font-medium">{voucher.payeeName ?? t("expenseVouchersNoPayee")}</p>
                     <p className="truncate text-sm text-muted-foreground">
-                      {voucher.transaction.notes ?? "—"} · {voucher.transaction.property?.name ?? t("companyOfficeExpenseOption")}
+                      {transactionLabel(t, voucher.transaction)} · {voucher.transaction.notes ?? "—"} · {voucher.transaction.property?.name ?? t("companyOfficeLabel")}
                       {voucher._count.items > 1 ? ` · ${t("expenseVouchersLines", { count: voucher._count.items })}` : null}
                     </p>
                   </Link>

@@ -1,6 +1,7 @@
 import { resolveListMonth, listMonthOptions } from "@/lib/list-month";
 import { dhakaISO } from "@/lib/dhaka-time";
 import { prisma } from "@/lib/prisma";
+import { EXPENSE_CATEGORY_KEYS } from "@/lib/expense-category";
 import { EXPENSE_TYPES, isIncome, isServiceTaxPayment } from "@/lib/finance-types";
 import { isDirectlyEditableTransactionType } from "@/lib/transaction-edit";
 
@@ -29,6 +30,7 @@ export async function getAllTransactionsData(requestedMonth?: string) {
       utilityBillId: true,
       utilityBill: { select: { type: true } },
       expenseVoucher: { select: { id: true } },
+      expenseCategory: true,
       ownerRentPaymentId: true,
       tenantLeaseId: true,
       guestStayId: true,
@@ -53,14 +55,15 @@ export async function getAllTransactionsData(requestedMonth?: string) {
       notes: t.notes,
       date: t.date,
       propertyId: t.propertyId,
-      // Company-level staff payroll (or any future property-less expense)
-      // has no property — same fallback label used across the Staff pages.
-      propertyName: t.property?.name ?? "কোম্পানি স্টাফ",
+      // Office expenses and the salaries of company staff belong to no market.
+      propertyName: t.property?.name ?? "অফিস",
       unitLabel: t.unit?.label ?? null,
       relatedName:
         t.tenantLease?.tenant.name ?? t.payrollRecord?.employee.name ?? t.guestStay?.guestName ?? null,
       isProfitAffecting,
       isServiceTax,
+      billType: t.utilityBill?.type ?? null,
+      expenseCategory: t.expenseCategory,
       isIncomeRow,
       canEditDirectly:
         isDirectlyEditableTransactionType(t.type) &&
@@ -101,7 +104,7 @@ export async function getAllTransactionsData(requestedMonth?: string) {
 
   const properties = Array.from(
     new Map(filterRows
-      ? filterRows.map((row) => [row.propertyId, row.property?.name ?? "কোম্পানি স্টাফ"] as const)
+      ? filterRows.map((row) => [row.propertyId, row.property?.name ?? "অফিস"] as const)
       : rows.map((row) => [row.propertyId, row.propertyName] as const)),
     ([id, name]) => ({ id, name })
   );
@@ -144,6 +147,16 @@ export async function getPropertyUnitOptions() {
       ut.units.map((u) => ({ id: u.id, label: u.label, unitTypeLabel: ut.label }))
     ),
   }));
+}
+
+// Kinds of expense the users named themselves, to offer again in the form.
+export async function getOwnExpenseCategories() {
+  const rows = await prisma.transaction.findMany({
+    where: { type: { in: ["MAINTENANCE_EXPENSE", "OTHER"] }, expenseCategory: { notIn: EXPENSE_CATEGORY_KEYS } },
+    distinct: ["expenseCategory"],
+    select: { expenseCategory: true },
+  });
+  return rows.flatMap((row) => row.expenseCategory ?? []).sort((a, b) => a.localeCompare(b, "bn"));
 }
 
 export type PropertyUnitOptions = Awaited<ReturnType<typeof getPropertyUnitOptions>>;

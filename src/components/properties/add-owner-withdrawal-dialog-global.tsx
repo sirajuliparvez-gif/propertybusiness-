@@ -9,13 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Dialog,
   DialogClose,
   DialogContent,
@@ -25,23 +18,24 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { FormField } from "@/components/properties/form-field";
+import { PaymentWays, usePaymentWays } from "@/components/properties/payment-ways";
 import { recordOwnerWithdrawal } from "@/lib/actions/owner-withdrawal";
 import { formatTaka } from "@/lib/format";
 import { useSafeSubmit } from "@/hooks/use-safe-submit";
 
-const NONE_VALUE = "NONE";
-
 export function AddOwnerWithdrawalDialogGlobal({ dismissTo }: { dismissTo?: string } = {}) {
   const t = useTranslations("Properties");
   const router = useRouter();
-  const { isPending, onSubmit } = useSafeSubmit((formData) => t("ownerWithdrawalSavedToast", { amount: formatTaka(Number(formData.get("amount"))) }));
-  const [method, setMethod] = useState("CASH");
+  const { isPending, onSubmit } = useSafeSubmit((formData) => t("ownerWithdrawalSavedToast", { amount: formatTaka(Number(formData.get("amount"))) }), true);
+  const [amount, setAmount] = useState("");
+  const payment = usePaymentWays(Math.round(Number(amount) * 100) || 0);
   const todayValue = dhakaTodayISO();
 
   return (
     <Dialog
       defaultOpen={dismissTo != null}
       onOpenChange={(open) => {
+        if (open) { payment.reset(); setAmount(""); }
         if (!open && dismissTo) router.replace(dismissTo, { scroll: false });
       }}
     >
@@ -49,7 +43,7 @@ export function AddOwnerWithdrawalDialogGlobal({ dismissTo }: { dismissTo?: stri
         <HandCoins className="size-3.5" />
         {t("addOwnerWithdrawal")}
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("addOwnerWithdrawal")}</DialogTitle>
         </DialogHeader>
@@ -57,7 +51,7 @@ export function AddOwnerWithdrawalDialogGlobal({ dismissTo }: { dismissTo?: stri
           onSubmit={onSubmit(recordOwnerWithdrawal)}
           className="grid gap-3 sm:grid-cols-2"
         >
-          <input type="hidden" name="method" value={method} />
+          <input type="hidden" name="payments" value={payment.posted} />
           <input type="hidden" name="returnTo" value="/transactions" />
 
           <FormField label={t("withdrawalRecipient")} htmlFor="withdrawalRecipient" required className="sm:col-span-2">
@@ -65,38 +59,15 @@ export function AddOwnerWithdrawalDialogGlobal({ dismissTo }: { dismissTo?: stri
           </FormField>
 
           <FormField label={t("amount")} htmlFor="withdrawalAmount" required>
-            <Input id="withdrawalAmount" name="amount" type="number" step="any" min={0} required />
+            <Input id="withdrawalAmount" name="amount" type="number" inputMode="decimal" step="0.01" min="0.01" required value={amount} onChange={(event) => setAmount(event.target.value)} />
           </FormField>
           <FormField label={t("date")} htmlFor="withdrawalDate" required>
             <Input id="withdrawalDate" name="date" type="date" max={dhakaTodayISO()} defaultValue={todayValue} required />
           </FormField>
 
-          <FormField label={t("paymentMethod")} htmlFor="withdrawalMethod">
-            <Select
-              value={method}
-              onValueChange={(v) => setMethod(v ?? NONE_VALUE)}
-              items={[
-                { value: NONE_VALUE, label: t("noPaymentRecord") },
-                { value: "CASH", label: t("paymentMethodCash") },
-                { value: "BKASH", label: t("paymentMethodBkash") },
-                { value: "NAGAD", label: t("paymentMethodNagad") },
-                { value: "BANK", label: t("paymentMethodBank") },
-                { value: "OTHER", label: t("paymentMethodOther") },
-              ]}
-            >
-              <SelectTrigger id="withdrawalMethod" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE_VALUE}>{t("noPaymentRecord")}</SelectItem>
-                <SelectItem value="CASH">{t("paymentMethodCash")}</SelectItem>
-                <SelectItem value="BKASH">{t("paymentMethodBkash")}</SelectItem>
-                <SelectItem value="NAGAD">{t("paymentMethodNagad")}</SelectItem>
-                <SelectItem value="BANK">{t("paymentMethodBank")}</SelectItem>
-                <SelectItem value="OTHER">{t("paymentMethodOther")}</SelectItem>
-              </SelectContent>
-            </Select>
-          </FormField>
+          <div className="grid gap-4 sm:col-span-2">
+            <PaymentWays state={payment} onUseSum={(cents) => setAmount(String(cents / 100))} />
+          </div>
 
           <FormField label={t("note")} htmlFor="withdrawalNotes" className="sm:col-span-2">
             <Textarea id="withdrawalNotes" name="notes" rows={2} />
@@ -106,7 +77,7 @@ export function AddOwnerWithdrawalDialogGlobal({ dismissTo }: { dismissTo?: stri
             <DialogClose render={<Button type="button" variant="outline" />}>
               {t("cancel")}
             </DialogClose>
-            <Button type="submit" disabled={isPending}>
+            <Button type="submit" disabled={isPending || !payment.ready}>
               {isPending ? <Loader2 className="size-4 animate-spin" /> : null}
               {t("save")}
             </Button>

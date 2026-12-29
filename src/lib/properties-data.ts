@@ -4,6 +4,7 @@ import { dhakaISO, dhakaNow, dhakaMonthKey } from "@/lib/dhaka-time";
 import { prisma } from "@/lib/prisma";
 import { isExpenseType, isIncome } from "@/lib/finance-types";
 import { resolveListMonth } from "@/lib/list-month";
+import { ownerRentMonthFor } from "@/lib/market-owner-rent";
 import { getMarketOwnerMonths } from "@/lib/market-owner-rent-data";
 import { computeServiceChargeAmount } from "@/lib/service-charge";
 import { attachElectricityConsumption } from "@/lib/electricity-consumption";
@@ -410,6 +411,7 @@ export async function getPropertyDetail(id: string) {
         method: true,
         date: true,
         notes: true,
+        expenseCategory: true,
         unitId: true,
       },
     }),
@@ -848,6 +850,7 @@ export async function getPropertyDetail(id: string) {
     .map((t) => ({
       id: t.id,
       type: t.type,
+      expenseCategory: t.expenseCategory,
       date: t.date,
       notes: t.notes,
       amount: Number(t.amount),
@@ -980,7 +983,9 @@ export async function getPropertyDetail(id: string) {
     totalPastDuePayroll,
     netProfit,
     // This month's owner rent not paid yet: by the month the rent is for, not the day it was paid.
-    ownerRentUnpaid: ownerRent.find((m) => m.month === dhakaMonthKey(now))?.left ?? 0,
+    ownerRentUnpaid: ownerRent.find((m) => m.month === ownerRentMonthFor(dhakaMonthKey(now), property.ownerRentMonthsBehind))?.left ?? 0,
+    // The month whose rent is paid to the owner now.
+    ownerRentMonth: ownerRentMonthFor(dhakaMonthKey(now), property.ownerRentMonthsBehind),
     ownerRentOwedMonths: ownerRent.filter((m) => m.left > 0).map(({ month, left }) => ({ month, left })),
     profitMargin,
     thisMonthIncome: collectedIncome,

@@ -23,6 +23,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { ExpenseCategoryField } from "@/components/properties/expense-category-field";
 import { FormField } from "@/components/properties/form-field";
 import { dhakaISO, dhakaTodayISO } from "@/lib/dhaka-time";
 import {
@@ -34,6 +35,8 @@ type PaymentMethod = "CASH" | "BKASH" | "NAGAD" | "BANK" | "BANK_CHECK" | "OTHER
 
 export function EditTransactionDialog({
   transaction,
+  places,
+  ownCategories,
   compact = false,
 }: {
   transaction: {
@@ -42,7 +45,13 @@ export function EditTransactionDialog({
     date: Date | string;
     method: PaymentMethod | null;
     notes: string | null;
+    type: string;
+    propertyId: string | null;
+    expenseCategory: string | null;
   };
+  // The markets it can be moved to, and the kinds of expense written before.
+  places: { id: string; name: string }[];
+  ownCategories: string[];
   compact?: boolean;
 }) {
   const t = useTranslations("Properties");
@@ -135,6 +144,16 @@ export function EditTransactionDialog({
               required
             />
           </FormField>
+          <FormField label={t("expenseWhere")} htmlFor={`transactionPlace-${transaction.id}`} required>
+            <select id={`transactionPlace-${transaction.id}`} name="place" defaultValue={transaction.propertyId ?? "COMPANY"}
+              className="h-10 w-full min-w-0 rounded-lg border bg-background px-2 text-sm font-medium">
+              <option value="COMPANY">{t("companyOfficeLabel")}</option>
+              {places.map((place) => <option key={place.id} value={place.id}>{place.name}</option>)}
+            </select>
+          </FormField>
+          <ExpenseCategoryField id={`transactionCategory-${transaction.id}`} ownCategories={ownCategories}
+            defaultValue={transaction.expenseCategory ?? ""}
+            emptyLabel={transaction.expenseCategory ? undefined : t(transaction.type === "OTHER" ? "expenseTypeOther" : "expenseTypeMaintenance")} />
           <FormField
             label={t("paymentMethod")}
             htmlFor={`transactionMethod-${transaction.id}`}
