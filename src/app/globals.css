@@ -176,6 +176,8 @@
   [data-testid="invoice"],
   [data-testid="money-receipt"],
   [data-testid="owner-report"],
+  [data-testid="rent-months"],
+  [data-testid="month-story"],
   [data-testid="issued-rent-bill-copy"],
   [data-testid="expense-voucher-print"] {
     --foreground: #000;
@@ -398,6 +400,23 @@ main:has(> [data-rent-bill-embed]) {
   :is(.owner-report, .monthly-rent-report) tfoot { display: table-row-group; }
   :is(.owner-report, .monthly-rent-report) tr { break-inside: avoid; }
   :is(.owner-report, .monthly-rent-report) :is(h2, h3) { break-after: avoid; }
+}
+
+/* Bars need livelier ink than small print does; both still read as dark on a grey printer. */
+@media print {
+  [data-testid="month-picture"] { --success: #15803d; --destructive: #b91c1c; }
+  /* The letterhead above it already ends in a rule. */
+  [data-testid="month-story"] [data-testid="month-picture"] > .report-block:first-child { border-top: 0 !important; }
+}
+
+/* Plain-language reports on paper: no boxes as on screen, each part opens with a rule. */
+@media print {
+  .report-block {
+    border: 0 !important;
+    border-top: 1.5pt solid #12294d !important;
+    border-radius: 0 !important;
+    padding: 2.5mm 0 3mm !important;
+  }
 }
 
 /* Expense bill (voucher): one A5 page, upright. */

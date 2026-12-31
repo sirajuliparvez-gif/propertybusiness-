@@ -59,6 +59,21 @@ export async function getOwnerRentLeft(month: string) {
   }).sort((a, b) => compareUnitLabels(a.propertyName, b.propertyName));
 }
 
+// The same, with what is left of the months before it.
+export async function getOwnerRentLeftWithEarlier(month: string) {
+  const currentMonth = dhakaMonthKey(dhakaNow());
+  const markets = await prisma.property.findMany({ where: { deletedAt: null }, select: marketSelect });
+  return markets.map((market) => {
+    const rentMonth = ownerRentMonthFor(month, market.ownerRentMonthsBehind);
+    const months = monthsOf(market, currentMonth);
+    return {
+      propertyId: market.id, propertyName: market.name,
+      left: months.find((m) => m.month === rentMonth)?.left ?? 0,
+      earlier: months.reduce((sum, m) => sum + (m.month < rentMonth ? m.left : 0), 0),
+    };
+  }).filter((market) => market.left > 0 || market.earlier > 0);
+}
+
 // The dashboard's figure: everything the running markets still owe their owners up to this month,
 // older months too, like the rent and salary it is set against.
 export async function getOwnerRentOwedToDate() {

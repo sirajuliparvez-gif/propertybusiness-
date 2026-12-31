@@ -34,7 +34,7 @@ export function formatTakaShort(amount: number, locale = "en"): string {
 // work on every affected page, not just a console warning). Pinning both
 // to the business's own timezone makes the output identical everywhere
 // AND matches what "due on the 10th" actually means to someone in Dhaka.
-const BUSINESS_TIMEZONE = "Asia/Dhaka";
+export const BUSINESS_TIMEZONE = "Asia/Dhaka";
 
 export function formatDate(date: Date | string, locale = "en"): string {
   const d = typeof date === "string" ? new Date(date) : date;

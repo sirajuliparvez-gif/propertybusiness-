@@ -1,5 +1,5 @@
 import { getTranslations } from "next-intl/server";
-import { ArrowLeftRight, BarChart3, Building2, ChevronRight, Crown, FileText, HandCoins, HardHat, Zap } from "lucide-react";
+import { ArrowLeftRight, BarChart3, BookOpen, Building2, CalendarCheck, ChevronRight, Crown, FileText, HandCoins, HardHat, Zap } from "lucide-react";
 import { Link } from "@/i18n/navigation";
 import { Card } from "@/components/ui/card";
 
@@ -12,6 +12,7 @@ const GROUPS = [
   ] },
   { title: "reportsGroupMonthly", reports: [
     { href: "/rent/report", key: "MonthRent", icon: FileText, adminOnly: false },
+    { href: "/reports/rent-months", key: "RentMonths", icon: CalendarCheck, adminOnly: false },
     { href: "/utility-bills/report", key: "Utility", icon: Zap, adminOnly: false },
     { href: "/employees/report", key: "Salary", icon: HardHat, adminOnly: false },
   ] },
@@ -24,9 +25,18 @@ const GROUPS = [
 ] as const;
 
 export async function ReportsHub({ admin }: { admin: boolean }) {
-  const t = await getTranslations("Properties");
+  const [t, story] = await Promise.all([getTranslations("Properties"), getTranslations("MonthStory")]);
   return (
     <nav aria-label={t("reportsHubTitle")} className="grid gap-5 lg:grid-cols-3 lg:items-start">
+      {/* The one page that answers most questions, before the reports it is made of. */}
+      <Link href="/reports/month" className="flex items-center gap-4 rounded-xl border border-primary/40 bg-primary/5 p-4 transition-colors hover:bg-primary/10 active:bg-primary/10 lg:col-span-3">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground"><BookOpen aria-hidden className="size-5" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-lg font-semibold">{story("title")}</span>
+          <span className="block text-sm text-muted-foreground">{story("hubWhen")}</span>
+        </span>
+        <ChevronRight aria-hidden className="size-5 shrink-0 text-muted-foreground" />
+      </Link>
       {GROUPS.map((group) => (
         <section key={group.title}>
           <h2 className="mb-2 text-sm font-semibold">{t(group.title)}</h2>
